@@ -54,6 +54,4 @@ workflows:
           mkdir -p release-dist/ios
           bash scripts/build-ios-esign.sh
     artifacts:
-      - release-dist/ios/*.ipa
-      - release-dist/ios/*.zip
-      - release-dist/ios/*.log
+      - release-dist/ios/TeleDrive-v*-ESign.zip
