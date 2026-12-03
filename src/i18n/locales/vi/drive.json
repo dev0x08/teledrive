@@ -177,7 +177,9 @@
       "other": "Khác"
     },
     "filteredCount": "Hiển thị {{shown}} / {{total}} tệp",
-    "noMatches": "Không có tệp phù hợp"
+    "noMatches": "Không có tệp phù hợp",
+    "savedMessages": "Tin nhắn đã lưu",
+    "preview": "Xem trước / phát"
   },
   "smart": {
     "allChannels": "Tất cả kênh",

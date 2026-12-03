@@ -1,10 +1,15 @@
+import { FilePreviewModal } from "@/components/preview/FilePreviewModal";
+import { emptyCache, emptyScan, peekBrowserCache, loadBrowserCache, saveBrowserCache, flushBrowserCache, type BrowserCache, type BrowserScan } from "@/lib/telegram/channelBrowserCache";
+import type { TeleFile } from "@/lib/types";
+import { sha256 } from "@noble/hashes/sha256";
+import { bytesToHex } from "@noble/hashes/utils";
 import { changeChannelTag, getChannelTags, syncChannelTags } from "@/lib/telegram/channelTagSync";
 import { useEncryptionStore } from "@/lib/secure/e2ee";
 import { OptionMenu } from "@/components/ui/option-menu";
 import { useFolderPrivacy, fileBlocked, assertMessageAllowed } from "@/lib/secure/folderPrivacy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshCw, Download, Radio, File, Loader2, Check } from "lucide-react";
+import { RefreshCw, Download, Radio, File, Loader2, Check, Play, Image as ImageIcon, Music, Film } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getClient } from "@/lib/telegram/client";
 import { canonicalChannelId } from "@/lib/telegram/peerId";
@@ -45,8 +50,21 @@ function toEntry(m: any, channelId: string): Entry | null {
 }
 
 export default function ChannelBrowserPage() {
-  const { t } = useTranslation("drive");
   const account = useAuthStore(s => s.phoneNumber);
+  return account ? <ChannelBrowserContent key={account} account={account}/> : null;
+}
+function ChannelBrowserContent({account}:{account:string}) {
+  const { t } = useTranslation("drive");
+  const accountHash=useMemo(()=>bytesToHex(sha256(new TextEncoder().encode(account))).slice(0,32),[account]);
+  const cache=useRef<BrowserCache>(peekBrowserCache(account)??emptyCache());
+  const initial=cache.current;
+  const initialScan=initial.scans[initial.selected]??emptyScan();
+  const [hydrated,setHydrated]=useState(Boolean(peekBrowserCache(account)));
+  const [preview,setPreview]=useState<TeleFile|null>(null);
+  const sectionRef=useRef<HTMLElement|null>(null);
+  const restoreScroll=useRef(true);
+  const updateCache=(patch:Partial<BrowserCache>)=>{cache.current={...cache.current,...patch};saveBrowserCache(account,cache.current);};
+  const storeScan=(id:string,next:BrowserScan)=>updateCache({scans:{...cache.current.scans,[id]:next}});
   const driveFiles = useFileStore(s => s.files);
   const privacy=useFolderPrivacy();
   const blockedMessages=useMemo(()=>new Set(driveFiles.filter(f=>fileBlocked(f,privacy)).flatMap(f=>[f.messageId,...(f.segments??[]).map(s=>s.messageId)].map(id=>canonicalChannelId(f.channelId)+":"+id))),[driveFiles,privacy]);
@@ -56,8 +74,8 @@ export default function ChannelBrowserPage() {
   const managedFiles = useMemo(()=>new Map(driveFiles.map(f=>[canonicalChannelId(f.channelId)+":"+f.messageId,f])),[driveFiles]);
   const [syncingTags,setSyncingTags]=useState(false);
   const [tags, setTags] = useState<Record<string, string>>({});
-  const [tagFilter, setTagFilter] = useState("");
-  const [duplicates, setDuplicates] = useState(false);
+  const [tagFilter, setTagFilter] = useState(initial.tagFilter);
+  const [duplicates, setDuplicates] = useState(initial.duplicates);
   const [copyEntry, setCopyEntry] = useState<Entry | null>(null);
   const [destination, setDestination] = useState("");
   const [copying, setCopying] = useState(false);
@@ -100,68 +118,114 @@ export default function ChannelBrowserPage() {
     } catch (e) { toast.error(t("smart.copyFailed")); }
     finally { setCopying(false); }
   };
-  const [channels, setChannels] = useState<Channel[]>([]);
-  const [channel, setChannel] = useState("");
-  const [entries, setEntries] = useState<Entry[]>([]);
+  const [channels, setChannels] = useState<Channel[]>(initial.channels);
+  const [channel, setChannel] = useState(initial.selected);
+  const [entries, setEntries] = useState<Entry[]>(initialScan.entries);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [done, setDone] = useState(false);
-  const [scanned, setScanned] = useState(0);
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
-  const [loadingChannels, setLoadingChannels] = useState(true);
-  const generation = useRef(0);
-  const cursor = useRef(0);
-  const running = useRef(false);
-  const channelOffset = useRef(0);
-  const scanTargets=useRef<string[]>([]);
-  const loadChannels = async () => {
-    setLoadingChannels(true); setError("");
-    try {
-      const client = getClient();
-      if (!client.connected) await client.connect();
-      const result: Channel[] = [];
-      for await (const dialog of client.iterDialogs({})) {
-        const entity = dialog.entity as any;
-        if (entity?.className !== "Channel") continue;
-        result.push({ id: canonicalChannelId(String(entity.id)), title: dialog.title || String(entity.id) });
+  const [done, setDone] = useState(initialScan.done);
+  const [scanned, setScanned] = useState(initialScan.scanned);
+  const [query, setQuery] = useState(initial.query);
+  const [filter, setFilter] = useState<Filter>(filters.includes(initial.filter as Filter)?initial.filter as Filter:"all");
+  const [loadingChannels, setLoadingChannels] = useState(false);
+  const generation=useRef(0);
+  const alive=useRef(false);
+  const running=useRef(false);
+  const scrollHost=()=>sectionRef.current?.closest("main") ?? sectionRef.current?.parentElement;
+  const rememberScroll=()=>{const host=scrollHost();const id=cache.current.selected;const scan=cache.current.scans[id];if(host&&scan)storeScan(id,{...scan,scrollTop:host.scrollTop});};
+  const showScan=(scan:BrowserScan)=>{setEntries(scan.entries);setScanned(scan.scanned);setDone(scan.done);};
+  const loadChannels=async()=>{
+    setLoadingChannels(true);setError("");
+    try{
+      const client=getClient();if(!client.connected)await client.connect();
+      const result:Channel[]=[];
+      for await(const dialog of client.iterDialogs({})){
+        if(!alive.current||useAuthStore.getState().phoneNumber!==account)return;
+        const entity=dialog.entity as any;
+        if(entity?.className!=="Channel")continue;
+        result.push({id:canonicalChannelId(String(entity.id)),title:dialog.title||String(entity.id)});
       }
-      setChannels(result);
-    } catch (e) { setError(String(e)); }
-    finally { setLoadingChannels(false); }
+      if(alive.current){setChannels(result);updateCache({channels:result});}
+    }catch(e){if(alive.current)setError(String(e));}
+    finally{if(alive.current)setLoadingChannels(false);}
   };
-  useEffect(() => { void loadChannels(); return () => { generation.current++; }; }, []);
-  const scan = async (id: string, reset: boolean) => {
-    if (!id || (!reset && running.current)) return;
-    const token = ++generation.current;
-    running.current = true;
-    setBusy(true); setError("");
-    if (reset) { scanTargets.current=id==="*"?channels.map(c=>c.id):[id]; channelOffset.current = 0; cursor.current = 0; setEntries([]); setScanned(0); setDone(false); }
-    try {
-      const client = getClient();
-      if (!client.connected) await client.connect();
-      const targets = scanTargets.current;
-      while (channelOffset.current < targets.length && generation.current === token) {
-      const target = targets[channelOffset.current];
-      const peer = await client.getInputEntity(target);
-      // Paginate all message history, without Telegram search filters or Drive metadata.
-      while (generation.current === token) {
-        const page = await client.getMessages(peer, { limit: 100, offsetId: cursor.current });
-        if (generation.current !== token) return;
-        if (!page.length) { cursor.current = 0; channelOffset.current++; break; }
-        const oldest = Math.min(...page.map(m => Number(m.id)).filter(n => n > 0));
-        if (!Number.isFinite(oldest) || (cursor.current && oldest >= cursor.current)) throw new Error("History pagination did not advance");
-        cursor.current = oldest;
-        const found = page.map(m => toEntry(m, target)).filter((m): m is Entry => m !== null);
-        setScanned(n => n + page.length);
-        setEntries(prev => { const map = new Map(prev.map(e => [entryKey(e), e])); for (const e of found) map.set(entryKey(e), e); return [...map.values()]; });
+  useEffect(()=>{
+    alive.current=true;
+    let cancelled=false;
+    void loadBrowserCache(account).then(value=>{
+      if(cancelled)return;
+      cache.current=value;
+      setChannels(value.channels);setChannel(value.selected);showScan(value.scans[value.selected]??emptyScan());
+      setQuery(value.query);setFilter(filters.includes(value.filter as Filter)?value.filter as Filter:"all");
+      setTagFilter(value.tagFilter);setDuplicates(value.duplicates);restoreScroll.current=true;setHydrated(true);
+      if(!value.channels.length)void loadChannels();
+    });
+    return()=>{cancelled=true;alive.current=false;generation.current++;running.current=false;flushBrowserCache(account);};
+  },[account]);
+  useEffect(()=>{
+    if(!hydrated)return;
+    updateCache({filter,query,tagFilter,duplicates});
+  },[hydrated,filter,query,tagFilter,duplicates]);
+  useEffect(()=>{
+    if(!hydrated)return;
+    const host=scrollHost();
+    if(!host)return;
+    if(restoreScroll.current){
+      restoreScroll.current=false;
+      host.scrollTop=cache.current.scans[cache.current.selected]?.scrollTop??0;
+    }
+    const onScroll=()=>rememberScroll();
+    host.addEventListener("scroll",onScroll,{passive:true});
+    return()=>host.removeEventListener("scroll",onScroll);
+  },[hydrated,channel,entries.length]);
+  useEffect(()=>{
+    if(!preview)return;
+    try{assertMessageAllowed(driveFiles,preview.channelId,preview.messageId);}
+    catch{setPreview(null);}
+  },[privacy,driveFiles,preview]);
+  const scan=async(id:string,reset:boolean)=>{
+    if(!id||(!reset&&running.current))return;
+    const token=++generation.current;running.current=true;setBusy(true);setError("");
+    let current:BrowserScan=reset?{...emptyScan(),targets:id==="*"?["me",...cache.current.channels.map(c=>c.id)]:[id]}:cache.current.scans[id]??emptyScan();
+    if(!current.targets.length)current={...current,targets:id==="*"?["me",...cache.current.channels.map(c=>c.id)]:[id]};
+    storeScan(id,current);showScan(current);
+    try{
+      const client=getClient();if(!client.connected)await client.connect();
+      const valid=()=>alive.current&&generation.current===token&&useAuthStore.getState().phoneNumber===account;
+      const map=new Map(current.entries.map(e=>[entryKey(e),e]));
+      while(current.offset<current.targets.length&&valid()){
+        const target=current.targets[current.offset];const peer=await client.getInputEntity(target);
+        while(valid()){
+          const page=await client.getMessages(peer,{limit:100,offsetId:current.cursor});
+          if(!valid())return;
+          if(!page.length){current={...current,offset:current.offset+1,cursor:0};storeScan(id,current);break;}
+          const oldest=Math.min(...page.map(m=>Number(m.id)).filter(n=>n>0));
+          if(!Number.isFinite(oldest)||(current.cursor&&oldest>=current.cursor))throw Error("History pagination did not advance");
+          for(const m of page){const e=toEntry(m,target);if(e)map.set(entryKey(e),e);}
+          current={...current,entries:[...map.values()],cursor:oldest,scanned:current.scanned+page.length,scrollTop:cache.current.scans[id]?.scrollTop??0};
+          storeScan(id,current);showScan(current);
+        }
       }
-      }
-      if (generation.current === token) setDone(true);
-    } catch (e) { if (generation.current === token) setError(String(e)); }
-    finally { if (generation.current === token) { running.current = false; setBusy(false); } }
+      if(valid()){current={...current,done:true,scrollTop:cache.current.scans[id]?.scrollTop??0};storeScan(id,current);showScan(current);}
+    }catch(e){if(generation.current===token&&alive.current)setError(String(e));}
+    finally{if(generation.current===token&&alive.current){running.current=false;setBusy(false);flushBrowserCache(account);}}
   };
-  const select = (id: string) => { setFilter("all"); setQuery(""); setTagFilter(""); setDuplicates(false); setChannel(id); if (id) void scan(id, true); else { generation.current++; running.current = false; setBusy(false); setEntries([]); setDone(false); setScanned(0); } };
+  const select=(id:string)=>{
+    if(id===cache.current.selected)return;
+    rememberScroll();generation.current++;running.current=false;setBusy(false);setError("");
+    setFilter("all");setQuery("");setTagFilter("");setDuplicates(false);setChannel(id);
+    updateCache({selected:id,filter:"all",query:"",tagFilter:"",duplicates:false});
+    const previous=cache.current.scans[id];restoreScroll.current=true;showScan(previous??emptyScan());
+    if(id&&!previous)void scan(id,true);
+  };
+  const previewEntry=(e:Entry)=>{
+    try{
+      const latest=useFileStore.getState().files;assertMessageAllowed(latest,e.channelId,e.id);
+      const f=latest.find(f=>canonicalChannelId(f.channelId)===e.channelId&&f.messageId===e.id);
+      if(e.managed&&!f){toast.error(t("smart.managedUnavailable"));return;}
+      setPreview(f??{id:"channel-preview-"+accountHash+"-"+e.channelId.replace(/[^\w-]/g,"_")+"-"+e.id,channelId:e.channelId,messageId:e.id,name:e.name,mime:e.kind,size:e.size,folderPath:"/",uploadedAt:e.date*1000});
+    }catch(e){toast.error(String(e));}
+  };
   const duplicateKeys = useMemo(() => {
     const groups = new Map<string, Entry[]>();
     for (const e of entries) {
@@ -188,15 +252,17 @@ export default function ChannelBrowserPage() {
     (!duplicates || duplicateKeys.has(entryKey(e)) || exactDuplicateKeys.has(entryKey(e))) &&
     (managedFiles.get(entryKey(e))?.name??e.name).toLowerCase().includes(query.trim().toLowerCase())
   ), [entries, filter, query, tagFilter, tags, duplicates, duplicateKeys, exactDuplicateKeys,blockedMessages,privacy.error,privacy.roots,storageChannel,indexReady,knownMessages,managedFiles]);
+  const channelTitle=(id:string)=>id==="me"?t("channels.savedMessages"):channels.find(c=>c.id===id)?.title??id;
   const tagOptions=["personal","work","important"].map(v=>({value:v,label:t("smart."+v),className:v==="important"?"text-red-600 dark:text-red-300":v==="work"?"text-green-600 dark:text-green-300":"text-blue-600 dark:text-blue-300"}));
-  return <section className="p-4 space-y-4">
+  if(!hydrated)return <div className="p-6 flex justify-center"><Loader2 className="animate-spin size-6"/></div>;
+  return <section ref={sectionRef} className="p-4 space-y-4">
     <h1 className="text-xl font-bold flex items-center gap-2"><Radio className="size-5"/>{t("channels.title")}</h1>
-    <OptionMenu label={t("channels.choose")} value={channel} onChange={select} className="w-full" options={[{value:"",label:t("channels.choose")},{value:"*",label:t("smart.allChannels"),disabled:!channels.length},...channels.map(c=>({value:c.id,label:c.title}))]}/>
+    <OptionMenu label={t("channels.choose")} value={channel} onChange={select} className="w-full" options={[{value:"",label:t("channels.choose")},{value:"me",label:t("channels.savedMessages")},{value:"*",label:t("smart.allChannels")},...channels.map(c=>({value:c.id,label:c.title}))]}/>
     <div className="flex flex-wrap gap-2">
       <Button variant="outline" disabled={loadingChannels} onClick={() => void loadChannels()}><RefreshCw className="size-4"/>{t("channels.reload")}</Button>
       <Button variant="outline" disabled={!channel || busy} onClick={() => void scan(channel, true)}>{t("channels.scan")}</Button>
       {busy && <Button variant="outline" onClick={() => { generation.current++; running.current = false; setBusy(false); }}>{t("channels.stop")}</Button>}
-      {!busy && !done && channel && scanned > 0 && <Button onClick={() => void scan(channel, false)}>{t("channels.resume")}</Button>}
+      {!busy && !done && channel && Boolean(cache.current.scans[channel]) && <Button onClick={() => void scan(channel, false)}>{t("channels.resume")}</Button>}
     </div>
     <input className="w-full min-h-11 border border-border rounded-xl px-3 bg-card" placeholder={t("channels.search")} value={query} onChange={e => setQuery(e.target.value)}/>
     {channel && <div role="group" aria-label={t("channels.filterLabel")} className="flex w-full min-w-0 flex-nowrap gap-2 overflow-x-auto overscroll-x-contain no-scrollbar py-1">
@@ -216,10 +282,11 @@ export default function ChannelBrowserPage() {
     {channel && !busy && !error && visible.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">{t("channels.noMatches")}</p>}
     <div className="divide-y divide-border rounded-xl border border-border bg-card">
     {visible.map(e => <div key={entryKey(e)} className="flex flex-wrap items-center gap-3 p-3">
-      <File className="size-5 shrink-0"/><div className="min-w-0 flex-1"><p className="break-all text-sm font-medium">{managedFiles.get(entryKey(e))?.name??e.name}</p><p className="text-xs text-muted-foreground">{e.kind} · #{e.id}{e.size > 0 ? ` · ${(e.size / 1048576).toFixed(2)} MB` : ""}</p></div>
+      <button type="button" aria-label={t("channels.preview")} onClick={()=>previewEntry(e)} className="flex items-center gap-3 min-w-0 flex-1 text-left">{category(e)==="audio"?<Music className="size-5 shrink-0"/>:category(e)==="video"?<Film className="size-5 shrink-0"/>:category(e)==="images"?<ImageIcon className="size-5 shrink-0"/>:<File className="size-5 shrink-0"/>}<div className="min-w-0 flex-1"><p className="break-words text-sm font-medium">{managedFiles.get(entryKey(e))?.name??e.name}</p><p className="text-xs text-muted-foreground">{e.kind} · #{e.id}{e.size > 0 ? ` · ${(e.size / 1048576).toFixed(2)} MB` : ""}</p></div></button>
+      <Button variant="ghost" size="icon" aria-label={t("channels.preview")} onClick={()=>previewEntry(e)}><Play className="size-5"/></Button>
       <Button variant="ghost" size="icon" aria-label={t("channels.download")} onClick={() => { void downloadEntry(e).catch(err => toast.error(String(err))); }}><Download className="size-5"/></Button>
       <div className="basis-full flex flex-wrap gap-2 items-center">
-        <span className="text-xs text-muted-foreground">{channels.find(c=>c.id===e.channelId)?.title}</span>
+        <span className="text-xs text-muted-foreground">{channelTitle(e.channelId)}</span>
         {exactDuplicateKeys.has(entryKey(e)) ? <span className="text-xs text-amber-700 dark:text-amber-300">{t("smart.exact")}</span> : duplicateKeys.has(entryKey(e)) ? <span className="text-xs text-amber-700 dark:text-amber-300">{t("smart.suspected")}</span> : null}
         <OptionMenu label={t("smart.tags")} value={tags[entryKey(e)]||""} disabled={syncingTags} onChange={v=>changeTag(e,v)} options={[{value:"",label:t("smart.noTag")},...tagOptions]}/>
         <Button size="sm" variant="outline" disabled={e.managed||Boolean(managedFiles.get(entryKey(e))?.enc)||(managedFiles.get(entryKey(e))?.segments?.length??0)>1} onClick={()=>{setCopyEntry(e);setDestination("");}}>{t("smart.copy")}</Button>
@@ -230,9 +297,10 @@ export default function ChannelBrowserPage() {
       <DialogContent>
         <DialogTitle>{t("smart.copy")}</DialogTitle>
         <DialogDescription>{t("smart.copyHint")}</DialogDescription>
-        <OptionMenu label={t("smart.destination")} value={destination} disabled={copying} onChange={setDestination} className="w-full" options={[{value:"",label:t("smart.destination")},...channels.filter(c=>c.id!==copyEntry?.channelId).map(c=>({value:c.id,label:c.title}))]}/>
+        <OptionMenu label={t("smart.destination")} value={destination} disabled={copying} onChange={setDestination} className="w-full" options={[{value:"",label:t("smart.destination")},...[{id:"me",title:t("channels.savedMessages")},...channels].filter(c=>c.id!==copyEntry?.channelId).map(c=>({value:c.id,label:c.title}))]}/>
         <Button disabled={!destination||copying} onClick={()=>void copyFile()}>{t("smart.copy")}</Button>
       </DialogContent>
     </Dialog>
+    {preview&&<FilePreviewModal key={preview.id} file={preview} readOnly onClose={()=>setPreview(null)}/>}
   </section>;
 }

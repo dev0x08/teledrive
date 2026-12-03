@@ -2,7 +2,7 @@ import { getClient } from "./client";
 import { useAuthStore } from "@/stores/authStore";
 const MARKER="TELEDRIVETAGV1";
 const storeKey=(account:string)=>"td:channel-tag-events:v1:"+account;
-const validKey=(key:string)=>/^-100\d+:\d+$/.test(key);
+const validKey=(key:string)=>/^(?:me|-100\d+):\d+$/.test(key);
 const validTag=(tag:string)=>["","personal","work","important"].includes(tag);
 type TagEvent={key:string;tag:string;at:number;id:string;pending?:boolean};
 type TagEvents=Record<string,TagEvent>;

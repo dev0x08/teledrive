@@ -177,7 +177,9 @@
       "other": "Other"
     },
     "filteredCount": "Showing {{shown}} / {{total}} files",
-    "noMatches": "No matching files"
+    "noMatches": "No matching files",
+    "savedMessages": "Saved Messages",
+    "preview": "Preview / play"
   },
   "smart": {
     "allChannels": "All channels",

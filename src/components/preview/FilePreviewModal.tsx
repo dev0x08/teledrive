@@ -205,13 +205,14 @@ function formatTime(seconds: number): string {
 interface Props {
   file: TeleFile | null;
   initialEditMode?: boolean;
+  readOnly?: boolean;
   onClose: () => void;
   onFileUpdate?: (updated: TeleFile) => void;
 }
 
 // ─── Component ────────────────────────────────────────────────────────────
 
-export function FilePreviewModal({ file, initialEditMode = false, onClose, onFileUpdate }: Props) {
+export function FilePreviewModal({ file, initialEditMode = false, readOnly = false, onClose, onFileUpdate }: Props) {
   const { t } = useTranslation("preview");
   const isDark = useDarkMode();
 
@@ -1172,7 +1173,7 @@ export function FilePreviewModal({ file, initialEditMode = false, onClose, onFil
             if (current) setMarkdownHtml(sanitizePreviewHtml(html));
           }
 
-          if (initialEditMode && !isTruncated && current) {
+          if (!readOnly && initialEditMode && !isTruncated && current) {
             setEditContent(text);
             setIsEditMode(true);
           }
@@ -1601,7 +1602,7 @@ export function FilePreviewModal({ file, initialEditMode = false, onClose, onFil
     !isHtmlPreview &&
     !isTableView &&
     !isSvgImageView;
-  const canEdit           = Boolean(currentFile && isEditableFile(currentFile) && !isTruncatedPreview && !loading && !error && textContent !== null);
+  const canEdit           = Boolean(!readOnly && currentFile && isEditableFile(currentFile) && !isTruncatedPreview && !loading && !error && textContent !== null);
   const canRunInO2        = textContent !== null && !loading && !error && O2_LANG_MAP[langInfo.hljsLang] !== undefined;
 
   const statusParts: string[] = [];
