@@ -8,8 +8,8 @@ import { toast } from "sonner";
 
 type Item = { id: string; iv: string; data: string };
 type Vault = { salt: string; ivB64: string; ciphertextB64: string; items: Item[] };
-const strict = (bytes: Uint8Array) => new Uint8Array(bytes);
-const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
+const strict = (bytes: Uint8Array): Uint8Array<ArrayBuffer> => new Uint8Array(bytes);
+const random = (n: number): Uint8Array<ArrayBuffer> => crypto.getRandomValues(new Uint8Array(n));
 const LIMIT = 2 * 1024 * 1024;
 export default function PrivateVaultSection() {
   const { t } = useTranslation("settings");
