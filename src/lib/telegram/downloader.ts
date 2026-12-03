@@ -1,3 +1,5 @@
+import { assertMessageAllowed } from "@/lib/secure/folderPrivacy";
+import { useFileStore as privacyFileStore } from "@/stores/fileStore";
 import { getClient } from "./client";
 import { logger } from "@/lib/logger";
 import { canonicalChannelId } from "./peerId";
@@ -482,6 +484,7 @@ export async function downloadFileFromTelegram(
   onProgress?: (progress: number) => void,
   options?: DownloadFileOptions
 ): Promise<void> {
+  assertMessageAllowed(privacyFileStore.getState().files,channelId,messageId);
   await acquireWakeLock();
   try {
     let decryptionKey: CryptoKey | null = options?.encryptionKey ?? null;
@@ -671,6 +674,7 @@ export async function streamFileToLocalPath(
   expectedSize = 0,
   options?: DownloadFileOptions
 ): Promise<number> {
+  assertMessageAllowed(privacyFileStore.getState().files,channelId,messageId);
   if (signal?.aborted) {
     throw new DOMException("Download aborted", "AbortError");
   }
@@ -770,6 +774,7 @@ export async function downloadFilePrefixToBuffer(
   signal?: AbortSignal,
   options?: DownloadFileOptions
 ): Promise<{ data: Uint8Array; truncated: boolean; totalSize: number }> {
+  assertMessageAllowed(privacyFileStore.getState().files,channelId,messageId);
   if (signal?.aborted) {
     throw new DOMException("Download aborted", "AbortError");
   }
@@ -858,6 +863,7 @@ export async function downloadFileToBuffer(
   signal?: AbortSignal,
   options?: DownloadFileOptions
 ): Promise<Uint8Array> {
+  assertMessageAllowed(privacyFileStore.getState().files,channelId,messageId);
   if (signal?.aborted) {
     throw new DOMException("Download aborted", "AbortError");
   }

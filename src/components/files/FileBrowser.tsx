@@ -1,3 +1,4 @@
+import { useFolderPrivacy, fileBlocked, folderMutationBlocked } from "@/lib/secure/folderPrivacy";
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { logger } from "@/lib/logger";
 import { createPortal } from "react-dom";
@@ -676,7 +677,9 @@ interface FileBrowserProps {
 export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = "" }: FileBrowserProps) {
   const { t, i18n } = useTranslation("files");
   const navigate = useNavigate();
-  const files = useFileStore((state) => state.files);
+  const allFiles = useFileStore((state) => state.files);
+  const privacy = useFolderPrivacy();
+  const files = useMemo(()=>allFiles.filter(f=>!fileBlocked(f,privacy)),[allFiles,privacy]);
   const selectedIds = useFileStore((state) => state.selectedIds);
   const selectedIdsSet = useFileStore((state) => state.selectedIdsSet);
   const isLoading = useFileStore((state) => state.isLoading);
@@ -1394,6 +1397,7 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
 
   // Bulk actions
   const handleBulkDownload = async () => {
+    if(allFiles.some(f=>selectedIds.includes(f.id)&&folderMutationBlocked(f))){toast.error(i18n.t("settings:security.advanced.folderDenied"));return;}
     const selectedSet = new Set(selectedIds);
     const selectedItems = files.filter((f) => selectedSet.has(f.id));
     if (selectedItems.length === 0) return;

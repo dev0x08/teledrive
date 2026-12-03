@@ -1,3 +1,4 @@
+import { useFolderPrivacy, fileBlocked, assertMessageAllowed } from "@/lib/secure/folderPrivacy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RefreshCw, Download, Radio, File, Loader2, Check } from "lucide-react";
@@ -41,6 +42,8 @@ export default function ChannelBrowserPage() {
   const { t } = useTranslation("drive");
   const account = useAuthStore(s => s.phoneNumber);
   const driveFiles = useFileStore(s => s.files);
+  const privacy=useFolderPrivacy();
+  const blockedMessages=useMemo(()=>new Set(driveFiles.filter(f=>fileBlocked(f,privacy)).flatMap(f=>[f.messageId,...(f.segments??[]).map(s=>s.messageId)].map(id=>canonicalChannelId(f.channelId)+":"+id))),[driveFiles,privacy]);
   const tagKey = "td:channel-tags:" + (account ?? "");
   const [tags, setTags] = useState<Record<string, string>>({});
   const [tagFilter, setTagFilter] = useState("");
@@ -64,6 +67,7 @@ export default function ChannelBrowserPage() {
     if (!copyEntry || !destination || copying || destination === copyEntry.channelId) return;
     setCopying(true);
     try {
+      assertMessageAllowed(driveFiles,copyEntry.channelId,copyEntry.id);
       const client = getClient();
       const fromPeer = await client.getInputEntity(copyEntry.channelId);
       const toPeer = await client.getInputEntity(destination);
@@ -152,11 +156,11 @@ export default function ChannelBrowserPage() {
     return new Set([...hashes.values()].filter(g => new Set(g).size > 1).flat());
   }, [driveFiles]);
   const visible = useMemo(() => entries.filter(e =>
-    (filter === "all" || category(e) === filter) &&
+    !privacy.error && !blockedMessages.has(entryKey(e)) && (filter === "all" || category(e) === filter) &&
     (!tagFilter || tags[entryKey(e)] === tagFilter) &&
     (!duplicates || duplicateKeys.has(entryKey(e)) || exactDuplicateKeys.has(entryKey(e))) &&
     e.name.toLowerCase().includes(query.trim().toLowerCase())
-  ), [entries, filter, query, tagFilter, tags, duplicates, duplicateKeys, exactDuplicateKeys]);
+  ), [entries, filter, query, tagFilter, tags, duplicates, duplicateKeys, exactDuplicateKeys,blockedMessages,privacy.error]);
   return <section className="p-4 space-y-4">
     <h1 className="text-xl font-bold flex items-center gap-2"><Radio className="size-5"/>{t("channels.title")}</h1>
     <select aria-label={t("channels.choose")} className="w-full min-h-12 rounded-xl border border-border bg-card px-3" value={channel} onChange={e => select(e.target.value)}>

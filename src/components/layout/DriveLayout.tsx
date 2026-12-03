@@ -648,6 +648,7 @@ export default function DriveLayout() {
     { label: t("nav.starred"), icon: Star, path: "/drive/starred" },
     { label: t("nav.recent"), icon: Clock, path: "/drive/recent" },
     { label: t("nav.channels"), icon: Radio, path: "/drive/channels" },
+    { label: t("smart.transfers"), icon: ArrowDownUp, path: "/drive/transfers" },
     { label: t("nav.settings"), icon: Settings, path: "/settings" },
   ], [t]);
 
@@ -660,6 +661,7 @@ export default function DriveLayout() {
     }
     if (path === "/drive/my-drive") return t("nav.myDrive");
     if (path === "/drive/starred") return t("nav.starred");
+    if (path === "/drive/transfers") return t("smart.transfers");
     if (path === "/drive/channels") return t("nav.channels");
     if (path === "/drive/recent") return t("nav.recent");
     if (path === "/drive/archived") return t("nav.archived");

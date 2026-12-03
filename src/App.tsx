@@ -1,3 +1,4 @@
+import { initializeFolderPrivacy, useFolderPrivacy } from "@/lib/secure/folderPrivacy";
 import { useHistoryRecorder } from "@/hooks/useLocalHistory";
 import { lazy, Suspense, useState, useEffect } from "react";
 import { logger } from "@/lib/logger";
@@ -111,6 +112,7 @@ import { useTheme } from "./hooks/useTheme";
 
 function App() {
   useHistoryRecorder();
+  useEffect(()=>{const stop=initializeFolderPrivacy();const unsub=useAppLockStore.subscribe((n,p)=>{if(n.isLocked&&!p.isLocked)useFolderPrivacy.setState(s=>({unlocked:[],revision:s.revision+1}));});return()=>{unsub();stop();};},[]);
   useTheme(); // Initialize theme logic
   useAppLockWatcher(); // Inactivity, blur, and Cmd+L hotkey watcher
   const [isRestoring, setIsRestoring] = useState(true);
