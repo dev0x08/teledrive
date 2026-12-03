@@ -155,7 +155,7 @@ const IndexQueuePill = React.memo(function IndexQueuePill() {
           ? "bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700/50 text-amber-800 dark:text-amber-200"
           : indexQueueState === "syncing-remote" || indexQueueState === "backup-running"
           ? "bg-emerald-50 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800/50 text-emerald-800 dark:text-emerald-200"
-          : "bg-[#edf2fc] dark:bg-[#161719] border-transparent text-[#444746] dark:text-[#c4c7c5]"
+          : "bg-accent dark:bg-card border-transparent text-[#444746] dark:text-[#c4c7c5]"
       )}
     >
       {indexQueueState === "failed" ? (
@@ -688,7 +688,7 @@ export default function DriveLayout() {
     >
       {/* Drag & Drop full screen overlay: Google Drive styled */}
       {isDragging && (
-      <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-[#edf2fc]/90 dark:bg-surface/90 backdrop-blur-sm border-2 border-dashed border-[#0b57d0] m-4 rounded-3xl animate-in fade-in zoom-in-95 duration-200 select-none pointer-events-none">
+      <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-accent/90 dark:bg-surface/90 backdrop-blur-sm border-2 border-dashed border-[#0b57d0] m-4 rounded-3xl animate-in fade-in zoom-in-95 duration-200 select-none pointer-events-none">
           <div className="flex flex-col items-center gap-4 text-[#0b57d0] dark:text-[#a8c7fa]">
             <div className="p-5 rounded-full bg-white dark:bg-card shadow-lg border border-slate-200/80 dark:border-white/[0.04] transition-transform duration-300 scale-105">
               <Upload className="h-10 w-10 text-[#0b57d0] dark:text-[#a8c7fa]" />
@@ -719,7 +719,7 @@ export default function DriveLayout() {
           ) : (
             <div className="w-full flex items-center gap-1.5 sm:gap-2">
               {/* Google Drive Mobile Floating Search Bar */}
-              <div className="flex-1 min-w-0 flex items-center gap-1.5 sm:gap-2 h-11 sm:h-12 px-2 sm:px-2.5 rounded-full bg-[#f0f4f9] dark:bg-[#1a1b1e] border border-slate-200/80 dark:border-white/[0.04] shadow-xs">
+              <div className="flex-1 min-w-0 flex items-center gap-1.5 sm:gap-2 h-11 sm:h-12 px-2 sm:px-2.5 rounded-full bg-accent dark:bg-card border border-slate-200/80 dark:border-white/[0.04] shadow-xs">
                 <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
                   <SheetTrigger asChild>
                     <button
@@ -956,7 +956,7 @@ export default function DriveLayout() {
                 <div
                   className={cn(
                     "px-3.5 sm:px-4.5 py-0.5 sm:py-1 rounded-full mb-0.5 transition-all duration-200 relative flex items-center justify-center",
-                    isActive && "bg-[#c2e7ff] dark:bg-[#004a77]"
+                    isActive && "bg-accent dark:bg-accent"
                   )}
                 >
                   <Icon className="h-4.5 w-4.5 sm:h-5 sm:w-5" />
