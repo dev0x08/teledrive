@@ -203,7 +203,7 @@ function StepDots({ current }: { current: Step }) {
           className={cn(
             "transition-all duration-300 ease-out rounded-full",
             i === currentIndex
-              ? "w-4.5 h-1 bg-[#0B57D0] dark:bg-[#A8C7FA]"
+              ? "w-4.5 h-1 bg-primary dark:bg-primary"
               : i < currentIndex
               ? "w-1.5 h-1 bg-[#0B57D0]/60 dark:bg-[#A8C7FA]/60"
               : "w-1.5 h-1 bg-slate-200 dark:bg-white/15"
@@ -383,9 +383,9 @@ function PrimaryButton({
       onClick={onClick}
       className={`
         w-full h-10 sm:h-11 rounded-full text-xs sm:text-sm font-medium
-        bg-[#0B57D0] hover:bg-[#0842A0] active:bg-[#063177]
-        dark:bg-[#A8C7FA] dark:hover:bg-[#c2d8fb] dark:active:bg-[#d3e3fd]
-        dark:text-[#062E6F]
+        bg-primary hover:bg-primary/85 active:bg-primary/75
+        dark:bg-primary dark:hover:bg-[#c2d8fb] dark:active:bg-[#d3e3fd]
+        dark:text-primary-foreground
         text-white shadow-xs
         transition-all duration-200
         cursor-pointer
@@ -1506,7 +1506,7 @@ export default function AuthPage() {
   }
 
   return (
-    <div className="fixed inset-0 h-[100dvh] w-full overflow-hidden bg-background select-none flex flex-col justify-between items-center py-3 sm:py-6 px-4 relative">
+    <div className="fixed inset-0 h-[100dvh] w-full overflow-hidden td-dot-canvas select-none flex flex-col justify-between items-center py-3 sm:py-6 px-4 relative">
       <div className="absolute top-[max(calc(var(--safe-area-top,0px)+0.75rem),1.5rem)] sm:top-4 right-4 sm:right-4 z-30">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -1538,7 +1538,7 @@ export default function AuthPage() {
                   className={cn(
                     "flex items-center justify-between px-2.5 py-1.5 text-xs rounded-lg cursor-pointer transition-colors",
                     isSelected
-                      ? "bg-[#C2E7FF]/40 dark:bg-[#004A77]/50 text-[#0B57D0] dark:text-[#A8C7FA] font-medium"
+                      ? "bg-accent/40 dark:bg-accent/50 text-[#0B57D0] dark:text-[#A8C7FA] font-medium"
                       : "text-foreground hover:bg-muted/60"
                   )}
                 >
@@ -1570,7 +1570,7 @@ export default function AuthPage() {
           </Link>
         </div>
 
-        <div className="w-full bg-white dark:bg-[#141517] rounded-2xl sm:rounded-3xl shadow-[0_4px_24px_rgba(0,0,0,0.05)] dark:shadow-[0_16px_44px_rgba(0,0,0,0.6)] p-4 sm:p-5 transition-all duration-300">
+        <div className="w-full bg-card border border-border rounded-2xl sm:rounded-3xl shadow-[0_4px_24px_rgba(0,0,0,0.05)] dark:shadow-[0_16px_44px_rgba(0,0,0,0.6)] p-4 sm:p-5 transition-all duration-300">
           {error && (
             <div className="mb-3">
               <ErrorBanner message={error} />
@@ -1579,7 +1579,7 @@ export default function AuthPage() {
 
           {(step === "phone" || step === "qr") && (
             <div className="space-y-3.5 animate-in fade-in duration-200">
-              <div className="flex bg-[#F0F4F9] dark:bg-[#1E1F22] p-1 rounded-full">
+              <div className="flex bg-accent dark:bg-card p-1 rounded-full">
                 <button
                   type="button"
                   onClick={() => {
@@ -1725,7 +1725,7 @@ export default function AuthPage() {
                         type="button"
                         disabled={openingTelegram}
                         onClick={() => handleOpenTelegram(qrTgUrl, true)}
-                        className="flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] active:bg-[#063177] dark:bg-[#A8C7FA] dark:hover:bg-[#c2d8fb] dark:text-[#062E6F] text-white font-medium text-xs sm:text-sm shadow-xs transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                        className="flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-xl bg-primary hover:bg-primary/85 active:bg-primary/75 dark:bg-primary dark:hover:bg-[#c2d8fb] dark:text-primary-foreground text-primary-foreground font-medium text-xs sm:text-sm shadow-xs transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                       >
                         {openingTelegram ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1769,7 +1769,7 @@ export default function AuthPage() {
               noValidate
             >
               <div className="text-center space-y-0.5">
-                <div className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#EDF2FC] dark:bg-[#1a2744] mb-1">
+                <div className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-accent dark:bg-[#1a2744] mb-1">
                   <MessageSquare className="h-4 w-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
                 </div>
                 <h1 className="text-base sm:text-lg font-semibold text-foreground leading-tight">
@@ -1819,7 +1819,7 @@ export default function AuthPage() {
                     type="button"
                     disabled={openingTelegram}
                     onClick={() => handleOpenTelegram("tg://resolve?domain=telegram")}
-                    className="flex items-center justify-center gap-2 w-full py-2 px-3 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] active:bg-[#063177] dark:bg-[#A8C7FA] dark:hover:bg-[#c2d8fb] dark:text-[#062E6F] text-white text-xs font-medium shadow-xs transition-all cursor-pointer disabled:opacity-60"
+                    className="flex items-center justify-center gap-2 w-full py-2 px-3 rounded-xl bg-primary hover:bg-primary/85 active:bg-primary/75 dark:bg-primary dark:hover:bg-[#c2d8fb] dark:text-primary-foreground text-primary-foreground text-xs font-medium shadow-xs transition-all cursor-pointer disabled:opacity-60"
                   >
                     {openingTelegram ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
