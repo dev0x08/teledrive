@@ -1,3 +1,4 @@
+import i18n from "@/i18n";
 import { useEffect, useState } from "react";
 import { useAuthStore } from "@/stores/authStore";
 import { useAppLockStore } from "@/stores/appLockStore";
@@ -43,7 +44,7 @@ export function useHistoryRecorder(){
  if(!["done","error","cancelled"].includes(item.status)||old.get(item.id)===item.status)continue;
  const owner=owners.get(id);if(!owner)continue;
  record(owner,"transfer",{id,kind,status:item.status,at:Date.now(),size:item.size});
- if(item.status==="done"&&owner===a)void invoke("notify_transfer_complete",{upload:kind==="upload"}).catch(()=>{});
+ if(item.status==="done"&&owner===a && localStorage.getItem("td-notify-transfers:"+owner)==="1")void invoke("notify_transfer_complete",{upload:kind==="upload",vietnamese:i18n.language.startsWith("vi")}).catch(()=>{});
  }
  };
  const unsubUpload=useFileStore.subscribe((n,p)=>{if(n.uploadQueue!==p.uploadQueue)transfer("upload",n.uploadQueue,p.uploadQueue);});

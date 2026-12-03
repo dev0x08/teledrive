@@ -38,3 +38,34 @@ bool teledrive_authenticate_device_owner(const char *reason_utf8) {
         return authSuccess;
     }
 }
+
+#import <TargetConditionals.h>
+#if TARGET_OS_IOS
+#import <UserNotifications/UserNotifications.h>
+
+void teledrive_request_transfer_notifications(void) {
+    @autoreleasepool {
+        [[UNUserNotificationCenter currentNotificationCenter]
+            requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
+            completionHandler:^(BOOL granted, NSError *error) {}];
+    }
+}
+
+void teledrive_notify_transfer_complete(bool upload, bool vietnamese) {
+    @autoreleasepool {
+        UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
+        [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
+            if (settings.authorizationStatus != UNAuthorizationStatusAuthorized &&
+                settings.authorizationStatus != UNAuthorizationStatusProvisional) return;
+            UNMutableNotificationContent *content = [[UNMutableNotificationContent alloc] init];
+            content.title = @"TeleDrive";
+            content.body = vietnamese ? (upload ? @"Tải lên hoàn tất" : @"Tải xuống hoàn tất") :
+                (upload ? @"Upload completed" : @"Download completed");
+            content.sound = [UNNotificationSound defaultSound];
+            UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:[[NSUUID UUID] UUIDString]
+                content:content trigger:nil];
+            [center addNotificationRequest:request withCompletionHandler:nil];
+        }];
+    }
+}
+#endif

@@ -11,6 +11,29 @@ use biometrics::{authenticate_device_owner, check_biometrics_available};
 mod desktop_settings;
 mod proxy;
 
+#[cfg(target_os = "ios")]
+extern "C" {
+    fn teledrive_request_transfer_notifications();
+    fn teledrive_notify_transfer_complete(upload: bool, vietnamese: bool);
+}
+
+#[tauri::command]
+fn request_transfer_notifications() -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    { unsafe { teledrive_request_transfer_notifications(); } Ok(()) }
+    #[cfg(not(target_os = "ios"))]
+    { Err("Native transfer notifications are available on iOS".into()) }
+}
+
+#[tauri::command]
+fn notify_transfer_complete(upload: bool, vietnamese: bool) -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    { unsafe { teledrive_notify_transfer_complete(upload, vietnamese); } Ok(()) }
+    #[cfg(not(target_os = "ios"))]
+    { let _ = (upload, vietnamese); Ok(()) }
+}
+
+
 #[tauri::command]
 async fn log_vault_state(app: tauri::AppHandle, state: String) {
     let log_path = if let Ok(data_dir) = app.path().app_data_dir() {
@@ -1686,6 +1709,8 @@ pub fn run() {
             open_telegram_app,
             check_biometrics_available,
             authenticate_device_owner,
+            request_transfer_notifications,
+            notify_transfer_complete,
             desktop_settings::get_desktop_startup_settings,
             desktop_settings::set_launch_at_login,
             desktop_settings::set_start_minimized_to_tray,
