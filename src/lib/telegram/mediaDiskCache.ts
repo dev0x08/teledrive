@@ -13,7 +13,7 @@ const hash=(s:string)=>bytesToHex(sha256(new TextEncoder().encode(s)));
 export const cacheAccount=(account:string)=>hash(account);
 export const CACHE_BUDGETS=[2,8,16,32,64] as const;
 export function mediaBudget(account:string){
- try{const saved=Number(localStorage.getItem("td-media-budget:"+cacheAccount(account)));if(CACHE_BUDGETS.some(v=>v===saved))return saved*GIB;return localStorage.getItem("td-media-full:"+cacheAccount(account))==="1"?64*GIB:2*GIB;}catch{return 2*GIB;}
+ try{const saved=Number(localStorage.getItem("td-media-budget:"+cacheAccount(account)));if(CACHE_BUDGETS.some(v=>v===saved))return saved*GIB;return localStorage.getItem("td-media-full:"+cacheAccount(account))==="1"?64*GIB:16*GIB;}catch{return 16*GIB;}
 }
 export function setMediaBudget(account:string,gb:number){if(CACHE_BUDGETS.some(v=>v===gb))localStorage.setItem("td-media-budget:"+cacheAccount(account),String(gb));}
 export function enableFullMediaCache(account:string){localStorage.setItem("td-media-full:"+cacheAccount(account),"1");}

@@ -7,7 +7,7 @@ import { useAuthStore } from "@/stores/authStore";
 import { defaults, readPolicy, savePolicy, LIMITS, useAutoDownload, refreshNetwork, type Policy, type Profile } from "@/lib/telegram/autoDownloadPolicy";
 import { toast } from "sonner";
 type Mode="wifi"|"cellular";
-const presets:Record<Mode,number[][]>={wifi:[[2,2],[8,32],[512,5120]],cellular:[[2,2],[8,8],[32,128]]};
+const presets:Record<Mode,number[][]>={wifi:[[2,2],[8,32],[5120,5120]],cellular:[[2,2],[8,8],[32,128]]};
 const fmt=(n:number)=>n===0?"0 MB":n>=1024?(n/1024)+" GB":n+" MB";
 export default function AutoDownloadSection(){
  const account=useAuthStore(s=>s.phoneNumber);

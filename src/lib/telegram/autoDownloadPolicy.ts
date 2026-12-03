@@ -6,7 +6,7 @@ export type MediaKind="audio"|"video";
 export type Profile={enabled:boolean;audio:number;video:number};
 export type Policy={wifi:Profile;cellular:Profile};
 export const LIMITS=[0,2,8,32,128,512,1024,2048,5120] as const;
-export const defaults=():Policy=>({wifi:{enabled:true,audio:8,video:8},cellular:{enabled:false,audio:2,video:2}});
+export const defaults=():Policy=>({wifi:{enabled:true,audio:5120,video:5120},cellular:{enabled:false,audio:2,video:2}});
 const key=(account:string)=>"td-auto-media-v1:"+cacheAccount(account);
 export function readPolicy(account:string):Policy{
  const d=defaults();

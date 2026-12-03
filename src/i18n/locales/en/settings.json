@@ -320,7 +320,7 @@
       "limitHint": "Cached bytes per file, not full file size. Explicit full caching prioritizes Wi-Fi. Low Data Mode pauses prefetch.",
       "saveFailed": "Could not save auto-download settings.",
       "cacheBudget": "Cache limit",
-      "budgetConfirm": "Set the cache limit to {{size}} GB? Lowering it does not delete existing data. Prefetch pauses when full."
+      "budgetConfirm": "Set cache limit to {{size}} GB? When space is needed, least recently used cached media will be removed. Original Telegram files remain."
     },
     "cacheUsage": {
       "title": "Cache usage",
@@ -339,7 +339,7 @@
         "apply": "Apply",
         "download": "Download",
         "largeDownload": "The selected files exceed the displayed cache limit ({{size}}). Increase the limit if you need to keep all files.",
-      "hint": "Only cached data is removed. Original Telegram files remain and are downloaded again when needed.",
+      "hint": "When full, least recently used media is cleared. Original files and active playback/downloads are protected. Evicted media is fetched again on demand.",
       "retention": "Automatically clear cached media",
       "saved": "Saved Messages",
       "channel": "Channels",

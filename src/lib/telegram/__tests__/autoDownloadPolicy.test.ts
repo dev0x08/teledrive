@@ -3,6 +3,6 @@ import {defaults,allowedBytes,plannedBytes} from "../autoDownloadPolicy";
 const M=1024**2;
 describe("automatic media policy",()=>{
  it("never prefetches on unknown, offline or constrained paths",()=>{for(const n of ["unknown","offline","constrained"] as const)expect(allowedBytes(defaults(),n,"video",100*M,true)).toBe(0);});
- it("defaults to Wi-Fi only, including explicit full-source jobs",()=>{expect(allowedBytes(defaults(),"cellular","audio",100*M,true)).toBe(0);expect(allowedBytes(defaults(),"wifi","audio",100*M)).toBe(8*M);expect(allowedBytes(defaults(),"wifi","audio",100*M,true)).toBe(100*M);});
- it("honors independent media limits and never exceeds file size",()=>{const p=defaults();p.cellular={enabled:true,audio:2,video:32};expect(allowedBytes(p,"cellular","audio",20*M)).toBe(2*M);expect(allowedBytes(p,"cellular","video",20*M)).toBe(20*M);expect(plannedBytes(p,"video",100*M)).toBe(32*M);});
+ it("defaults to Wi-Fi only, including explicit full-source jobs",()=>{expect(allowedBytes(defaults(),"cellular","audio",100*M,true)).toBe(0);expect(allowedBytes(defaults(),"wifi","audio",100*M)).toBe(100*M);expect(allowedBytes(defaults(),"wifi","video",6*1024*M)).toBe(5*1024*M);expect(allowedBytes(defaults(),"wifi","audio",100*M,true)).toBe(100*M);});
+ it("honors independent media limits and never exceeds file size",()=>{const p=defaults();p.cellular={enabled:true,audio:2,video:32};expect(allowedBytes(p,"cellular","audio",20*M)).toBe(2*M);expect(allowedBytes(p,"cellular","video",20*M)).toBe(20*M);expect(plannedBytes(p,"video",100*M)).toBe(100*M);p.wifi.enabled=false;expect(plannedBytes(p,"video",100*M)).toBe(32*M);});
 });
