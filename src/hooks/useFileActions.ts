@@ -1,3 +1,5 @@
+import { folderMutationBlocked, folderBlocked } from "@/lib/secure/folderPrivacy";
+import i18nPrivacy from "@/i18n";
 import { getSecret, VAULT_KEY_CHANNEL_ID, channelIdKey } from "../lib/secure/vault";
 import { logger } from "@/lib/logger";
 import { getErrorMessage } from "@/lib/utils";
@@ -344,6 +346,7 @@ export function useFileActions() {
       // loop at the user-facing entry point.
       const files = useFileStore.getState().files;
       const targetParent = normalizeFolderPath(currentFolder);
+      if(folderBlocked(targetParent)) throw new Error(i18nPrivacy.t("settings:security.advanced.folderDenied"));
       const newFullPath =
         targetParent === "/" ? `/${trimmed}` : `${targetParent}/${trimmed}`;
       if (findFoldersByPath(files, newFullPath).length > 0) {
@@ -385,6 +388,7 @@ export function useFileActions() {
       const allFiles = useFileStore.getState().files;
       const fileToRename = allFiles.find((f) => f.id === fileId);
       if (!fileToRename) throw new Error(t("actions.fileNotFound"));
+      if(folderMutationBlocked(fileToRename)) throw new Error(i18nPrivacy.t("settings:security.advanced.folderDenied"));
 
       const isFolderRename = fileToRename.mime === "inode/directory" || fileToRename.mime === "application/x-directory";
 
@@ -437,6 +441,7 @@ export function useFileActions() {
 
   const toggleStar = useCallback(async (file: TeleFile) => {
     try {
+      if(folderMutationBlocked(file)) throw new Error(i18nPrivacy.t("settings:security.advanced.folderDenied"));
       const channelId = await getChannelId();
       const allFiles = useFileStore.getState().files;
       const currentFile = allFiles.find((f) => f.id === file.id);
@@ -463,6 +468,7 @@ export function useFileActions() {
 
   const moveToTrash = useCallback(async (file: TeleFile) => {
     try {
+      if(folderMutationBlocked(file)) throw new Error(i18nPrivacy.t("settings:security.advanced.folderDenied"));
       const channelId = await getChannelId();
       const isFolder = file.mime === "inode/directory" || file.mime === "application/x-directory";
       const allFiles = useFileStore.getState().files;
@@ -488,6 +494,7 @@ export function useFileActions() {
 
   const restoreFromTrash = useCallback(async (file: TeleFile) => {
     try {
+      if(folderMutationBlocked(file)) throw new Error(i18nPrivacy.t("settings:security.advanced.folderDenied"));
       const channelId = await getChannelId();
       const isFolder = file.mime === "inode/directory" || file.mime === "application/x-directory";
       const allFiles = useFileStore.getState().files;
@@ -513,6 +520,7 @@ export function useFileActions() {
 
   const archiveFile = useCallback(async (file: TeleFile) => {
     try {
+      if(folderMutationBlocked(file)) throw new Error(i18nPrivacy.t("settings:security.advanced.folderDenied"));
       const channelId = await getChannelId();
       const isFolder = file.mime === "inode/directory" || file.mime === "application/x-directory";
       const allFiles = useFileStore.getState().files;
@@ -538,6 +546,7 @@ export function useFileActions() {
 
   const unarchiveFile = useCallback(async (file: TeleFile) => {
     try {
+      if(folderMutationBlocked(file)) throw new Error(i18nPrivacy.t("settings:security.advanced.folderDenied"));
       const channelId = await getChannelId();
       const isFolder = file.mime === "inode/directory" || file.mime === "application/x-directory";
       const allFiles = useFileStore.getState().files;
@@ -566,6 +575,7 @@ export function useFileActions() {
       const channelId = await getChannelId();
       const allFiles = useFileStore.getState().files;
       const fileToDelete = allFiles.find((f) => f.id === fileId);
+      if(fileToDelete&&folderMutationBlocked(fileToDelete)) throw new Error(i18nPrivacy.t("settings:security.advanced.folderDenied"));
       if (!fileToDelete) throw new Error(t("actions.fileNotFound"));
 
       const isFolder = fileToDelete.mime === "inode/directory" || fileToDelete.mime === "application/x-directory";
@@ -614,6 +624,7 @@ export function useFileActions() {
       const channelId = await getChannelId();
       const allFiles = useFileStore.getState().files;
       const trashed = allFiles.filter((f) => f.trashed);
+      if(trashed.some(f=>folderMutationBlocked(f))) throw new Error(i18nPrivacy.t("settings:security.advanced.folderDenied"));
       const active = allFiles.filter((f) => !f.trashed);
 
       if (trashed.length === 0) {
@@ -647,6 +658,7 @@ export function useFileActions() {
     try {
       const channelId = await getChannelId();
       const files = useFileStore.getState().files;
+      if(files.some(f=>fileIds.includes(f.id)&&folderMutationBlocked(f))) throw new Error(i18nPrivacy.t("settings:security.advanced.folderDenied"));
       const fileIdSet = new Set(fileIds);
       const targetFiles = files.filter((f) => fileIdSet.has(f.id));
 
@@ -678,6 +690,7 @@ export function useFileActions() {
     try {
       const channelId = await getChannelId();
       const files = useFileStore.getState().files;
+      if(files.some(f=>fileIds.includes(f.id)&&folderMutationBlocked(f))) throw new Error(i18nPrivacy.t("settings:security.advanced.folderDenied"));
       const fileIdSet = new Set(fileIds);
       const targetFiles = files.filter((f) => fileIdSet.has(f.id));
 
@@ -709,6 +722,7 @@ export function useFileActions() {
     try {
       const channelId = await getChannelId();
       const files = useFileStore.getState().files;
+      if(files.some(f=>fileIds.includes(f.id)&&folderMutationBlocked(f))) throw new Error(i18nPrivacy.t("settings:security.advanced.folderDenied"));
       const fileIdSet = new Set(fileIds);
       const targetFiles = files.filter((f) => fileIdSet.has(f.id));
       
@@ -751,6 +765,7 @@ export function useFileActions() {
     try {
       const channelId = await getChannelId();
       const files = useFileStore.getState().files;
+      if(files.some(f=>fileIds.includes(f.id)&&folderMutationBlocked(f))) throw new Error(i18nPrivacy.t("settings:security.advanced.folderDenied"));
       const fileIdSet = new Set(fileIds);
       const targetFiles = files.filter((f) => fileIdSet.has(f.id));
 
@@ -782,6 +797,7 @@ export function useFileActions() {
     try {
       const channelId = await getChannelId();
       const files = useFileStore.getState().files;
+      if(files.some(f=>fileIds.includes(f.id)&&folderMutationBlocked(f))) throw new Error(i18nPrivacy.t("settings:security.advanced.folderDenied"));
       const fileIdSet = new Set(fileIds);
       const targetFiles = files.filter((f) => fileIdSet.has(f.id));
 
@@ -818,6 +834,7 @@ export function useFileActions() {
     try {
       const channelId = await getChannelId();
       const files = useFileStore.getState().files;
+      if(files.some(f=>fileIds.includes(f.id)&&folderMutationBlocked(f))) throw new Error(i18nPrivacy.t("settings:security.advanced.folderDenied"));
       const fileIdSet = new Set(fileIds);
       const targetFiles = files.filter((f) => fileIdSet.has(f.id));
 
@@ -847,6 +864,7 @@ export function useFileActions() {
   const toggleOffline = useCallback(async (file: TeleFile) => {
     return fileActionQueue.enqueue(async () => {
       try {
+        if(folderMutationBlocked(file)) throw new Error(i18nPrivacy.t("settings:security.advanced.folderDenied"));
         const channelId = await getChannelId();
         const allFiles = useFileStore.getState().files;
         const currentFile = allFiles.find((f) => f.id === file.id);
@@ -887,8 +905,10 @@ export function useFileActions() {
     try {
       const channelId = await getChannelId();
       const normalizedTargetPath = normalizeFolderPath(targetFolderPath);
+      if(folderBlocked(normalizedTargetPath)) throw new Error(i18nPrivacy.t("settings:security.advanced.folderDenied"));
       
       const files = useFileStore.getState().files;
+      if(files.some(f=>fileIds.includes(f.id)&&folderMutationBlocked(f))) throw new Error(i18nPrivacy.t("settings:security.advanced.folderDenied"));
       const selectedIdSet = new Set(fileIds);
       const selectedFiles = files.filter((f) => selectedIdSet.has(f.id));
 

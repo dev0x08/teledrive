@@ -1,3 +1,4 @@
+import { folderMutationBlocked } from "@/lib/secure/folderPrivacy";
 import { Zip, ZipPassThrough } from "fflate";
 import { logger } from "@/lib/logger";
 import { save as tauriSaveDialog } from "@tauri-apps/plugin-dialog";
@@ -164,6 +165,7 @@ export async function downloadSelectionAsZip(
   allFiles: TeleFile[],
   selectedItems: TeleFile[]
 ): Promise<void> {
+  if(selectedItems.some(f=>folderMutationBlocked(f))) { toast.error(i18n.t("settings:security.advanced.folderDenied")); return; }
   const entries = collectFilesForZipExport(allFiles, selectedItems);
   if (entries.length === 0) {
     toast.info(

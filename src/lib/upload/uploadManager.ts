@@ -1,3 +1,4 @@
+import { folderBlocked } from "@/lib/secure/folderPrivacy";
 import { invoke } from "@tauri-apps/api/core";
 import { logger } from "@/lib/logger";
 import { toast } from "sonner";
@@ -218,7 +219,7 @@ export async function processQueue(): Promise<void> {
     const { uploadQueue, updateQueueItem, bootstrapComplete } =
       useFileStore.getState();
 
-    const pendingItems = uploadQueue.filter((item) => item.status === "pending");
+    const pendingItems = uploadQueue.filter((item) => item.status === "pending" && !folderBlocked(item.folderPath ?? "/"));
     const uploadingItems = uploadQueue.filter((item) => item.status === "uploading");
 
     // Never start uploads onto an unknown index. Items stay `pending`; the

@@ -484,7 +484,14 @@
         "done": "Completed",
         "error": "Failed",
         "cancelled": "Cancelled"
-      }
+      },
+      "folderAuth": "Authenticate to manage folder privacy",
+      "folderDenied": "Protected folder. Unlock or remove protection before continuing.",
+      "folderLocked": "Folder is locked",
+      "folderUnlock": "Unlock folder",
+      "folderRemove": "Remove folder protection",
+      "folderProtect": "Protect folder",
+      "folderHint": "Restricts access in TeleDrive on this device only; does not encrypt Telegram files. Remove protection before renaming, moving or deleting protected folders."
     }
   },
   "general": {

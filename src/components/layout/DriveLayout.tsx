@@ -1,3 +1,4 @@
+import { useFolderPrivacy, fileBlocked, folderMutationBlocked } from "@/lib/secure/folderPrivacy";
 import { Outlet, Link, useNavigate, useLocation } from "react-router-dom";
 import { logger } from "@/lib/logger";
 import React, { useEffect, useMemo, useState, useRef, useCallback } from "react";
@@ -221,6 +222,8 @@ export default function DriveLayout() {
   } = useFileActions();
 
   const [previewFile, setPreviewFile] = useState<TeleFile | null>(null);
+  const folderPrivacy=useFolderPrivacy();
+  useEffect(()=>{if(previewFile&&fileBlocked(previewFile,folderPrivacy))setPreviewFile(null);},[previewFile,folderPrivacy]);
   const [previewInitialEditMode, setPreviewInitialEditMode] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
@@ -401,7 +404,7 @@ export default function DriveLayout() {
 
     const handleDownloadTrigger = (e: Event) => {
       const file = (e as CustomEvent).detail as TeleFile;
-      if (!file) return;
+      if (!file || folderMutationBlocked(file)) return;
       const isDir =
         file.mime === "inode/directory" || file.mime === "application/x-directory";
       if (isDir) {
@@ -422,7 +425,7 @@ export default function DriveLayout() {
 
     const handlePreviewTrigger = (e: Event) => {
       const file = (e as CustomEvent).detail as TeleFile;
-      if (file) {
+      if (file && !fileBlocked(file)) {
         setPreviewInitialEditMode(false);
         setPreviewFile(file);
         window.history.pushState({ modal: "preview" }, "");
@@ -431,7 +434,7 @@ export default function DriveLayout() {
 
     const handleEditTrigger = (e: Event) => {
       const file = (e as CustomEvent).detail as TeleFile;
-      if (file) {
+      if (file && !fileBlocked(file)) {
         setPreviewInitialEditMode(true);
         setPreviewFile(file);
         window.history.pushState({ modal: "preview" }, "");
@@ -529,7 +532,8 @@ export default function DriveLayout() {
   const sidebarOpen = useUIStore((state) => state.sidebarOpen);
   const setSidebarOpen = useUIStore((state) => state.setSidebarOpen);
 
-  const files = useFileStore((state) => state.files);
+  const allDriveFiles = useFileStore((state) => state.files);
+  const files=useMemo(()=>allDriveFiles.filter(f=>!fileBlocked(f,folderPrivacy)),[allDriveFiles,folderPrivacy]);
   const draggedItemIds = useFileStore((state) => state.draggedItemIds);
 
   useEffect(() => {

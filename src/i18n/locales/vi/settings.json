@@ -484,7 +484,14 @@
         "done": "Hoàn tất",
         "error": "Thất bại",
         "cancelled": "Đã hủy"
-      }
+      },
+      "folderAuth": "Xác thực để quản lý khóa thư mục",
+      "folderDenied": "Thư mục được bảo vệ. Hãy mở khóa hoặc bỏ bảo vệ trước khi thực hiện.",
+      "folderLocked": "Thư mục đã khóa",
+      "folderUnlock": "Mở khóa thư mục",
+      "folderRemove": "Bỏ bảo vệ thư mục",
+      "folderProtect": "Bảo vệ thư mục",
+      "folderHint": "Chỉ khóa truy cập trong TeleDrive trên thiết bị này, không mã hóa tệp Telegram. Đổi tên, di chuyển hoặc xóa thư mục được bảo vệ yêu cầu bỏ bảo vệ trước."
     }
   },
   "general": {
