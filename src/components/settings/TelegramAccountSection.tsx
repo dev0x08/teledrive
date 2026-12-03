@@ -190,7 +190,15 @@ export default function TelegramAccountSection() {
               </div>
             </div>
 
-
+            <Button
+              variant="outline"
+              size="sm"
+              className="rounded-full text-xs font-medium border border-slate-200 dark:border-rose-500/20 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 shrink-0 w-full sm:w-auto cursor-pointer h-9 px-4 gap-1.5"
+              onClick={() => setLogoutOpen(true)}
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              {t("account.disconnect")}
+            </Button>
           </div>
 
           {/* Card 2: Active Storage Channel */}
@@ -282,24 +290,19 @@ export default function TelegramAccountSection() {
               />
             </div>
           </div>
-          <div className="rounded-2xl border border-border bg-card p-3">
-            <Button type="button" variant="ghost" className="w-full min-h-11 justify-center gap-2 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30" onClick={() => setLogoutOpen(true)}>
-              <LogOut className="h-4 w-4" />
-              {t("logout.button")}
-            </Button>
-          </div>
+
         </div>
       )}
 
       <Dialog open={logoutOpen} onOpenChange={(open) => { if (!isLoggingOut) setLogoutOpen(open); }}>
         <DialogContent className="w-[calc(100%-2rem)] max-w-sm rounded-2xl p-5" onEscapeKeyDown={(event) => { if (isLoggingOut) event.preventDefault(); }} onPointerDownOutside={(event) => { if (isLoggingOut) event.preventDefault(); }}>
           <DialogHeader>
-            <DialogTitle>{t("logout.title")}</DialogTitle>
+            <DialogTitle>{t("account.disconnect")}</DialogTitle>
             <DialogDescription>{t("logout.description")}</DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2">
             <Button type="button" variant="outline" autoFocus disabled={isLoggingOut} onClick={() => setLogoutOpen(false)}>{t("logout.cancel")}</Button>
-            <Button type="button" variant="destructive" disabled={isLoggingOut} onClick={handleDisconnect}>{t(isLoggingOut ? "logout.loggingOut" : "logout.confirm")}</Button>
+            <Button type="button" variant="destructive" disabled={isLoggingOut} onClick={handleDisconnect}>{t(isLoggingOut ? "logout.loggingOut" : "account.disconnect")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
