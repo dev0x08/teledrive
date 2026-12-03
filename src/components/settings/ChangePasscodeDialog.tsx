@@ -14,6 +14,32 @@ import { Input } from "@/components/ui/input";
 import { useAppLockStore } from "@/stores/appLockStore";
 import { toast } from "sonner";
 
+
+// One native password input keeps iOS numeric keyboard, editing and paste working.
+// Decorative cells never expose the actual digits.
+function PinCells({ value, length, onChange, label, disabled }: {
+  value: string; length: number; onChange: (value: string) => void; label: string; disabled: boolean;
+}) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <div className="relative w-full">
+      <div aria-hidden="true" className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${length}, minmax(0, 1fr))` }}>
+        {Array.from({ length }, (_, i) => (
+          <div key={i} className={`min-w-0 h-11 rounded-lg border flex items-center justify-center text-lg font-bold bg-card ${focused && i === Math.min(value.length, length - 1) ? "border-primary ring-1 ring-primary" : "border-border"}`}>
+            {i < value.length ? "●" : ""}
+          </div>
+        ))}
+      </div>
+      <input aria-label={label} type="password" inputMode="numeric" autoComplete="off"
+        autoCorrect="off" spellCheck={false} value={value} disabled={disabled}
+        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+        onChange={e => onChange(e.target.value.replace(/[^0-9]/g, "").slice(0, length))}
+        className="absolute inset-0 w-full h-full opacity-0 text-base cursor-text"
+      />
+    </div>
+  );
+}
+
 interface ChangePasscodeDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -31,6 +57,7 @@ export function ChangePasscodeDialog({
   const storedConfig = useAppLockStore((s) => s.storedConfig);
   const setCustomPasscode = useAppLockStore((s) => s.setCustomPasscode);
 
+  const [pinLength, setPinLength] = useState<6 | 8>(6);
   const [currentPass, setCurrentPass] = useState("");
   const [newPass, setNewPass] = useState("");
   const [confirmPass, setConfirmPass] = useState("");
@@ -41,6 +68,7 @@ export function ChangePasscodeDialog({
     isConfigured && storedConfig?.mode === "custom_passcode";
 
   const handleClose = () => {
+    setPinLength(6);
     setCurrentPass("");
     setNewPass("");
     setConfirmPass("");
@@ -51,6 +79,7 @@ export function ChangePasscodeDialog({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setErrorMsg(null);
 
     if (hasExistingCustom) {
@@ -63,8 +92,8 @@ export function ChangePasscodeDialog({
     }
 
     if (format === "pin") {
-      if (!/^\d{4,6}$/.test(newPass)) {
-        setErrorMsg(t("security.errors.pinFormat", "PIN must be between 4 and 6 digits."));
+      if (!/^\d+$/.test(newPass) || newPass.length !== pinLength) {
+        setErrorMsg(t("security.errors.pinFormat"));
         return;
       }
     } else {
@@ -91,7 +120,7 @@ export function ChangePasscodeDialog({
         setErrorMsg(t("security.errors.saveFailed", "Failed to save new passcode."));
       }
     } catch (err: any) {
-      setErrorMsg(err?.message || "Failed to save passcode.");
+      setErrorMsg(t("security.errors.saveFailed"));
     } finally {
       setIsSubmitting(false);
     }
@@ -113,12 +142,15 @@ export function ChangePasscodeDialog({
           </div>
           <DialogDescription className="text-xs text-slate-500 dark:text-slate-400">
             {format === "pin"
-              ? t("security.dialog.pinHint", "Enter a 4-to-6 digit numeric PIN.")
+              ? t("security.dialog.pinHint")
               : t("security.dialog.passphraseHint", "Enter a master passphrase.")}
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4 my-2">
+          {format === "pin" && <div role="group" aria-label={t("security.dialog.pinHint")} className="grid grid-cols-2 gap-2">
+            {([6, 8] as const).map(n => <Button key={n} type="button" variant={pinLength === n ? "default" : "outline"} aria-pressed={pinLength === n} disabled={isSubmitting} onClick={() => { setPinLength(n); setNewPass(""); setConfirmPass(""); setErrorMsg(null); }}>{t("security.dialog.pinDigits", { count: n })}</Button>)}
+          </div>}
           {hasExistingCustom && (
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
@@ -126,8 +158,8 @@ export function ChangePasscodeDialog({
               </label>
               <Input
                 type="password"
-                inputMode={format === "pin" ? "numeric" : "text"}
-                maxLength={format === "pin" ? 6 : undefined}
+                inputMode={storedConfig?.passcodeFormat === "pin" ? "numeric" : "text"}
+                maxLength={storedConfig?.passcodeFormat === "pin" ? (storedConfig.pinLength ?? 4) : undefined}
                 autoComplete="off"
                 autoCorrect="off"
                 spellCheck={false}
@@ -144,38 +176,14 @@ export function ChangePasscodeDialog({
             <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
               {t("security.dialog.newPass", "New Passcode")}
             </label>
-            <Input
-              type="password"
-              inputMode={format === "pin" ? "numeric" : "text"}
-              maxLength={format === "pin" ? 6 : undefined}
-              autoComplete="off"
-              autoCorrect="off"
-              spellCheck={false}
-              value={newPass}
-              onChange={(e) => setNewPass(e.target.value)}
-              placeholder="••••"
-              required
-              className="h-11 rounded-xl text-sm"
-            />
+            {format === "pin" ? <PinCells value={newPass} length={pinLength} onChange={setNewPass} label={t("security.dialog.newPass")} disabled={isSubmitting} /> : <Input type="password" autoComplete="off" value={newPass} onChange={e => setNewPass(e.target.value)} required className="h-11 rounded-xl text-base" />}
           </div>
 
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
               {t("security.dialog.confirmPass", "Confirm New Passcode")}
             </label>
-            <Input
-              type="password"
-              inputMode={format === "pin" ? "numeric" : "text"}
-              maxLength={format === "pin" ? 6 : undefined}
-              autoComplete="off"
-              autoCorrect="off"
-              spellCheck={false}
-              value={confirmPass}
-              onChange={(e) => setConfirmPass(e.target.value)}
-              placeholder="••••"
-              required
-              className="h-11 rounded-xl text-sm"
-            />
+            {format === "pin" ? <PinCells value={confirmPass} length={pinLength} onChange={setConfirmPass} label={t("security.dialog.confirmPass")} disabled={isSubmitting} /> : <Input type="password" autoComplete="off" value={confirmPass} onChange={e => setConfirmPass(e.target.value)} required className="h-11 rounded-xl text-base" />}
           </div>
 
           {errorMsg && (
@@ -184,19 +192,19 @@ export function ChangePasscodeDialog({
             </div>
           )}
 
-          <DialogFooter className="flex sm:flex-row gap-2 pt-2">
+          <DialogFooter className="!flex !flex-row !justify-end gap-2 pt-2">
             <Button
               type="button"
               variant="outline"
               onClick={handleClose}
-              className="rounded-xl cursor-pointer"
+              className="!w-auto rounded-full px-4 cursor-pointer"
             >
               {t("security.dialog.cancel", "Cancel")}
             </Button>
             <Button
               type="submit"
-              disabled={isSubmitting || !newPass || !confirmPass}
-              className="rounded-xl bg-[#0B57D0] hover:bg-[#0B57D0]/90 text-white cursor-pointer"
+              disabled={isSubmitting || (hasExistingCustom && !currentPass) || newPass !== confirmPass || (format === "pin" ? newPass.length !== pinLength : newPass.length < 6)}
+              className="!w-auto rounded-full px-4 bg-primary text-primary-foreground cursor-pointer"
             >
               {isSubmitting ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
