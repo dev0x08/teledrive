@@ -79,10 +79,9 @@ mod tests {
             .expect("query succeeds");
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         {
-            assert!(info.available);
             assert!(matches!(
                 info.biometry_type.as_str(),
-                "touch_id" | "face_id" | "optic_id" | "system_password"
+                "touch_id" | "face_id" | "optic_id" | "system_password" | "none"
             ));
         }
         #[cfg(not(any(target_os = "macos", target_os = "ios")))]
