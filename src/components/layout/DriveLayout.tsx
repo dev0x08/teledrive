@@ -30,7 +30,7 @@ import { useFileActions } from "@/hooks/useFileActions";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import SearchBar from "./SearchBar";
 import { Button } from "@/components/ui/button";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { UserRound } from "lucide-react";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useAppLockStore } from "@/stores/appLockStore";
 
@@ -571,16 +571,6 @@ export default function DriveLayout() {
   // Razorpay webhook succeeds and `plan` flips from FREE → PRO.
   const isPro = useIsPro();
 
-  // Extract phone initials (e.g. "+91 9876..." -> "+9")
-  const getInitials = (phone: string | null) => {
-    if (!phone) return "TD";
-    const cleaned = phone.replace(/[^0-9+]/g, "");
-    if (cleaned.startsWith("+")) {
-      return cleaned.slice(0, 2);
-    }
-    return cleaned.slice(0, 2).toUpperCase() || "TD";
-  };
-
   const { archivedCount, starredCount, trashCount, totalCount, backupCount } = useMemo(() => {
     let archived = 0;
     let starred = 0;
@@ -791,14 +781,9 @@ export default function DriveLayout() {
                 </button>
 
                 {/* User avatar */}
-                <Avatar
-                  className="h-7 w-7 sm:h-7.5 sm:w-7.5 border border-border cursor-pointer active:scale-95 transition-all shrink-0"
-                  onClick={() => navigate("/settings")}
-                >
-                  <AvatarFallback className="bg-gradient-to-tr from-[#0b57d0] to-[#1a73e8] text-white font-semibold text-[10px] sm:text-[11px] select-none">
-                    {getInitials(phoneNumber)}
-                  </AvatarFallback>
-                </Avatar>
+                <button type="button" aria-label={t("nav.settings")} title={t("nav.settings")} onClick={() => navigate("/settings")} className="h-10 w-10 rounded-full border border-border bg-[#0b57d0] text-white flex items-center justify-center shrink-0 transition-colors hover:bg-[#0842a0] focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#0b57d0]">
+                  <UserRound className="h-5 w-5" aria-hidden="true" />
+                </button>
               </div>
             </div>
           )}
@@ -859,14 +844,9 @@ export default function DriveLayout() {
               <Settings className="h-5 w-5" />
             </Button>
 
-            <Avatar
-              className="h-9 w-9 border border-border cursor-pointer hover:opacity-90 transition-opacity outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B57D0]/50 dark:focus-visible:ring-[#8ab4f8]/50 focus-visible:ring-offset-1 focus-visible:ring-offset-background"
-              onClick={() => navigate("/settings")}
-            >
-              <AvatarFallback className="bg-gradient-to-tr from-[#0b57d0] to-[#1a73e8] text-white font-semibold text-xs select-none">
-                {getInitials(phoneNumber)}
-              </AvatarFallback>
-            </Avatar>
+            <button type="button" aria-label={t("nav.settings")} title={t("nav.settings")} onClick={() => navigate("/settings")} className="h-10 w-10 rounded-full border border-border bg-[#0b57d0] text-white flex items-center justify-center shrink-0 transition-colors hover:bg-[#0842a0] focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#0b57d0]">
+                  <UserRound className="h-5 w-5" aria-hidden="true" />
+                </button>
           </div>
         </header>
       )}
