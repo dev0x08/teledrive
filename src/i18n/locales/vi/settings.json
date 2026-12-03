@@ -261,6 +261,21 @@
       "cancel": "Hủy",
       "scanningHint": "Đang tìm tệp chưa được lập chỉ mục và bản chụp danh mục cũ trong kênh lưu trữ…",
       "rateLimited": "Đã đạt giới hạn tốc độ Telegram — thử lại sau {{seconds}} giây…"
+    },
+    "sync": {
+      "title": "Tần suất đồng bộ đa thiết bị",
+      "description": "Chọn tần suất TeleDrive kiểm tra kênh Telegram để cập nhật thay đổi từ các thiết bị khác.",
+      "syncNow": "Đồng bộ ngay",
+      "every15s": "15 giây",
+      "every30s": "30 giây (Mặc định)",
+      "every60s": "1 phút",
+      "every5m": "5 phút",
+      "manual": "Chỉ thủ công",
+      "syncedChanges": "Đã đồng bộ các thay đổi từ xa",
+      "upToDate": "Dữ liệu đã được cập nhật"
+    },
+    "units": {
+      "bytes": "byte"
     }
   },
   "about": {
