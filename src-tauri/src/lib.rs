@@ -10,6 +10,7 @@ pub mod biometrics;
 use biometrics::{authenticate_device_owner, check_biometrics_available};
 mod desktop_settings;
 mod proxy;
+mod media_stream;
 
 #[cfg(target_os = "ios")]
 extern "C" {
@@ -1721,6 +1722,9 @@ pub fn run() {
             proxy::proxy_socket_connect,
             proxy::proxy_socket_write,
             proxy::proxy_socket_close,
+            media_stream::start_media_stream,
+            media_stream::stop_media_stream,
+            media_stream::respond_media_part,
         ])
         .setup(|app| {
             #[cfg(not(mobile))]
