@@ -164,6 +164,19 @@
     "summary": "已扫描 {{scanned}} 条消息 · {{count}} 个文件",
     "scanning": "扫描中…",
     "done": "历史记录已结束",
-    "download": "下载"
+    "download": "下载",
+    "filterLabel": "筛选",
+    "filters": {
+      "all": "全部",
+      "documents": "文档",
+      "images": "图片",
+      "video": "视频",
+      "audio": "音频",
+      "archives": "压缩包",
+      "apps": "应用",
+      "other": "其他"
+    },
+    "filteredCount": "显示 {{shown}} / {{total}} 个文件",
+    "noMatches": "没有匹配的文件"
   }
 }
