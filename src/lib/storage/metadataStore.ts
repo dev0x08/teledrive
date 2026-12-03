@@ -1089,6 +1089,7 @@ export async function loadIndex(channelId: string): Promise<TeleFile[]> {
  */
 export async function hasIndexRevisionChanged(
   channelId: string,
+  options: { propagateErrors?: boolean } = {},
 ): Promise<boolean> {
   const known = getIndexQueue(channelId).getKnownIndexMeta();
   if (!known || known.ids.length === 0) return false;
@@ -1098,6 +1099,7 @@ export async function hasIndexRevisionChanged(
   try {
     peer = await resolveChannelInputPeer(channelId);
   } catch (err) {
+    if (options.propagateErrors) throw err;
     logger.warn("[metadataStore] index revision: resolve failed:", err);
     return false;
   }
@@ -1110,6 +1112,7 @@ export async function hasIndexRevisionChanged(
       "client.getMessages(index revision)",
     );
   } catch (err) {
+    if (options.propagateErrors) throw err;
     logger.warn("[metadataStore] index revision: getMessages failed:", err);
     return false;
   }
@@ -1173,13 +1176,15 @@ export interface IncrementalIndexResult {
  */
 export async function loadIndexIncremental(
   channelId: string,
-  sinceMsgId: number
+  sinceMsgId: number,
+  options: { propagateErrors?: boolean } = {},
 ): Promise<IncrementalIndexResult> {
   const client = getClient();
   let peer: any;
   try {
     peer = await resolveChannelInputPeer(channelId);
   } catch (err) {
+    if (options.propagateErrors) throw err;
     logger.warn("[metadataStore] loadIndexIncremental: resolve failed:", err);
     return { files: [], highestMsgId: sinceMsgId };
   }
@@ -1195,6 +1200,7 @@ export async function loadIndexIncremental(
       "client.getMessages(minId)"
     );
   } catch (err) {
+    if (options.propagateErrors) throw err;
     logger.warn("[metadataStore] loadIndexIncremental: getMessages failed:", err);
     return { files: [], highestMsgId: sinceMsgId };
   }

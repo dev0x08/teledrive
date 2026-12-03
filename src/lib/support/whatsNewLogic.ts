@@ -65,6 +65,7 @@ export function parseFeatureItem(
     iconKey = "sync";
   } else if (
     lower.includes("preview") ||
+    lower.includes("xem trước") ||
     lower.includes("thumbnail") ||
     lower.includes("archive") ||
     lower.includes("viewer") ||

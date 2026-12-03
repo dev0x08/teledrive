@@ -90,13 +90,17 @@ function canReplaceLocalState(): boolean {
 
 async function reloadAuthoritativeSnapshot(
   channelId: string,
-  expectedGeneration?: number,
+  expectedGeneration: number | undefined,
+  propagateErrors: boolean,
 ): Promise<boolean> {
   const filesBefore = useFileStore.getState().files;
   const outcome = await loadIndexOutcome(channelId, {
     preserveReadyOnIncomplete: true,
   });
-  if (outcome.status !== "ready") return false;
+  if (outcome.status !== "ready") {
+    if (propagateErrors) throw new Error(`Could not load the drive index (${outcome.reason})`);
+    return false;
+  }
   if (!canReplaceLocalState()) return false;
   // Stop/switch may have happened while we awaited Telegram. Never apply the
   // old channel's snapshot to the new session.
@@ -114,8 +118,8 @@ async function reloadAuthoritativeSnapshot(
 
 /**
  * One poll cycle. Resolves with true if any files were merged, false if
- * nothing changed. NEVER throws — caller is the setTimeout loop and we
- * want it to keep running through transient errors.
+ * nothing changed. Scheduled ticks tolerate transient errors so polling
+ * continues. Manual ticks surface failures to their caller.
  */
 async function runOneTick(
   channelId: string,
@@ -139,13 +143,14 @@ async function runOneTick(
     // cursor alone can never observe renames/trashes/deletes from another
     // device. Check the live chunks first; when they changed, replace the
     // local non-backup view with the authoritative index snapshot.
-    const revisionChanged = await hasIndexRevisionChanged(channelId);
+    const revisionChanged = await hasIndexRevisionChanged(channelId, { propagateErrors });
     if (!stillCurrent()) return false;
     if (revisionChanged) {
       if (!canReplaceLocalState()) return false;
       mergedAny = await reloadAuthoritativeSnapshot(
         channelId,
         requireCurrentLoop ? generation : undefined,
+        propagateErrors,
       );
       if (!stillCurrent()) return false;
       if (mergedAny) {
@@ -156,7 +161,7 @@ async function runOneTick(
       }
     } else {
       const result = await withTelegramRetry(
-        () => loadIndexIncremental(channelId, lastMsgId),
+        () => loadIndexIncremental(channelId, lastMsgId, { propagateErrors }),
         "remoteSync.loadIndexIncremental",
         3,
       );
@@ -170,6 +175,7 @@ async function runOneTick(
         mergedAny = await reloadAuthoritativeSnapshot(
           channelId,
           requireCurrentLoop ? generation : undefined,
+          propagateErrors,
         );
         if (!stillCurrent()) return false;
         if (mergedAny) {
@@ -189,11 +195,8 @@ async function runOneTick(
       }
     }
   } catch (err) {
-    // withTelegramRetry has already classified and logged; just keep the
-    // loop alive. Hard errors (AUTH_KEY_UNREGISTERED, etc.) cause the
-    // wrapper to throw after retries are exhausted.
-    logger.warn("[remoteSync] tick failed (will retry next interval):", err);
     if (propagateErrors) throw err;
+    logger.warn("[remoteSync] tick failed (will retry next interval):", err);
     return false;
   }
 

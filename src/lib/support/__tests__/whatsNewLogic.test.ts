@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { describe, it, expect } from "vitest";
+import { SUPPORTED_LANGUAGES } from "@/i18n";
 import { parseFeatureItem } from "../whatsNewLogic";
 
 const LOCALES_DIR_URL = new URL("../../../i18n/locales/", import.meta.url);
@@ -7,14 +8,8 @@ const BOOTSTRAP_URL = new URL("../../../../public/bootstrap.js", import.meta.url
 const INDEX_HTML_URL = new URL("../../../../index.html", import.meta.url);
 
 describe("WhatsNewDialog feature parsing across locales", () => {
-  it("parses non-empty titles and descriptions for all 11 locales", () => {
-    const locales = fs
-      .readdirSync(LOCALES_DIR_URL, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name);
-    expect(locales.length).toBeGreaterThanOrEqual(11);
-
-    for (const lng of locales) {
+  it("parses non-empty titles and descriptions for all supported locales", () => {
+    for (const { code: lng } of SUPPORTED_LANGUAGES) {
       const supportUrl = new URL(`${lng}/support.json`, LOCALES_DIR_URL);
       const raw = JSON.parse(fs.readFileSync(supportUrl, "utf8"));
       const features: string[] = raw.whatsNew?.features ?? [];

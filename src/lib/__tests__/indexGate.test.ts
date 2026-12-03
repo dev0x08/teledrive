@@ -88,10 +88,10 @@ describe("background writers", () => {
     expect(useFileStore.getState().uploadQueue[0].status).toBe("pending");
   });
 
-  it("does not run a remote-sync tick while incomplete", async () => {
+  it("rejects a manual sync while the index is incomplete", async () => {
     useFileStore.getState().setIndexLoadState("incomplete", "not_found");
     useFileStore.getState().setLastIndexMsgId(10);
 
-    await expect(runSyncTickOnce("chan")).resolves.toBe(false);
+    await expect(runSyncTickOnce("chan")).rejects.toThrow("Drive index is not ready");
   });
 });

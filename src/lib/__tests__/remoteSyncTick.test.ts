@@ -5,7 +5,9 @@ import { useBackupProgressStore } from "../../stores/backupProgressStore";
 
 const h = vi.hoisted(() => ({
   revision: false,
-  outcome: { status: "ready" as const, files: [] as any[], savedAt: 0 },
+  outcome: { status: "ready", files: [], savedAt: 0 } as Awaited<
+    ReturnType<typeof import("../storage/metadataStore").loadIndexOutcome>
+  >,
   incremental: { files: [] as any[], highestMsgId: 0 },
   revisionCalls: 0,
   incrementalCalls: 0,
@@ -100,6 +102,14 @@ describe("remote sync tick", () => {
     expect(useFileStore.getState().files.map((f) => f.id)).toContain("remote");
     expect(h.incrementalCalls).toBe(0);
     expect(h.outcomeOptions[0]).toEqual({ preserveReadyOnIncomplete: true });
+  });
+
+  it("reports an incomplete snapshot during manual sync", async () => {
+    h.revision = true;
+    h.outcome = { status: "incomplete", reason: "not_found", files: [] };
+
+    await expect(runSyncTickOnce(CHANNEL)).rejects.toThrow("Could not load the drive index");
+    expect(useFileStore.getState().lastIndexMsgId).toBe(5);
   });
 
   it("replaces (not merges) when a new index epoch appears", async () => {
