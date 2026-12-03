@@ -455,14 +455,14 @@
       "lockEncryption": "Lock encryption vault",
       "encryptionFailed": "Unable to update encryption.",
       "vaultTitle": "Private vault",
-      "vaultHint": "Files and filenames are encrypted locally. Up to 2 MB per file, subject to device storage limits. No Telegram sync. Forgotten passwords cannot be recovered.",
+      "vaultHint": "Files and filenames are encrypted locally. Up to 64 MB per file, subject to device storage limits. No Telegram sync. Back up important files; forgotten passwords or data lost after uninstall cannot be recovered.",
       "vaultPassword": "Password (at least 12 characters)",
       "vaultConfirm": "Confirm password",
       "vaultUnlock": "Unlock vault",
       "vaultCreate": "Create vault",
       "vaultLock": "Lock vault",
       "vaultError": "Unable to complete. Check password, data and available storage.",
-      "vaultLimit": "File exceeds 2 MB.",
+      "vaultLimit": "File exceeds 64 MB.",
       "vaultExport": "Export",
       "vaultDelete": "Delete",
       "vaultDeleteConfirm": "Permanently delete this vault file?",
@@ -491,7 +491,9 @@
       "folderUnlock": "Unlock folder",
       "folderRemove": "Remove folder protection",
       "folderProtect": "Protect folder",
-      "folderHint": "Restricts access in TeleDrive on this device only; does not encrypt Telegram files. Remove protection before renaming, moving or deleting protected folders."
+      "folderHint": "Restricts access in TeleDrive on this device only; does not encrypt Telegram files. Remove protection before renaming, moving or deleting protected folders.",
+      "vaultAdd": "Add file",
+      "vaultLoading": "Loading vault…"
     }
   },
   "general": {

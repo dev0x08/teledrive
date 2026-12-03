@@ -455,14 +455,14 @@
       "lockEncryption": "Khóa kho mã hóa",
       "encryptionFailed": "Không thể cập nhật mã hóa.",
       "vaultTitle": "Két sắt riêng",
-      "vaultHint": "Tệp và tên tệp được mã hóa cục bộ. Tối đa 2 MB/tệp, giới hạn tổng dung lượng tùy thiết bị. Không đồng bộ Telegram. Không thể khôi phục mật khẩu đã quên.",
+      "vaultHint": "Tệp và tên tệp được mã hóa cục bộ. Tối đa 64 MB mỗi tệp; tổng dung lượng phụ thuộc thiết bị. Không đồng bộ Telegram. Hãy sao lưu tệp quan trọng; không thể khôi phục mật khẩu đã quên hoặc dữ liệu khi gỡ ứng dụng.",
       "vaultPassword": "Mật khẩu (ít nhất 12 ký tự)",
       "vaultConfirm": "Xác nhận mật khẩu",
       "vaultUnlock": "Mở két sắt",
       "vaultCreate": "Tạo két sắt",
       "vaultLock": "Khóa két sắt",
       "vaultError": "Không thể thực hiện. Kiểm tra mật khẩu, dữ liệu và dung lượng.",
-      "vaultLimit": "Tệp vượt quá 2 MB.",
+      "vaultLimit": "Tệp vượt quá 64 MB.",
       "vaultExport": "Xuất",
       "vaultDelete": "Xóa",
       "vaultDeleteConfirm": "Xóa vĩnh viễn tệp khỏi két sắt?",
@@ -491,7 +491,9 @@
       "folderUnlock": "Mở khóa thư mục",
       "folderRemove": "Bỏ bảo vệ thư mục",
       "folderProtect": "Bảo vệ thư mục",
-      "folderHint": "Chỉ khóa truy cập trong TeleDrive trên thiết bị này, không mã hóa tệp Telegram. Đổi tên, di chuyển hoặc xóa thư mục được bảo vệ yêu cầu bỏ bảo vệ trước."
+      "folderHint": "Chỉ khóa truy cập trong TeleDrive trên thiết bị này, không mã hóa tệp Telegram. Đổi tên, di chuyển hoặc xóa thư mục được bảo vệ yêu cầu bỏ bảo vệ trước.",
+      "vaultAdd": "Thêm tệp",
+      "vaultLoading": "Đang tải két sắt…"
     }
   },
   "general": {
