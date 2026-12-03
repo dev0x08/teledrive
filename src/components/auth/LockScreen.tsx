@@ -41,7 +41,6 @@ export function LockScreen() {
   const unlockWithPasscode = useAppLockStore((s) => s.unlockWithPasscode);
   const resetAppLockOnLogout = useAppLockStore((s) => s.resetAppLockOnLogout);
 
-  const phoneNumber = useAuthStore((s) => s.phoneNumber);
   const logout = useAuthStore((s) => s.logout);
 
   const [pinDigits, setPinDigits] = useState<string[]>([]);
@@ -264,7 +263,7 @@ export function LockScreen() {
       : t("security.lockScreen.deviceCreds", "Unlock with Device Password");
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col items-center justify-between p-6 sm:p-10 select-none bg-white dark:bg-[#090A0D] backdrop-blur-3xl animate-in fade-in duration-200 overflow-y-auto max-h-screen">
+    <div className="fixed inset-0 z-50 flex flex-col items-center justify-between px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-10 select-none bg-white dark:bg-[#090A0D] backdrop-blur-3xl animate-in fade-in duration-200 overflow-y-auto max-h-screen">
       {/* Top TeleDrive emblem & header */}
       <div className="w-full flex items-center justify-between max-w-sm sm:max-w-md">
         <div className="flex items-center gap-2.5">
@@ -302,15 +301,9 @@ export function LockScreen() {
           </div>
         </div>
 
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white mb-1">
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white mb-6">
           {t("security.lockScreen.title", "TeleDrive is Locked")}
         </h1>
-
-        {phoneNumber && (
-          <p className="text-xs sm:text-sm font-medium text-slate-500 dark:text-slate-400 mb-6">
-            {phoneNumber}
-          </p>
-        )}
 
         {/* Lockout alert */}
         {lockoutRemainingSec > 0 && (
@@ -353,10 +346,7 @@ export function LockScreen() {
               <span>{biometryLabel}</span>
             </Button>
             <p className="text-xs text-slate-400 dark:text-slate-500">
-              {t(
-                "security.lockScreen.biometricHint",
-                "Touch your fingerprint sensor or enter your device password."
-              )}
+              {t(biometricsType === "face_id" ? "security.lockScreen.faceHint" : biometricsType === "touch_id" ? "security.lockScreen.biometricHint" : "security.lockScreen.deviceHint")}
             </p>
           </div>
         )}
@@ -460,12 +450,12 @@ export function LockScreen() {
             </DialogDescription>
           </DialogHeader>
 
-          <DialogFooter className="flex sm:flex-row gap-2 mt-4">
+          <DialogFooter className="!flex !flex-row !justify-end items-center gap-2 mt-3">
             <Button
               type="button"
               variant="outline"
               onClick={() => setForgotDialogOpen(false)}
-              className="rounded-xl cursor-pointer"
+              className="!w-auto shrink-0 rounded-full px-4 min-h-10 text-xs font-semibold cursor-pointer"
             >
               {t("security.lockScreen.cancel", "Cancel")}
             </Button>
@@ -473,9 +463,9 @@ export function LockScreen() {
               type="button"
               variant="destructive"
               onClick={handleForgotConfirm}
-              className="rounded-xl cursor-pointer"
+              className="!w-auto shrink-0 rounded-full px-4 min-h-10 text-xs font-semibold cursor-pointer"
             >
-              {t("security.lockScreen.resetAndLogout", "Sign Out & Reset Lock")}
+              {t("security.lockScreen.resetShort")}
             </Button>
           </DialogFooter>
         </DialogContent>

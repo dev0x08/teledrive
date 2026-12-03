@@ -439,7 +439,10 @@
       "forgotTitle": "Bạn quên mật mã?",
       "forgotDescription": "Để bảo vệ quyền riêng tư, TeleDrive không thể khôi phục mật mã đã quên. Đặt lại mật mã sẽ đăng xuất khỏi thiết bị này và xóa khóa. Tất cả tệp và bản sao lưu vẫn an toàn, không bị thay đổi trong đám mây Telegram.",
       "cancel": "Hủy",
-      "resetAndLogout": "Đăng xuất và đặt lại khóa"
+      "resetAndLogout": "Đăng xuất và đặt lại khóa",
+      "resetShort": "Đặt lại khóa",
+      "faceHint": "Xác thực bằng Face ID hoặc mật mã thiết bị.",
+      "deviceHint": "Xác thực bằng phương thức bảo mật của thiết bị."
     }
   },
   "general": {

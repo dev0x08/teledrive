@@ -439,7 +439,10 @@
       "forgotTitle": "Forgot Your Passcode?",
       "forgotDescription": "To protect your privacy, TeleDrive cannot recover a forgotten passcode. Resetting it will sign you out of this device and remove the lock. All your files and backups remain completely safe and untouched in your Telegram cloud.",
       "cancel": "Cancel",
-      "resetAndLogout": "Sign Out & Reset Lock"
+      "resetAndLogout": "Sign Out & Reset Lock",
+      "resetShort": "Reset lock",
+      "faceHint": "Authenticate with Face ID or your device passcode.",
+      "deviceHint": "Authenticate using your device security method."
     }
   },
   "general": {
