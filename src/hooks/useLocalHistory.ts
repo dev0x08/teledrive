@@ -1,0 +1,53 @@
+import { useEffect, useState } from "react";
+import { useAuthStore } from "@/stores/authStore";
+import { useAppLockStore } from "@/stores/appLockStore";
+import { useFileStore } from "@/stores/fileStore";
+import { useTransferStore } from "@/stores/transferStore";
+import { invoke } from "@tauri-apps/api/core";
+export type LocalRecord = { id:string; kind:string; status:string; at:number; size?:number };
+const eventName="td-local-history";
+const key=(account:string,category:string)=>"td-history-v1:"+account+":"+category;
+export function readHistory(account:string, category:string):LocalRecord[]{
+ try{const data=JSON.parse(localStorage.getItem(key(account,category))||"[]");return Array.isArray(data)?data:[];}catch{return [];}
+}
+function record(account:string,category:string,row:LocalRecord){
+ try{const rows=readHistory(account,category);if(rows.some(r=>r.id===row.id&&r.status===row.status))return;
+ localStorage.setItem(key(account,category),JSON.stringify([row,...rows].slice(0,500)));
+ window.dispatchEvent(new Event(eventName));}catch{/* Never interrupt authentication or transfer. */}
+}
+export function clearHistory(account:string,category:string){localStorage.removeItem(key(account,category));window.dispatchEvent(new Event(eventName));}
+export function useLocalHistory(category:string){
+ const account=useAuthStore(s=>s.phoneNumber);const [rows,setRows]=useState<LocalRecord[]>([]);
+ useEffect(()=>{const refresh=()=>setRows(account?readHistory(account,category):[]);refresh();window.addEventListener(eventName,refresh);return()=>window.removeEventListener(eventName,refresh);},[account,category]);
+ return rows;
+}
+export function useHistoryRecorder(){
+ useEffect(()=>{
+ const account=()=>useAuthStore.getState().phoneNumber;
+ const security=(status:string)=>{const a=account();if(a)record(a,"security",{id:crypto.randomUUID(),kind:"security",status,at:Date.now()});};
+ const unsubAuth=useAuthStore.subscribe((next,prev)=>{
+ if(next.isAuthenticated&&!prev.isAuthenticated)security("login");
+ if(!next.isAuthenticated&&prev.isAuthenticated&&prev.phoneNumber)record(prev.phoneNumber,"security",{id:crypto.randomUUID(),kind:"security",status:"logout",at:Date.now()});
+ });
+ const unsubLock=useAppLockStore.subscribe((next,prev)=>{
+ if(next.isLocked!==prev.isLocked)security(next.isLocked?"locked":"unlocked");
+ if(next.failedAttempts>prev.failedAttempts)security("failed");
+ if(next.enabled!==prev.enabled)security(next.enabled?"enabled":"disabled");
+ });
+ const owners=new Map<string,string>();
+ const transfer=(kind:string,items:ReadonlyArray<{id:string;status:string;size:number}>,previous:ReadonlyArray<{id:string;status:string}>)=>{
+ const a=account();const old=new Map(previous.map(i=>[i.id,i.status]));
+ for(const item of items){
+ const id=kind+":"+item.id;
+ if(!owners.has(id)&&a&&!old.has(item.id))owners.set(id,a);
+ if(!["done","error","cancelled"].includes(item.status)||old.get(item.id)===item.status)continue;
+ const owner=owners.get(id);if(!owner)continue;
+ record(owner,"transfer",{id,kind,status:item.status,at:Date.now(),size:item.size});
+ if(item.status==="done"&&owner===a)void invoke("notify_transfer_complete",{upload:kind==="upload"}).catch(()=>{});
+ }
+ };
+ const unsubUpload=useFileStore.subscribe((n,p)=>{if(n.uploadQueue!==p.uploadQueue)transfer("upload",n.uploadQueue,p.uploadQueue);});
+ const unsubDownload=useTransferStore.subscribe((n,p)=>{if(n.downloads!==p.downloads)transfer("download",n.downloads,p.downloads);});
+ return()=>{unsubAuth();unsubLock();unsubUpload();unsubDownload();};
+ },[]);
+}
