@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import {
   Lock,
   Fingerprint,
+  ScanFace,
   ShieldAlert,
   AlertTriangle,
   Eye,
@@ -35,6 +36,7 @@ export function LockScreen() {
   const pinLength = useAppLockStore((s) => s.pinLength);
   const lockoutRemainingSec = useAppLockStore((s) => s.lockoutRemainingSec);
   const biometricsType = useAppLockStore((s) => s.biometricsType);
+  const BioIcon = biometricsType === "face_id" ? ScanFace : Fingerprint;
   const unlockWithBiometrics = useAppLockStore((s) => s.unlockWithBiometrics);
   const unlockWithPasscode = useAppLockStore((s) => s.unlockWithPasscode);
   const resetAppLockOnLogout = useAppLockStore((s) => s.resetAppLockOnLogout);
@@ -262,7 +264,7 @@ export function LockScreen() {
       : t("security.lockScreen.deviceCreds", "Unlock with Device Password");
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col items-center justify-between p-6 sm:p-10 select-none bg-white/90 dark:bg-[#090A0D]/95 backdrop-blur-3xl animate-in fade-in duration-200 overflow-y-auto max-h-screen">
+    <div className="fixed inset-0 z-50 flex flex-col items-center justify-between p-6 sm:p-10 select-none bg-white dark:bg-[#090A0D] backdrop-blur-3xl animate-in fade-in duration-200 overflow-y-auto max-h-screen">
       {/* Top TeleDrive emblem & header */}
       <div className="w-full flex items-center justify-between max-w-sm sm:max-w-md">
         <div className="flex items-center gap-2.5">
@@ -293,7 +295,7 @@ export function LockScreen() {
         <div className="relative mb-5">
           <div className="h-20 w-20 rounded-full bg-[#E8F0FE] dark:bg-[#0B57D0]/20 text-[#0B57D0] dark:text-[#8ab4f8] flex items-center justify-center shadow-inner">
             {mode === "device_biometric" ? (
-              <Fingerprint className="h-10 w-10 stroke-[1.6]" />
+              <BioIcon className="h-10 w-10 stroke-[1.6]" />
             ) : (
               <Lock className="h-9 w-9 stroke-[1.8]" />
             )}
@@ -347,7 +349,7 @@ export function LockScreen() {
               onClick={() => void unlockWithBiometrics()}
               className="w-full h-12 rounded-full bg-[#0B57D0] hover:bg-[#0842a0] dark:bg-blue-600 dark:hover:bg-blue-500 text-white font-medium text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-all active:scale-98 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B57D0]/60 dark:focus-visible:ring-[#8ab4f8]/60 focus-visible:ring-offset-2"
             >
-              <Fingerprint className="h-5 w-5" />
+              <BioIcon className="h-5 w-5" />
               <span>{biometryLabel}</span>
             </Button>
             <p className="text-xs text-slate-400 dark:text-slate-500">
