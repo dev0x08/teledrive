@@ -20,6 +20,15 @@ function makeFakeDocMedia(size: number, dcId = 2): Api.MessageMediaDocument {
 }
 
 describe("iteratePipelinedDownloadParts", () => {
+  it("downloads native Telegram photos and honors byte ranges", async () => {
+    const media={photo:{id:123}};
+    const client={downloadMedia:vi.fn(async()=>new Uint8Array([10,20,30,40,50]))};
+    const chunks:Uint8Array[]=[];
+    for await(const chunk of iteratePipelinedDownloadParts({client,media,startOffset:1,endOffset:3}))chunks.push(chunk);
+    expect([...Buffer.concat(chunks)]).toEqual([20,30,40]);
+    expect(client.downloadMedia).toHaveBeenCalledWith(media,{});
+  });
+
   it("pipelines up to 3 concurrent GetFile requests and emits bytes strictly in order", async () => {
     const partSize = 512 * 1024;
     const totalSize = partSize * 3 + 100_000;

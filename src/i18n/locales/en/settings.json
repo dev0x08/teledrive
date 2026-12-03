@@ -262,7 +262,8 @@
       "scanningHint": "Looking for unindexed files and older catalog snapshots in your storage channel…",
       "rateLimited": "Telegram rate limit reached — retrying in {{seconds}}s…",
       "scan": "Scan Telegram files",
-      "scanSummary": "Scanned {{count}} channel messages."
+      "scanSummary": "Scanned {{count}} channel messages.",
+      "browseSaved": "Browse Saved Messages"
     },
     "sync": {
       "title": "Multi-Device Sync Frequency",
@@ -278,6 +279,21 @@
     },
     "units": {
       "bytes": "Bytes"
+    },
+    "compact": {
+      "used": "Drive storage used",
+      "files": "Files",
+      "folders": "Folders",
+      "trash": "Trash",
+      "recover": "Recover files",
+      "sync": "Telegram sync",
+      "interval": "Frequency",
+      "defaultInterval": "30 sec",
+      "limit": "Telegram per-file limit: 2 GB · Premium: 4 GB.",
+      "mediaCache": "Audio and video cache",
+      "clearMedia": "Clear cache",
+      "clearMediaConfirm": "Delete cached media on this device? Original Telegram files will remain.",
+      "clearMediaFailed": "Unable to clear cache."
     }
   },
   "about": {
@@ -495,7 +511,26 @@
       "folderProtect": "Protect folder",
       "folderHint": "Restricts access in TeleDrive on this device only; does not encrypt Telegram files. Remove protection before renaming, moving or deleting protected folders.",
       "vaultAdd": "Add file",
-      "vaultLoading": "Loading vault…"
+      "vaultLoading": "Loading vault…",
+      "vaultLockedTitle": "Vault locked",
+      "vaultUnlockSubtitle": "Enter your private password to continue",
+      "vaultCreateSubtitle": "Protect files with a separate password",
+      "vaultPasswordLabel": "Password",
+      "vaultPasswordPlaceholder": "At least 12 characters",
+      "vaultHidePassword": "Hide password",
+      "vaultShowPassword": "Show password",
+      "vaultMismatch": "Passwords do not match",
+      "vaultEncrypted": "AES-256-GCM encryption",
+      "vaultWarningShort": "Forgotten passwords cannot be recovered. Back up important files.",
+      "vaultUnlockedTitle": "Vault unlocked",
+      "vaultFileCount_one": "{{count}} file",
+      "vaultFileCount_other": "{{count}} files",
+      "vaultFiles": "Private files",
+      "vaultLimitShort": "Up to 64 MB/file",
+      "vaultEncryptedFile": "Encrypted",
+      "vaultEmpty": "Your vault is empty",
+      "vaultEmptyHint": "Add files to store them privately",
+      "vaultDetails": "Security information"
     }
   },
   "general": {

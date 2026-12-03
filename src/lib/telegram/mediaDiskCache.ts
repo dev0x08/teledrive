@@ -1,0 +1,34 @@
+import { invoke } from "@tauri-apps/api/core";
+import { sha256 } from "@noble/hashes/sha256";
+import { bytesToHex } from "@noble/hashes/utils";
+import { isTauriRuntime } from "@/lib/runtime/bridge";
+import { canonicalChannelId } from "./peerId";
+import { useFolderPrivacy, withinFolder } from "@/lib/secure/folderPrivacy";
+import { useFileStore } from "@/stores/fileStore";
+import type { TeleFile } from "@/lib/types";
+
+export const MEDIA_BLOCK=512*1024;
+export const GIB=1024**3;
+const hash=(s:string)=>bytesToHex(sha256(new TextEncoder().encode(s)));
+export const cacheAccount=(account:string)=>hash(account);
+export function mediaBudget(account:string){
+ try{return localStorage.getItem("td-media-full:"+cacheAccount(account))==="1"?64*GIB:2*GIB;}catch{return 2*GIB;}
+}
+export function enableFullMediaCache(account:string){localStorage.setItem("td-media-full:"+cacheAccount(account),"1");}
+export function diskCacheAllowed(file:TeleFile){
+ const privacy=useFolderPrivacy.getState();
+ if(!isTauriRuntime()||privacy.error||file.enc||file.trashed||privacy.roots.some(r=>withinFolder(file.folderPath,r)))return false;
+ return !useFileStore.getState().files.some(f=>canonicalChannelId(f.channelId)===canonicalChannelId(file.channelId)&&(f.messageId===file.messageId||f.segments?.some(s=>s.messageId===file.messageId))&&(f.enc||f.trashed||privacy.roots.some(r=>withinFolder(f.folderPath,r))));
+}
+export function mediaContentKey(file:TeleFile,segments:ReadonlyArray<{messageId:number;size:number;media:any}>):string|null{
+ // Telegram document IDs identify the actual content, including edited messages.
+ const docs=segments.map(s=>[s.messageId,s.size,String(s.media?.document?.id??"")]);
+ if(!docs.length||docs.some(d=>!d[2]))return null;
+ return hash(JSON.stringify([canonicalChannelId(file.channelId),file.messageId,docs]));
+}
+export async function readMediaBlock(account:string,key:string,index:number,expected:number){
+ try{const raw=await invoke<ArrayBuffer|number[]>("read_media_cache",{account:cacheAccount(account),key,index,expected});const data=raw instanceof ArrayBuffer?new Uint8Array(raw):Uint8Array.from(raw);return data.length===expected?data:null;}catch{return null;}
+}
+export async function writeMediaBlock(account:string,key:string,index:number,data:Uint8Array){
+ try{return await invoke<boolean>("write_media_cache",data,{headers:{"x-cache-account":cacheAccount(account),"x-cache-key":key,"x-cache-index":String(index),"x-cache-budget":String(mediaBudget(account))}});}catch{return false;}
+}

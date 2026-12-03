@@ -1,22 +1,75 @@
-import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { useAuthStore } from "@/stores/authStore";
-import { Button } from "@/components/ui/button";
-import { toast } from "sonner";
-import { HistoryList } from "@/components/settings/SecurityHistorySection";
+import { useState } from "react";
+import { ArrowDownToLine, ArrowUpFromLine, ArrowDownUp, History, CheckCircle2, XCircle, Pause, Play, X, RefreshCw, Clock, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { UploadProgressPanel } from "@/components/upload/UploadProgressPanel";
+import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
+import { cn } from "@/lib/utils";
 import { useFileStore } from "@/stores/fileStore";
 import { useTransferStore } from "@/stores/transferStore";
-export default function TransferCenterPage() {
- const {t}=useTranslation("drive");
+import { useAuthStore } from "@/stores/authStore";
+import { useLocalHistory, clearHistory } from "@/hooks/useLocalHistory";
+import { setUploadPaused, retryUploadItem } from "@/lib/upload/uploadManager";
+import { pauseDownload, resumeDownload, cancelDownload, downloadFileFromTelegram } from "@/lib/telegram/downloader";
+import { canonicalChannelId } from "@/lib/telegram/peerId";
+import { toast } from "sonner";
+
+function bytes(n:number){
+ const v=Number.isFinite(n)?Math.max(0,n):0;
+ if(v<1024)return v+" B";
+ if(v<1048576)return (v/1024).toFixed(1)+" KB";
+ if(v<1073741824)return (v/1048576).toFixed(1)+" MB";
+ return (v/1073741824).toFixed(2)+" GB";
+}
+function time(s:number){const n=Math.max(0,Math.ceil(s));return n<60?n+"s":Math.floor(n/60)+"m "+(n%60)+"s";}
+type Direction="all"|"upload"|"download";
+type Action={label:string;icon:typeof Pause;run:()=>void};
+type Row={id:string;name:string;kind:"upload"|"download";size:number;received:number;progress:number;status:string;speed?:number;eta?:number;error?:string;actions:Action[]};
+export default function TransferCenterPage(){
+ const {t,i18n}=useTranslation("drive");
  const account=useAuthStore(s=>s.phoneNumber);
- const [notify,setNotify]=useState(false);
- useEffect(()=>{setNotify(!!account&&localStorage.getItem("td-notify-transfers:"+account)==="1");},[account]);
- const toggleNotify=async()=>{if(!account)return;try{if(!notify)await invoke("request_transfer_notifications");localStorage.setItem("td-notify-transfers:"+account,notify?"0":"1");setNotify(!notify);}catch{toast.error(t("smart.notifyUnavailable"));}};
  const uploads=useFileStore(s=>s.uploadQueue);
  const downloads=useTransferStore(s=>s.downloads);
- return <section className="p-4 space-y-4"><h1 className="text-xl font-semibold">{t("smart.transfers")}</h1>
- <div className="grid grid-cols-2 gap-3"><div className="border rounded-xl p-4">{t("transfers.uploads")}<p className="text-2xl font-semibold">{uploads.length}</p></div><div className="border rounded-xl p-4">{t("transfers.downloads")}<p className="text-2xl font-semibold">{downloads.length}</p></div></div>
- {!uploads.length&&!downloads.length?<p className="text-sm text-muted-foreground">{t("smart.noTransfers")}</p>:<UploadProgressPanel embedded/>}<Button variant="outline" onClick={()=>void toggleNotify()}>{t(notify?"smart.notifyOff":"smart.notifyOn")}</Button><HistoryList category="transfer"/></section>;
+ const history=useLocalHistory("transfer");
+ const [view,setView]=useState<"current"|"history">("current");
+ const [direction,setDirection]=useState<Direction>("all");
+ const rows:Row[]=[
+ ...uploads.filter(x=>x.status!=="done").map(x=>({
+  id:"upload:"+x.id,name:x.name,kind:"upload" as const,size:x.size,received:x.uploadedBytes??0,progress:x.progress,status:x.paused?"paused":x.status,speed:x.paused?undefined:x.speed,eta:x.paused?undefined:x.eta,error:x.error,
+  actions:[
+   ...(x.status==="pending"||x.status==="uploading"?[{label:t(x.paused?"transfers.resume":"transfers.pause"),icon:x.paused?Play:Pause,run:()=>{setUploadPaused(x.id,!x.paused);}}]:[]),
+   ...(x.status==="error"?[{label:t("upload.retry"),icon:RefreshCw,run:()=>{retryUploadItem(x.id);}}]:[]),
+   ...(x.status!=="uploading"?[{label:t("transfers.remove"),icon:X,run:()=>useFileStore.getState().removeFromQueue(x.id)}]:[])
+  ]
+ })),
+ ...downloads.filter(x=>x.status!=="done"&&x.status!=="cancelled").map(x=>({
+  id:"download:"+x.id,name:x.name,kind:"download" as const,size:x.size,received:x.receivedBytes,progress:x.progress,status:x.status,speed:x.status==="paused"?undefined:x.speed,eta:x.status==="paused"?undefined:x.eta,error:x.error,
+  actions:[
+   ...(x.status==="downloading"||x.status==="paused"?[{label:t(x.status==="paused"?"transfers.resume":"transfers.pause"),icon:x.status==="paused"?Play:Pause,run:()=>{if(x.status==="paused")resumeDownload(x.id);else pauseDownload(x.id);}}]:[]),
+   ...(x.status==="error"&&x.messageId>0?[{label:t("transfers.retry"),icon:RefreshCw,run:()=>{const file=useFileStore.getState().files.find(f=>canonicalChannelId(f.channelId)===canonicalChannelId(x.channelId)&&f.messageId===x.messageId);if(!file){toast.info(t("transferCenter.retrySource"));return;}void downloadFileFromTelegram(file.channelId,file.messageId,file.name,undefined,{segments:file.segments,enc:file.enc,plainSize:file.enc?.plainSize??file.size}).then(()=>useTransferStore.getState().removeDownload(x.id)).catch(()=>toast.error(t("transferCenter.retryFailed")));}}]:[]),
+   {label:t(x.status==="error"?"transfers.remove":"transfers.cancel"),icon:X,run:()=>{if(x.status==="error")useTransferStore.getState().removeDownload(x.id);else cancelDownload(x.id);}}
+  ]
+ }))
+ ];
+ const active=rows.filter(r=>r.status!=="error");
+ const completed=history.filter(r=>r.status==="done").length;
+ const filtered=rows.filter(r=>direction==="all"||r.kind===direction);
+ const records=history.filter(r=>direction==="all"||r.kind===direction);
+ const status=(s:string)=>t("transferCenter.states."+s);
+ const empty=(isHistory:boolean)=><div className="rounded-2xl border border-border bg-card px-4 py-12 flex flex-col items-center gap-3 text-center"><div className="size-14 rounded-2xl bg-muted flex items-center justify-center text-muted-foreground">{isHistory?<History className="size-7"/>:<ArrowDownUp className="size-7"/>}</div><p className="text-sm font-medium">{t(isHistory?"transferCenter.emptyHistory":"transferCenter.emptyCurrent")}</p></div>;
+ return <section className="p-4 sm:p-6 space-y-4 max-w-3xl mx-auto">
+  <header className="flex items-center justify-between"><h1 className="text-xl font-semibold">{t("smart.transfers")}</h1>{view==="history"&&<Button size="icon" variant="ghost" disabled={!history.length} aria-label={t("settings:security.advanced.clearHistory")} onClick={()=>{if(account&&window.confirm(t("settings:security.advanced.clearConfirm")))try{clearHistory(account,"transfer");}catch{toast.error(t("transferCenter.clearFailed"));}}}><Trash2 className="size-5"/></Button>}</header>
+  <div className="grid grid-cols-2 gap-3">
+   <div className="rounded-2xl border border-border bg-card p-3 flex items-center gap-3"><div className="size-10 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-300 flex items-center justify-center"><ArrowDownUp className="size-5"/></div><div><p className="text-xs text-muted-foreground">{t("transferCenter.inProgress")}</p><p className="text-xl font-semibold tabular-nums">{active.length}</p></div></div>
+   <div className="rounded-2xl border border-border bg-card p-3 flex items-center gap-3"><div className="size-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 flex items-center justify-center"><CheckCircle2 className="size-5"/></div><div><p className="text-xs text-muted-foreground">{t("transferCenter.completed")}</p><p className="text-xl font-semibold tabular-nums">{completed}</p></div></div>
+  </div>
+  <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1" role="group" aria-label={t("smart.transfers")}>{(["current","history"] as const).map(v=><button key={v} type="button" aria-pressed={view===v} onClick={()=>setView(v)} className={cn("min-h-10 rounded-lg flex items-center justify-center gap-2 text-sm font-medium transition-colors",view===v?"bg-background shadow-sm text-foreground":"text-muted-foreground")}>{v==="current"?<Clock className="size-4"/>:<History className="size-4"/>}{t("transferCenter."+v)}</button>)}</div>
+  <div className="flex gap-2 flex-wrap" role="group" aria-label={t("transferCenter.filter")}>{(["all","upload","download"] as const).map(d=><Button key={d} size="sm" variant={direction===d?"default":"outline"} className="rounded-full min-h-9" aria-pressed={direction===d} onClick={()=>setDirection(d)}>{t(d==="all"?"transferCenter.all":d==="upload"?"transfers.uploads":"transfers.downloads")}</Button>)}</div>
+  {view==="current"?(filtered.length?<div className="space-y-3">{filtered.map(r=><article key={r.id} className="rounded-2xl border border-border bg-card p-3 space-y-3">
+   <div className="flex items-start gap-3"><div className="size-10 shrink-0 rounded-xl bg-muted flex items-center justify-center">{r.kind==="upload"?<ArrowUpFromLine className="size-5"/>:<ArrowDownToLine className="size-5"/>}</div><div className="min-w-0 flex-1"><p className="text-sm font-medium break-words">{r.name}</p><p className={cn("text-xs mt-1",r.status==="error"?"text-red-600 dark:text-red-400":"text-muted-foreground")}>{status(r.status)}</p></div><span className="text-sm font-semibold tabular-nums">{Math.round(r.progress)}%</span></div>
+   <Progress value={r.progress} className="h-1.5"/>
+   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"><span>{bytes(r.received)} / {bytes(r.size)}</span><span>{r.speed!==undefined&&bytes(r.speed)+"/s"}{r.eta!==undefined&&" · "+t("smart.remaining",{time:time(r.eta)})}</span></div>
+   {r.error&&r.status==="error"&&<p className="text-xs text-red-600 dark:text-red-400 break-words">{r.error}</p>}
+   <div className="flex justify-end gap-2">{r.actions.map((a,i)=><Button key={i} variant="outline" size="sm" className="rounded-lg min-h-9 gap-1.5" onClick={a.run}><a.icon className="size-4"/>{a.label}</Button>)}</div>
+  </article>)}</div>:empty(false)):(records.length?<div className="divide-y divide-border rounded-2xl border border-border bg-card">{records.map(r=><div key={r.id+":"+r.status} className="p-3 flex items-center gap-3"><div className="size-10 rounded-xl bg-muted flex items-center justify-center shrink-0">{r.kind==="upload"?<ArrowUpFromLine className="size-5"/>:<ArrowDownToLine className="size-5"/>}</div><div className="flex-1 min-w-0"><p className="text-sm font-medium">{t(r.kind==="upload"?"transfers.uploads":"transfers.downloads")}</p><p className="text-xs text-muted-foreground">{new Date(r.at).toLocaleString(i18n.language)}{typeof r.size==="number"?" · "+bytes(r.size):""}</p></div><span className={cn("flex items-center gap-1 text-xs",r.status==="done"?"text-emerald-600 dark:text-emerald-400":r.status==="error"?"text-red-600 dark:text-red-400":"text-muted-foreground")}>{r.status==="done"?<CheckCircle2 className="size-4"/>:<XCircle className="size-4"/>}{status(r.status)}</span></div>)}</div>:empty(true))}
+ </section>;
 }

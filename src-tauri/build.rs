@@ -4,6 +4,10 @@ fn main() {
         println!("cargo:rustc-link-lib=framework=Foundation");
         if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
             println!("cargo:rustc-link-lib=framework=UserNotifications");
+            println!("cargo:rustc-link-lib=framework=AVFoundation");
+            println!("cargo:rustc-link-lib=framework=MediaPlayer");
+            println!("cargo:rerun-if-changed=src/background_audio.m");
+            cc::Build::new().file("src/background_audio.m").flag("-fobjc-arc").flag("-fblocks").compile("teledrive_background_audio");
         }
         println!("cargo:rerun-if-changed=src/biometrics_macos.m");
         cc::Build::new()

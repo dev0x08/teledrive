@@ -1,3 +1,4 @@
+import { canStreamMedia, playMedia } from "@/lib/telegram/mediaPlayback";
 import { useFolderPrivacy, fileBlocked, folderMutationBlocked } from "@/lib/secure/folderPrivacy";
 import { Outlet, Link, useNavigate, useLocation } from "react-router-dom";
 import { logger } from "@/lib/logger";
@@ -426,6 +427,7 @@ export default function DriveLayout() {
     const handlePreviewTrigger = (e: Event) => {
       const file = (e as CustomEvent).detail as TeleFile;
       if (file && !fileBlocked(file)) {
+        if(!file.offline && canStreamMedia(file) && playMedia(file)){setPreviewFile(null);return;}
         setPreviewInitialEditMode(false);
         setPreviewFile(file);
         window.history.pushState({ modal: "preview" }, "");
@@ -649,8 +651,6 @@ export default function DriveLayout() {
 
   const mobileNavTabs = useMemo(() => [
     { label: t("nav.myDrive"), icon: HardDrive, path: "/drive/my-drive" },
-    { label: t("nav.starred"), icon: Star, path: "/drive/starred" },
-    { label: t("nav.recent"), icon: Clock, path: "/drive/recent" },
     { label: t("nav.channels"), icon: Radio, path: "/drive/channels" },
     { label: t("smart.transfers"), icon: ArrowDownUp, path: "/drive/transfers" },
     { label: t("nav.settings"), icon: Settings, path: "/settings" },
@@ -902,7 +902,7 @@ export default function DriveLayout() {
         >
           <IndexLoadBanner />
           {/* Mobile FAB */}
-          {isMobile && <NewActionButton isFab />}
+          {isMobile && location.pathname !== "/drive/transfers" && <NewActionButton isFab />}
           {/* Pull to refresh spinner */}
           {(pullProgress > 0 || isRefreshing) && (
             <div

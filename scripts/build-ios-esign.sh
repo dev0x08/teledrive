@@ -68,6 +68,8 @@ if codesign -d "$PACKAGED/$EXE" >/dev/null 2>&1; then
   codesign --remove-signature "$PACKAGED/$EXE"
 fi
 valid_app "$PACKAGED"
+# Fail the build rather than publish an IPA without the background audio mode.
+/usr/libexec/PlistBuddy -c "Print :UIBackgroundModes" "$PACKAGED/Info.plist" | grep -Eq "^[[:space:]]*audio[[:space:]]*$"
 IPA="TeleDrive-v${VERSION}-unsigned.ipa"
 ZIP="TeleDrive-v${VERSION}-ESign.zip"
 (cd "$STAGE/package" && zip -qry "$OUT/$IPA" Payload)

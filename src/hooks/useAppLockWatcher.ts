@@ -17,6 +17,7 @@ export function useAppLockWatcher() {
   const lockOnMinimize = useAppLockStore((s) => s.lockOnMinimize);
   const privacyShield = useAppLockStore((s) => s.privacyShield);
   const lockNow = useAppLockStore((s) => s.lockNow);
+  const lockForBackground = useAppLockStore((s) => s.lockForBackground);
 
   const lastActivityRef = useRef<number>(Date.now());
   const mobile = getPlatform() !== "desktop";
@@ -27,11 +28,11 @@ export function useAppLockWatcher() {
     const onVisibility = () => {
       if (document.hidden) {
         backgroundAt.current ??= Date.now();
-        if (autoLockMinutes === 0) lockNow();
+        if (autoLockMinutes === 0) lockForBackground();
       } else {
         const since = backgroundAt.current;
         backgroundAt.current = null;
-        if (since !== null && autoLockMinutes >= 0 && Date.now() - since >= autoLockMinutes * 60_000) lockNow();
+        if (since !== null && autoLockMinutes >= 0 && Date.now() - since >= autoLockMinutes * 60_000) lockForBackground();
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -43,7 +44,7 @@ export function useAppLockWatcher() {
       window.removeEventListener("pageshow", onVisibility);
       window.removeEventListener("focus", onVisibility);
     };
-  }, [mobile, enabled, isLocked, autoLockMinutes, lockNow]);
+  }, [mobile, enabled, isLocked, autoLockMinutes, lockForBackground]);
 
   // Idle timer check
   useEffect(() => {

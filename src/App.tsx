@@ -1,3 +1,7 @@
+import { useMediaPrefetchWorker } from "@/lib/telegram/mediaPrefetch";
+import TelegramMediaPlayer from "@/components/preview/TelegramMediaPlayer";
+import { getPlatform } from "@/lib/platform";
+import { isTauriRuntime } from "@/lib/runtime/bridge";
 import { initializeFolderPrivacy, useFolderPrivacy } from "@/lib/secure/folderPrivacy";
 import { useHistoryRecorder } from "@/hooks/useLocalHistory";
 import { lazy, Suspense, useState, useEffect } from "react";
@@ -112,6 +116,7 @@ import { useTheme } from "./hooks/useTheme";
 
 function App() {
   useHistoryRecorder();
+  useMediaPrefetchWorker();
   useEffect(()=>{const stop=initializeFolderPrivacy();const unsub=useAppLockStore.subscribe((n,p)=>{if(n.isLocked&&!p.isLocked)useFolderPrivacy.setState(s=>({unlocked:[],revision:s.revision+1}));});return()=>{unsub();stop();};},[]);
   useTheme(); // Initialize theme logic
   useAppLockWatcher(); // Inactivity, blur, and Cmd+L hotkey watcher
@@ -211,6 +216,14 @@ function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (isRestoring || getPlatform() !== "ios" || !isTauriRuntime()) return;
+    const request = () => { if (!document.hidden) void invoke("request_transfer_notifications").catch(() => {}); };
+    request();
+    document.addEventListener("visibilitychange", request);
+    return () => document.removeEventListener("visibilitychange", request);
+  }, [isRestoring]);
+
   if (isRestoring) {
     return <SplashLoader status={status} progress={splashProgress} />;
   }
@@ -282,6 +295,7 @@ function App() {
           <WhatsNewDialog />
         </Suspense>
       )}
+      <TelegramMediaPlayer />
       <UnlockEncryptionDialog />
       <LockScreen />
       <Toaster />

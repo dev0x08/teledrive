@@ -89,6 +89,25 @@ export async function* iteratePipelinedDownloadParts(
   const { client, peer, messageId, signal, waitWhilePaused } = opts;
   const requestSize = normalizeRequestSize(opts.requestSize);
 
+  // Telegram native photos do not use the document download location. Let
+  // GramJS select the full photo rendition and then honor the requested range.
+  if (opts.media?.photo && !opts.media?.document) {
+    if (signal?.aborted) throw new DOMException("Download aborted","AbortError");
+    if (waitWhilePaused && !(await waitWhilePaused())) return;
+    const raw = await client.downloadMedia(opts.media, {});
+    if (signal?.aborted) throw new DOMException("Download aborted","AbortError");
+    if (!raw || typeof raw === "string") throw new Error("Unable to download Telegram photo");
+    const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
+    const start = Math.max(0, opts.startOffset ?? 0);
+    const end = Math.min(bytes.length, opts.endOffset === undefined ? bytes.length : opts.endOffset + 1);
+    for(let offset=start;offset<end;offset+=requestSize){
+      if(signal?.aborted)throw new DOMException("Download aborted","AbortError");
+      if(waitWhilePaused&&!(await waitWhilePaused()))return;
+      yield bytes.subarray(offset,Math.min(end,offset+requestSize));
+    }
+    return;
+  }
+
   let info: { dcId?: number; location: any; size?: any };
   try {
     info = utils.getFileInfo(opts.media);

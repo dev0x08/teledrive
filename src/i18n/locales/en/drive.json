@@ -177,7 +177,9 @@
       "other": "Other"
     },
     "filteredCount": "Showing {{shown}} / {{total}} files",
-    "noMatches": "No matching files"
+    "noMatches": "No matching files",
+    "savedMessages": "Saved Messages",
+    "preview": "Preview / play"
   },
   "smart": {
     "allChannels": "All channels",
@@ -199,9 +201,6 @@
     "transfers": "Transfers",
     "noTransfers": "No transfers yet",
     "remaining": "{{time}} remaining",
-    "notifyOn": "Enable completion notifications",
-    "notifyOff": "Disable completion notifications",
-    "notifyUnavailable": "Native notifications are currently available on iOS only.",
     "syncTags": "Sync tags",
     "syncingTags": "Syncing tags",
     "syncTagsConfirm": "Sync channel IDs, message IDs and color tags through your own Telegram Saved Messages? Filenames and file contents are not sent.",
@@ -209,5 +208,44 @@
     "tagsSyncFailed": "Tag sync incomplete. Local changes have been kept.",
     "managedUnavailable": "This TeleDrive file is not indexed. Sync or recover Drive first.",
     "managedCopy": "Managed, encrypted or segmented files cannot be directly forwarded. Download the file using its correct format."
+  },
+  "transferCenter": {
+    "inProgress": "In progress",
+    "completed": "Completed",
+    "current": "Current",
+    "history": "History",
+    "filter": "Filter transfers",
+    "all": "All",
+    "emptyHistory": "No transfer history",
+    "emptyCurrent": "No current transfers",
+    "retrySource": "Open the original file to retry the download safely.",
+    "retryFailed": "Could not retry download.",
+    "clearFailed": "Could not clear history.",
+    "states": {
+      "pending": "Queued",
+      "uploading": "Uploading",
+      "downloading": "Downloading",
+      "paused": "Paused",
+      "saving": "Saving",
+      "done": "Completed",
+      "error": "Failed",
+      "cancelled": "Cancelled"
+    }
+  },
+  "media": {
+    "play": "Play",
+    "pause": "Pause",
+    "close": "Close player",
+    "seek": "Seek",
+    "expand": "Expand player",
+    "fullscreen": "Fullscreen",
+    "error": "Unable to stream this file.",
+    "retry": "Retry",
+    "cacheTitle": "Media cache",
+    "prefetchAll": "Cache all media",
+    "prefetchConfirm": "Cache media in this source (currently about {{size}} GB), including new files on sync? Cache limit: 64 GB. May consume substantial network data and storage.",
+    "prefetchBlocked": "Prefetch paused (network or storage).",
+    "prefetchRunning": "Caching · {{done}}/{{total}} · {{size}} GB",
+    "prefetchProgress": "Cached {{done}}/{{total}} · {{size}} GB"
   }
 }
