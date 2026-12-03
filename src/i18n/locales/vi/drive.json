@@ -178,5 +178,26 @@
     },
     "filteredCount": "Hiển thị {{shown}} / {{total}} tệp",
     "noMatches": "Không có tệp phù hợp"
+  },
+  "smart": {
+    "allChannels": "Tất cả kênh",
+    "tags": "Thẻ màu",
+    "allTags": "Tất cả thẻ",
+    "personal": "Cá nhân",
+    "work": "Công việc",
+    "important": "Quan trọng",
+    "duplicates": "Tệp trùng",
+    "exact": "Trùng SHA-256",
+    "suspected": "Nghi trùng tên và dung lượng",
+    "noTag": "Không gắn thẻ",
+    "copy": "Sao chép",
+    "copyHint": "Chuyển tiếp tệp sang kênh đích. Tệp gốc không bị xóa.",
+    "destination": "Chọn kênh đích",
+    "copied": "Đã sao chép tệp",
+    "copyFailed": "Không thể sao chép. Kiểm tra quyền của kênh.",
+    "saveFailed": "Không thể lưu thẻ",
+    "transfers": "Truyền tệp",
+    "noTransfers": "Chưa có lượt truyền tệp",
+    "remaining": "Còn {{time}}"
   }
 }
