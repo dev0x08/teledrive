@@ -1,8 +1,10 @@
 import { useState } from "react";
+import { getPlatform } from "@/lib/platform";
 import { useTranslation } from "react-i18next";
 import {
   Shield,
   Fingerprint,
+  ScanFace,
   KeyRound,
   ChevronDown,
   Check,
@@ -23,6 +25,10 @@ import { toast } from "sonner";
 export default function SecuritySection() {
   const { t } = useTranslation("settings");
 
+  const mobile = getPlatform() !== "desktop";
+  const biometryType = useAppLockStore((s) => s.biometricsType);
+  const biometricsAvailable = useAppLockStore((s) => s.biometricsAvailable);
+  const BioIcon = biometryType === "face_id" ? ScanFace : Fingerprint;
   const enabled = useAppLockStore((s) => s.enabled);
   const mode = useAppLockStore((s) => s.mode);
   const autoLockMinutes = useAppLockStore((s) => s.autoLockMinutes);
@@ -54,7 +60,7 @@ export default function SecuritySection() {
   };
 
   const handleSelectBiometrics = async () => {
-    if (mode === "device_biometric") return;
+    if (mode === "device_biometric" || !biometricsAvailable) return;
     const ok = await enableDeviceBiometrics();
     if (ok) {
       toast.success(t("security.toasts.switchedBio", "Using device credentials & biometrics."));
@@ -66,7 +72,12 @@ export default function SecuritySection() {
     setDialogOpen(true);
   };
 
-  const cadenceOptions = [
+  const cadenceOptions = mobile ? [
+    { value: 0, label: t("security.cadence.backgroundImmediate", "Immediately on leaving app") },
+    { value: 5, label: t("security.cadence.background5", "After 5 minutes") },
+    { value: 10, label: t("security.cadence.background10", "After 10 minutes") },
+    { value: 30, label: t("security.cadence.background30", "After 30 minutes") },
+  ] : [
     { value: 0, label: t("security.cadence.immediate", "Immediately when minimized") },
     { value: 1, label: t("security.cadence.1m", "After 1 minute of inactivity") },
     { value: 5, label: t("security.cadence.5m", "After 5 minutes of inactivity (Recommended)") },
@@ -77,7 +88,7 @@ export default function SecuritySection() {
 
   const currentCadenceLabel =
     cadenceOptions.find((c) => c.value === autoLockMinutes)?.label ??
-    cadenceOptions[2].label;
+    cadenceOptions.find((c) => c.value === 5)!.label;
 
   return (
     <div className="space-y-6 select-none max-w-2xl">
@@ -157,7 +168,7 @@ export default function SecuritySection() {
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <div className="h-8 w-8 rounded-lg bg-[#0B57D0]/10 text-[#0B57D0] dark:text-[#8ab4f8] flex items-center justify-center">
-                    <Fingerprint className="h-5 w-5" />
+                    <BioIcon className="h-5 w-5" />
                   </div>
                   {mode === "device_biometric" && (
                     <div className="h-5 w-5 rounded-full bg-[#0B57D0] text-white flex items-center justify-center">
@@ -166,7 +177,7 @@ export default function SecuritySection() {
                   )}
                 </div>
                 <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <span>{t("security.methods.biometricTitle", "Device Password & Biometrics")}</span>
+                  <span>{biometryType === "face_id" ? "Face ID" : t("security.methods.biometricTitle", "Device Password & Biometrics")}</span>
                   <span className="text-[10px] font-semibold text-[#0B57D0] dark:text-[#8ab4f8] bg-[#0B57D0]/10 dark:bg-[#8ab4f8]/10 px-1.5 py-0.5 rounded-full">
                     {t("security.methods.biometricRecommended", "Recommended")}
                   </span>
@@ -253,7 +264,7 @@ export default function SecuritySection() {
                   {t("security.cadence.title", "Auto-Lock Timeout")}
                 </div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">
-                  {t("security.cadence.desc", "Automatically lock after a period of inactivity.")}
+                  {mobile ? t("security.cadence.backgroundDesc", "Lock after leaving the app for the selected duration.") : t("security.cadence.desc", "Automatically lock after a period of inactivity.")}
                 </div>
               </div>
 
@@ -274,7 +285,7 @@ export default function SecuritySection() {
                       key={opt.value}
                       onClick={() => {
                         const updates: any = { autoLockMinutes: opt.value };
-                        if (opt.value === 0) updates.lockOnMinimize = true;
+                        updates.lockOnMinimize = opt.value === 0;
                         void updateSettings(updates);
                       }}
                       className="text-xs cursor-pointer flex items-center justify-between"
@@ -287,6 +298,7 @@ export default function SecuritySection() {
               </DropdownMenu>
             </div>
 
+            {!mobile && (
             <div className="border-t border-slate-100 dark:border-white/[0.06] pt-3 flex items-center justify-between gap-4">
               <div>
                 <div className="text-sm font-medium text-slate-900 dark:text-white">
@@ -319,6 +331,7 @@ export default function SecuritySection() {
               </button>
             </div>
 
+            )}
             <div className="border-t border-slate-100 dark:border-white/[0.06] pt-3 flex items-center justify-between gap-4">
               <div>
                 <div className="text-sm font-medium text-slate-900 dark:text-white">
