@@ -12,8 +12,8 @@ import type { TeleFile } from "@/lib/types";
 
 const BLOCK=512*1024;
 type Request={requestId:string;offset:number;length:number};
-type State={file:TeleFile|null;kind:"audio"|"video";url:string|null;loading:boolean;error:boolean;expanded:boolean;playing:boolean;time:number;duration:number;rate:number};
-const initial:State={file:null,kind:"audio",url:null,loading:false,error:false,expanded:false,playing:false,time:0,duration:0,rate:1};
+type State={file:TeleFile|null;kind:"audio"|"video";url:string|null;loading:boolean;error:boolean;expanded:boolean;playing:boolean;time:number;duration:number;rate:number;toggleRequest:number};
+const initial:State={file:null,kind:"audio",url:null,loading:false,error:false,expanded:false,playing:false,time:0,duration:0,rate:1,toggleRequest:0};
 export const useMediaPlayback=create<State>(()=>initial);
 let generation=0;
 let active:{token:string;abort:AbortController;account:string;session:string|null;file:TeleFile}|null=null;
@@ -34,6 +34,8 @@ export function closeMedia(){generation++;dispose();useMediaPlayback.setState(in
 export function playMedia(file:TeleFile){
  const mime=streamMime(file);
  if(!mime||!canStreamMedia(file))return false;
+ const previous=useMediaPlayback.getState();
+ if(active&&allowed(active)&&previous.file?.channelId===file.channelId&&previous.file.messageId===file.messageId&&!previous.error){useMediaPlayback.setState({toggleRequest:previous.toggleRequest+1});return true;}
  closeMedia();
  const auth=useAuthStore.getState();
  if(!auth.phoneNumber||!auth.isAuthenticated)return false;

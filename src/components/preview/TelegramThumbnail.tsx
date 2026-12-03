@@ -1,0 +1,65 @@
+import { useEffect, useRef, useState } from "react";
+import { Film, Image } from "lucide-react";
+import { getClient } from "@/lib/telegram/client";
+import { useAuthStore } from "@/stores/authStore";
+import { useAppLockStore } from "@/stores/appLockStore";
+import { useFileStore } from "@/stores/fileStore";
+import { assertMessageAllowed, useFolderPrivacy } from "@/lib/secure/folderPrivacy";
+
+const cache=new Map<string,Blob>();
+const pending=new Map<string,Promise<Blob|null>>();
+let work=Promise.resolve();
+let epoch=0;
+export function clearTelegramThumbnails(){epoch++;cache.clear();pending.clear();}
+async function thumbnail(account:string,channelId:string,messageId:number):Promise<Blob|null>{
+ const key=JSON.stringify([account,channelId,messageId]);
+ const session=useAuthStore.getState().sessionString;
+ const currentEpoch=epoch;
+ const check=()=>{
+  if(currentEpoch!==epoch||useAuthStore.getState().phoneNumber!==account||useAuthStore.getState().sessionString!==session||useAppLockStore.getState().isLocked)throw Error("Thumbnail session ended");
+  assertMessageAllowed(useFileStore.getState().files,channelId,messageId);
+ };
+ check();
+ const existing=cache.get(key);if(existing){cache.delete(key);cache.set(key,existing);return existing;}
+ const same=pending.get(key);if(same)return same;
+ const task=work.catch(()=>{}).then(async()=>{
+  check();const client=getClient();if(!client.connected)await client.connect();
+  const peer=await client.getInputEntity(channelId);const message=(await client.getMessages(peer,{ids:[messageId]}))[0];
+  check();if(!message?.media)return null;
+  // Only fetch a Telegram thumbnail, never the original full-size video/photo.
+  const media=message.media as {document?:{thumbs?:{type?:string;className?:string;size?:number}[]};photo?:{sizes?:{type?:string;className?:string;size?:number}[]}};
+  const sizes=media.document?.thumbs??media.photo?.sizes??[];
+  const usable=sizes.filter(x=>x.type&&x.className!=="PhotoSizeEmpty"&&x.className!=="PhotoPathSize"&&x.className!=="PhotoStrippedSize"&&(Number(x.size)||0)<=512*1024);
+  if(!usable.length)return null;
+  const thumb=usable[usable.length-1].type!;
+  const raw=await client.downloadMedia(message,{thumb});
+  check();if(!raw||typeof raw==="string"||!raw.byteLength||raw.byteLength>512*1024)return null;
+  const bytes=new Uint8Array(raw);
+  // Telegram photo thumbnails are JPEG; reject non-image responses.
+  if(bytes[0]!==255||bytes[1]!==216)return null;
+  const blob=new Blob([bytes],{type:"image/jpeg"});
+  cache.set(key,blob);while(cache.size>80){const first=cache.keys().next().value;if(first===undefined)break;cache.delete(first);}
+  return blob;
+ }).catch(()=>null);
+ work=task.then(()=>{});
+ pending.set(key,task);
+ try{return await task;}finally{if(pending.get(key)===task)pending.delete(key);}
+}
+export default function TelegramThumbnail({account,channelId,messageId,video}:{account:string;channelId:string;messageId:number;video:boolean}){
+ const ref=useRef<HTMLDivElement>(null);
+ const [src,setSrc]=useState<string|null>(null);
+ const locked=useAppLockStore(s=>s.isLocked);
+ const revision=useFolderPrivacy(s=>s.revision);
+ useEffect(()=>{
+  setSrc(null);
+  if(locked)return;
+  let alive=true,url:string|undefined;
+  const load=()=>{void thumbnail(account,channelId,messageId).then(blob=>{if(alive&&blob){url=URL.createObjectURL(blob);setSrc(url);}}).catch(()=>{});};
+  const observer=typeof IntersectionObserver!=="undefined"?new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){observer?.disconnect();load();}},{rootMargin:"100px"}):null;
+  if(observer&&ref.current)observer.observe(ref.current);else load();
+  return()=>{alive=false;observer?.disconnect();if(url)URL.revokeObjectURL(url);};
+ },[account,channelId,messageId,locked,revision]);
+ return <div ref={ref} className="relative aspect-video overflow-hidden rounded-xl bg-muted flex items-center justify-center">
+  {src&&!locked?<img src={src} alt="" className="w-full h-full object-cover"/>:video?<Film className="size-9 text-muted-foreground"/>:<Image className="size-9 text-muted-foreground"/>}
+ </div>;
+}

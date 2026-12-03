@@ -1,3 +1,5 @@
+import TelegramThumbnail, { clearTelegramThumbnails } from "@/components/preview/TelegramThumbnail";
+import { useMediaPlayback } from "@/lib/telegram/mediaPlayback";
 import { canStreamMedia, playMedia } from "@/lib/telegram/mediaPlayback";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -13,7 +15,7 @@ import { OptionMenu } from "@/components/ui/option-menu";
 import { useFolderPrivacy, fileBlocked, assertMessageAllowed } from "@/lib/secure/folderPrivacy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshCw, Download, Radio, File, Loader2, Check, Play, Image as ImageIcon, Music, Film } from "lucide-react";
+import { RefreshCw, Download, Radio, File, Loader2, Check, Play, Pause, Image as ImageIcon, Film } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getClient } from "@/lib/telegram/client";
 import { canonicalChannelId } from "@/lib/telegram/peerId";
@@ -62,6 +64,9 @@ function ChannelBrowserContent({account}:{account:string}) {
   const navigate=useNavigate();
   const location=useLocation();
   const appLocked=useAppLockStore(s=>s.isLocked);
+  const nowPlaying=useMediaPlayback(s=>s.file);
+  const playing=useMediaPlayback(s=>s.playing);
+  useEffect(()=>{if(appLocked)clearTelegramThumbnails();return()=>clearTelegramThumbnails();},[account,appLocked]);
   const accountHash=useMemo(()=>bytesToHex(sha256(new TextEncoder().encode(account))).slice(0,32),[account]);
   const cache=useRef<BrowserCache>(peekBrowserCache(account)??emptyCache());
   const initial=cache.current;
@@ -300,17 +305,32 @@ function ChannelBrowserContent({account}:{account:string}) {
     {channel && <p className="text-xs text-muted-foreground">{t("channels.filteredCount", { shown: visible.length, total: entries.length })}</p>}
     {channel && !busy && !error && visible.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">{t("channels.noMatches")}</p>}
     <div className="divide-y divide-border rounded-xl border border-border bg-card">
-    {visible.map(e => <div key={entryKey(e)} className="flex flex-wrap items-center gap-3 p-3">
-      <button type="button" aria-label={t("channels.preview")} onClick={()=>previewEntry(e)} className="flex items-center gap-3 min-w-0 flex-1 text-left">{category(e)==="audio"?<Music className="size-5 shrink-0"/>:category(e)==="video"?<Film className="size-5 shrink-0"/>:category(e)==="images"?<ImageIcon className="size-5 shrink-0"/>:<File className="size-5 shrink-0"/>}<div className="min-w-0 flex-1"><p className="break-words text-sm font-medium">{managedFiles.get(entryKey(e))?.name??e.name}</p><p className="text-xs text-muted-foreground">{e.kind} · #{e.id}{e.size > 0 ? ` · ${(e.size / 1048576).toFixed(2)} MB` : ""}</p></div></button>
-      <Button variant="ghost" size="icon" aria-label={t("channels.preview")} onClick={()=>previewEntry(e)}><Play className="size-5"/></Button>
-      <Button variant="ghost" size="icon" aria-label={t("channels.download")} onClick={() => { void downloadEntry(e).catch(err => toast.error(String(err))); }}><Download className="size-5"/></Button>
-      <div className="basis-full flex flex-wrap gap-2 items-center">
-        <span className="text-xs text-muted-foreground">{channelTitle(e.channelId)}</span>
-        {exactDuplicateKeys.has(entryKey(e)) ? <span className="text-xs text-amber-700 dark:text-amber-300">{t("smart.exact")}</span> : duplicateKeys.has(entryKey(e)) ? <span className="text-xs text-amber-700 dark:text-amber-300">{t("smart.suspected")}</span> : null}
-        <OptionMenu label={t("smart.tags")} value={tags[entryKey(e)]||""} disabled={syncingTags} onChange={v=>changeTag(e,v)} options={[{value:"",label:t("smart.noTag")},...tagOptions]}/>
-        <Button size="sm" variant="outline" disabled={e.managed||Boolean(managedFiles.get(entryKey(e))?.enc)||(managedFiles.get(entryKey(e))?.segments?.length??0)>1} onClick={()=>{setCopyEntry(e);setDestination("");}}>{t("smart.copy")}</Button>
-      </div>
-    </div>)}
+    {visible.map(e => {
+      const kind=category(e);
+      const managed=managedFiles.get(entryKey(e));
+      const name=managed?.name??e.name;
+      const isPlaying=nowPlaying?.channelId===e.channelId&&nowPlaying.messageId===e.id&&playing;
+      const visual=kind==="images"||kind==="video";
+      return <article key={entryKey(e)} className="p-3 space-y-2.5">
+       {visual&&!e.managed&&<button type="button" className="relative block w-full overflow-hidden text-left" onClick={()=>previewEntry(e)} aria-label={t("channels.preview")}>
+        <TelegramThumbnail account={account} channelId={e.channelId} messageId={e.id} video={kind==="video"}/>
+        {kind==="video"&&<span className="absolute inset-0 flex items-center justify-center"><span className="size-14 bg-black/55 text-white rounded-full flex items-center justify-center"><Play className="size-7 fill-current"/></span></span>}
+        {e.size>0&&<span className="absolute top-2 left-2 rounded-lg bg-black/55 text-white text-xs px-2 py-1">{(e.size/1048576).toFixed(1)} MB</span>}
+       </button>}
+       <div className="flex items-center gap-3">
+        <button type="button" aria-label={t("channels.preview")} onClick={()=>previewEntry(e)} className="size-12 rounded-full bg-[#168bea] text-white flex items-center justify-center shrink-0">
+         {kind==="audio"?(isPlaying?<Pause className="size-6 fill-current"/>:<Play className="size-6 fill-current"/>):kind==="video"?<Film className="size-5"/>:kind==="images"?<ImageIcon className="size-5"/>:<File className="size-5"/>}
+        </button>
+        <button type="button" onClick={()=>previewEntry(e)} className="min-w-0 flex-1 text-left"><p className="break-words [overflow-wrap:anywhere] text-sm font-medium text-[#168bea]">{name}</p><p className="text-xs text-muted-foreground">{e.size>0?((e.size/1048576).toFixed(2)+" MB · "):""}{channelTitle(e.channelId)}</p></button>
+        <Button variant="ghost" size="icon" aria-label={t("channels.download")} onClick={()=>void downloadEntry(e).catch(err=>toast.error(String(err)))}><Download className="size-5"/></Button>
+       </div>
+       <div className="flex flex-wrap gap-2 items-center justify-end">
+        {exactDuplicateKeys.has(entryKey(e))?<span className="text-xs text-amber-700 dark:text-amber-300 mr-auto">{t("smart.exact")}</span>:duplicateKeys.has(entryKey(e))?<span className="text-xs text-amber-700 dark:text-amber-300 mr-auto">{t("smart.suspected")}</span>:null}
+        <OptionMenu label={t("smart.tags")} value={tags[entryKey(e)]||""} disabled={syncingTags} onChange={v=>changeTag(e,v)} options={[{value:"",label:t("smart.noTag")},...tagOptions]} className="!min-h-8 text-xs"/>
+        <Button size="sm" variant="ghost" disabled={e.managed||Boolean(managed?.enc)||(managed?.segments?.length??0)>1} onClick={()=>{setCopyEntry(e);setDestination("");}}>{t("smart.copy")}</Button>
+       </div>
+      </article>;
+    })}
     </div>
     <Dialog open={!!copyEntry} onOpenChange={open=>{if(!open&&!copying)setCopyEntry(null);}}>
       <DialogContent>
