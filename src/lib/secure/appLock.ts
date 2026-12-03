@@ -26,6 +26,7 @@ export interface StoredAppLockConfig {
   enabled: boolean;
   mode: AppLockMode;
   passcodeFormat?: PasscodeFormat;
+  allowBiometricFallback?: boolean;
   pinLength?: number;
   saltB64?: string;
   iterations?: number;
