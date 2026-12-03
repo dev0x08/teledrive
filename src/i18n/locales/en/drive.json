@@ -164,6 +164,19 @@
     "summary": "Scanned {{scanned}} messages · {{count}} files",
     "scanning": "Scanning…",
     "done": "End of history",
-    "download": "Download"
+    "download": "Download",
+    "filterLabel": "Filters",
+    "filters": {
+      "all": "All",
+      "documents": "Documents",
+      "images": "Images",
+      "video": "Video",
+      "audio": "Audio",
+      "archives": "Archives",
+      "apps": "Apps",
+      "other": "Other"
+    },
+    "filteredCount": "Showing {{shown}} / {{total}} files",
+    "noMatches": "No matching files"
   }
 }
