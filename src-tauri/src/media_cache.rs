@@ -1,5 +1,5 @@
 //! Persistent, bounded media byte cache. Only opaque hashed identifiers are accepted.
-use std::{fs,path::{Path,PathBuf},sync::{Mutex,OnceLock},time::{SystemTime,Duration}};
+use std::{collections::HashMap,fs,path::{Path,PathBuf},sync::{Mutex,OnceLock},time::{SystemTime,Duration}};
 use tauri::{AppHandle,Manager,ipc::{InvokeBody,Request,Response}};
 const BLOCK:u64=512*1024;
 const MAX:u64=64*1024*1024*1024;
@@ -88,7 +88,7 @@ pub async fn remove_media_cache(app:AppHandle,account:String,kinds:Vec<String>,s
   let _lock=guard().lock().map_err(|_|"Cache lock")?;
   let mut removed=Vec::new();
   // Invalidate accounting even if a later directory removal fails.
-  *usage().lock().map_err(|_|"Cache usage")?=None;
+  usage().lock().map_err(|_|"Cache usage")?.remove(&account);
   for (key,dir) in entries(&app,&account)?{
    let (kind,source)=meta(&dir);
    let days=match source.as_str(){"saved"=>saved_days.unwrap_or(0),"channel"=>channel_days.unwrap_or(0),_=>0};
@@ -97,8 +97,46 @@ pub async fn remove_media_cache(app:AppHandle,account:String,kinds:Vec<String>,s
   Ok(removed)
  }).await.map_err(|e|e.to_string())?
 }
-static USED:OnceLock<Mutex<Option<u64>>>=OnceLock::new();
-fn usage()->&'static Mutex<Option<u64>>{USED.get_or_init(||Mutex::new(None))}
+static USED:OnceLock<Mutex<HashMap<String,u64>>>=OnceLock::new();
+fn usage()->&'static Mutex<HashMap<String,u64>>{USED.get_or_init(||Mutex::new(HashMap::new()))}
+/// Verify every block up to the requested checkpoint, without transferring bytes to JS.
+fn contiguous_prefix(dir:&Path,total:u64,limit:u64)->u64{
+ let mut offset=0;
+ while offset<limit.min(total){
+  let len=BLOCK.min(total-offset);
+  if offset+len>limit||!fs::metadata(dir.join(format!("{}.bin",offset/BLOCK))).map(|m|m.is_file()&&m.len()==len).unwrap_or(false){break;}
+  offset+=len;
+ }
+ offset
+}
+#[derive(serde::Deserialize)]
+pub struct CacheCheckpoint{key:String,total:u64,limit:u64}
+#[tauri::command]
+pub async fn verify_media_cache(app:AppHandle,account:String,checkpoints:Vec<CacheCheckpoint>)->Result<HashMap<String,u64>,String>{
+ if !valid(&account)||checkpoints.len()>500||checkpoints.iter().any(|c|!valid(&c.key)||c.total==0||c.total>BLOCK*32768||c.limit>c.total){return Err("Invalid cache checkpoints".into());}
+ tauri::async_runtime::spawn_blocking(move||{
+  let _lock=guard().lock().map_err(|_|"Cache lock")?;
+  let base=root(&app)?.join(&account);
+  Ok(checkpoints.into_iter().map(|c|{let n=contiguous_prefix(&base.join(&c.key),c.total,c.limit);(c.key,n)}).collect())
+ }).await.map_err(|e|e.to_string())?
+}
+#[cfg(test)]
+mod checkpoint_tests{
+ use super::*;
+ #[test]
+ fn stops_at_missing_or_incorrect_middle_block(){
+  let dir=std::env::temp_dir().join(format!("teledrive-prefix-{}-{:?}",std::process::id(),SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos()));
+  fs::create_dir_all(&dir).unwrap();
+  fs::write(dir.join("0.bin"),vec![0;BLOCK as usize]).unwrap();
+  fs::write(dir.join("2.bin"),vec![0;13]).unwrap();
+  assert_eq!(contiguous_prefix(&dir,BLOCK*2+13,BLOCK*2+13),BLOCK);
+  fs::write(dir.join("1.bin"),vec![0;10]).unwrap();
+  assert_eq!(contiguous_prefix(&dir,BLOCK*2+13,BLOCK*2+13),BLOCK);
+  fs::write(dir.join("1.bin"),vec![0;BLOCK as usize]).unwrap();
+  assert_eq!(contiguous_prefix(&dir,BLOCK*2+13,BLOCK*2+13),BLOCK*2+13);
+  fs::remove_dir_all(dir).unwrap();
+ }
+}
 /// Read an arbitrary range only when every required block exists at its exact size.
 pub(crate) fn read_cached_range(app:&AppHandle,account:&str,key:&str,total:u64,offset:u64,length:u64)->Option<Vec<u8>>{
  if length==0||length>BLOCK||offset.checked_add(length)?>total{return None;}
@@ -143,16 +181,17 @@ pub fn write_media_cache(app:AppHandle,request:Request<'_>)->Result<bool,String>
   let old=fs::metadata(&p).map(|m|m.len()).unwrap_or(0);
   if old==data.len() as u64{if let Some(dir)=p.parent(){mark(dir,&kind,&source);touch(dir);}return Ok(true);}
   let mut u=usage().lock().map_err(|_|"Cache usage")?;
-  let mut used=*u.get_or_insert_with(||root(&app).map(|r|size(&r)).unwrap_or(MAX));
+  let account_dir=root(&app)?.join(&account);
+  let mut used=*u.entry(account.clone()).or_insert_with(||size(&account_dir));
   if used.saturating_sub(old).saturating_add(data.len() as u64)>budget{
-   used=size(&root(&app)?);*u=Some(used);
+   used=size(&account_dir);u.insert(account.clone(),used);
    if used.saturating_sub(old).saturating_add(data.len() as u64)>budget{return Ok(false);}
   }
   fs::create_dir_all(p.parent().ok_or("Invalid cache path")?).map_err(|e|e.to_string())?;
   let temp=p.with_extension("part");
   if let Err(e)=fs::write(&temp,&data).and_then(|_|fs::rename(&temp,&p)){let _=fs::remove_file(temp);return Err(e.to_string());}
   if let Some(dir)=p.parent(){mark(dir,&kind,&source);touch(dir);}
-  *u=Some(used.saturating_sub(old).saturating_add(data.len() as u64));Ok(true)
+  u.insert(account,used.saturating_sub(old).saturating_add(data.len() as u64));Ok(true)
  }
 }
 #[tauri::command]
@@ -167,6 +206,6 @@ pub async fn clear_media_cache(app:AppHandle,account:String)->Result<(),String>{
   let _lock=guard().lock().map_err(|_|"Cache lock")?;
   let p=root(&app)?.join(account);
   if p.exists(){fs::remove_dir_all(p).map_err(|e|e.to_string())?;}
-  *usage().lock().map_err(|_|"Cache usage")?=None;Ok(())
+  usage().lock().map_err(|_|"Cache usage")?.remove(&account);Ok(())
  }).await.map_err(|e|e.to_string())?
 }

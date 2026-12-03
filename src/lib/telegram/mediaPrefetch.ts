@@ -35,6 +35,8 @@ const initial:Status={running:false,files:0,finished:0,cached:0,planned:0,blocke
 export const useMediaPrefetch=create<Status>(()=>initial);
 let paused=false;
 let maintaining=false;
+let verifyRequested=true;
+let lastVerified=0;
 let activeJob:Promise<void>|null=null;
 let running:AbortController|null=null;
 function update(account:string,q=read(account)){
@@ -57,7 +59,7 @@ export function enqueueMedia(account:string,source:string,files:TeleFile[],full=
  // Completed prefixes are retained to prevent a new warm-up on every tab visit.
  const entries=Object.entries(q.jobs);
  if(entries.length>1000){for(const [k,j] of entries){if(Object.keys(q.jobs).length<=1000)break;if(j.done&&j.limit<=PREFIX)delete q.jobs[k];}}
- save(account,q);update(account,q);if(full){paused=false;useMediaPrefetch.setState({blocked:false,paused:false});}void tick();
+ save(account,q);update(account,q);verifyRequested=true;if(full){paused=false;useMediaPrefetch.setState({blocked:false,paused:false});}void tick();
 }
 export function pauseMediaPrefetch(){paused=true;useMediaPrefetch.setState({paused:true});running?.abort();}
 export function resumeMediaPrefetch(){paused=false;useMediaPrefetch.setState({blocked:false,paused:false});void tick();}
@@ -81,6 +83,7 @@ export async function removeCachedMedia(account:string,kinds:string[],retention?
   await activeJob?.catch(()=>{});
   if(useAuthStore.getState().phoneNumber!==account)throw Error("Account changed");
   await labelKnownCache(account);
+  if(useAuthStore.getState().phoneNumber!==account)throw Error("Account changed");
   const removed=await invoke<string[]>("remove_media_cache",{account:cacheAccount(account),kinds,savedDays:retention?.saved??null,channelDays:retention?.channel??null});
   const keys=new Set(removed),q=read(account);
   // Drop checkpoints for evicted data, retaining explicit source and network preferences.
@@ -88,7 +91,7 @@ export async function removeCachedMedia(account:string,kinds:string[],retention?
   for(const [k,j] of Object.entries(q.jobs))if((j.key&&keys.has(j.key))||kinds.includes(mediaCacheKind(j.file)))delete q.jobs[k];
   save(account,q);update(account,q);
   useMediaPrefetch.setState({blocked:false});
- }finally{maintaining=false;paused=wasPaused;useMediaPrefetch.setState({paused:wasPaused});}
+ }finally{maintaining=false;verifyRequested=true;if(useAuthStore.getState().phoneNumber===account){paused=wasPaused;useMediaPrefetch.setState({paused:wasPaused});}}
 }
 let lastPruneAccount="",lastPrune=0;
 async function pruneIfDue(){
@@ -98,6 +101,24 @@ async function pruneIfDue(){
  const r=readCacheRetention(account);
  lastPruneAccount=account;lastPrune=Date.now();
  if(r.saved||r.channel)try{await removeCachedMedia(account,[],r);}catch{lastPrune=0;}
+}
+type Checkpoint={key:string;total:number;limit:number};
+async function verifyCheckpoints(account:string,session:string|null){
+ const q=read(account);
+ const jobs=Object.entries(q.jobs).filter(([,j])=>j.key&&j.next>0&&diskCacheAllowed(j.file));
+ for(let i=0;i<jobs.length;i+=100){
+  const batch=jobs.slice(i,i+100);
+  const checkpoints:Checkpoint[]=batch.map(([,j])=>({key:j.key!,total:j.file.size,limit:Math.min(j.next,j.file.size)}));
+  const verified=await invoke<Record<string,number>>("verify_media_cache",{account:cacheAccount(account),checkpoints});
+  if(maintaining||document.hidden||useAppLockStore.getState().isLocked||useAuthStore.getState().phoneNumber!==account||useAuthStore.getState().sessionString!==session)return false;
+  const latest=read(account);let changed=false;
+  for(const [id,j] of batch){
+   const current=latest.jobs[id],n=verified[j.key!];
+   if(current&&current.key===j.key&&current.next===j.next&&Number.isSafeInteger(n)&&n>=0&&n<current.next){current.next=n;current.done=n>=current.limit;changed=true;}
+  }
+  if(changed){save(account,latest);update(account,latest);}
+ }
+ return true;
 }
 function tick(){
  if(activeJob)return activeJob;
@@ -111,6 +132,12 @@ async function runTick(){
  const player=useMediaPlayback.getState();if(player.file&&(player.playing||player.loading))return;
  const network=await refreshNetwork();
  if(maintaining||useAuthStore.getState().sessionString!==session||useAuthStore.getState().phoneNumber!==account||paused||document.hidden)return;
+ if(verifyRequested||Date.now()-lastVerified>300000){
+  verifyRequested=false;
+  try{if(!await verifyCheckpoints(account,session)){verifyRequested=true;return;}lastVerified=Date.now();}
+  catch{verifyRequested=true;return;}
+ }
+ if(maintaining||paused||document.hidden||useAppLockStore.getState().isLocked||useAuthStore.getState().phoneNumber!==account||useAuthStore.getState().sessionString!==session||useMediaPlayback.getState().playing||useMediaPlayback.getState().loading)return;
  const q=reconcile(account,read(account));
  const cap=(j:Job)=>Math.min(j.limit,allowedBytes(readPolicy(account),useAutoDownload.getState().network,kind(j.file),j.file.size,j.manualFull));
  const job=Object.values(q.jobs).find(j=>j.next<cap(j)&&diskCacheAllowed(j.file));if(!job)return;
@@ -122,10 +149,13 @@ async function runTick(){
   const total=segments.reduce((n,s)=>n+s.size,0),key=mediaContentKey(job.file,segments);
   if(!valid())return;
   if(!key||total<=0||total!==job.file.size||segments.some(s=>s.size<=0))throw Error("Media identity changed");
-  let start=job.key===key?job.next:0;
-  // iOS may evict cache files; validate the first and most recent saved block before resuming.
-  if(start>0){const last=Math.floor((start-1)/MEDIA_BLOCK);if(!await readMediaBlock(account,key,0,Math.min(MEDIA_BLOCK,total))||!await readMediaBlock(account,key,last,Math.min(MEDIA_BLOCK,total-last*MEDIA_BLOCK)))start=0;}
+  // Reuse already cached blocks (including blocks written just before interruption).
   const end=Math.min(cap(job),total);
+  const checked=await invoke<Record<string,number>>("verify_media_cache",{account:cacheAccount(account),checkpoints:[{key,total,limit:end}]});
+  if(!valid())return;
+  let start=checked[key]??0;
+  const checkpoint=()=>{const latest=read(account),current=latest.jobs[id(job.file)];if(!current)return false;latest.jobs[id(job.file)]={...current,key,next:start,done:start>=current.limit};save(account,latest);update(account,latest);return true;};
+  if(!checkpoint())return;
   while(start<end&&valid()){
    await refreshNetwork();if(!valid()||start>=cap(job))return;
    const index=Math.floor(start/MEDIA_BLOCK),offset=index*MEDIA_BLOCK,length=Math.min(MEDIA_BLOCK,total-offset);
@@ -145,8 +175,8 @@ async function runTick(){
    }
    if(!valid())return;
    start=Math.min(end,offset+length);
-   const latest=read(account),current=latest.jobs[id(job.file)];if(!current)return;
-   latest.jobs[id(job.file)]={...current,key,next:start,done:start>=current.limit};save(account,latest);update(account,latest);
+   // Avoid rewriting the whole queue for every 512 KiB block.
+   if((start% (4*1024*1024)===0||start===end)&&!checkpoint())return;
   }
  }catch{if(valid()){paused=true;useMediaPrefetch.setState({blocked:true});}}
  finally{if(running===controller)running=null;if(useAuthStore.getState().phoneNumber===account)useMediaPrefetch.setState({running:false});}
@@ -156,11 +186,11 @@ export function useMediaPrefetchWorker(){
   const refresh=()=>{const account=useAuthStore.getState().phoneNumber;if(account)update(account);void tick();};
   const timer=setInterval(()=>{void refreshNetwork();void tick();void pruneIfDue();},1500);
   const policyWatch=useAutoDownload.subscribe((n,p)=>{if(n.network!==p.network||n.revision!==p.revision){running?.abort();const account=useAuthStore.getState().phoneNumber;if(account)update(account);}});
-  const a=useAuthStore.subscribe((n,p)=>{if(n.phoneNumber!==p.phoneNumber||n.sessionString!==p.sessionString){running?.abort();paused=false;useMediaPrefetch.setState(initial);refresh();}});
+  const a=useAuthStore.subscribe((n,p)=>{if(n.phoneNumber!==p.phoneNumber||n.sessionString!==p.sessionString){running?.abort();paused=false;verifyRequested=true;lastVerified=0;useMediaPrefetch.setState(initial);refresh();}});
   const b=useAppLockStore.subscribe(n=>{if(n.isLocked)running?.abort();});
   const c=useFolderPrivacy.subscribe(()=>running?.abort());
   const d=useMediaPlayback.subscribe(n=>{if(n.playing||n.loading)running?.abort();});
-  const visibility=()=>{if(document.hidden)running?.abort();else refresh();};
+  const visibility=()=>{if(document.hidden)running?.abort();else{verifyRequested=true;refresh();}};
   document.addEventListener("visibilitychange",visibility);window.addEventListener("online",refresh);refresh();
   return()=>{clearInterval(timer);running?.abort();policyWatch();a();b();c();d();document.removeEventListener("visibilitychange",visibility);window.removeEventListener("online",refresh);};
  },[]);
