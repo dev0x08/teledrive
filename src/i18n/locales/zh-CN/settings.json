@@ -332,7 +332,12 @@
       "5m": "After 5 minutes of inactivity (Recommended)",
       "15m": "After 15 minutes of inactivity",
       "1h": "After 1 hour of inactivity",
-      "never": "Never (Only manual lock)"
+      "never": "Never (Only manual lock)",
+      "backgroundImmediate": "离开应用时立即锁定",
+      "background5": "5 分钟后",
+      "background10": "10 分钟后",
+      "background30": "30 分钟后",
+      "backgroundDesc": "离开应用达到所选时间后自动锁定。"
     },
     "options": {
       "lockOnMinimize": "Lock on Minimize",

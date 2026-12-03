@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { getPlatform } from "@/lib/platform";
 import { useAppLockStore } from "@/stores/appLockStore";
 
 /**
@@ -18,10 +19,35 @@ export function useAppLockWatcher() {
   const lockNow = useAppLockStore((s) => s.lockNow);
 
   const lastActivityRef = useRef<number>(Date.now());
+  const mobile = getPlatform() !== "desktop";
+  const backgroundAt = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!mobile || !enabled || isLocked) { backgroundAt.current = null; return; }
+    const onVisibility = () => {
+      if (document.hidden) {
+        backgroundAt.current ??= Date.now();
+        if (autoLockMinutes === 0) lockNow();
+      } else {
+        const since = backgroundAt.current;
+        backgroundAt.current = null;
+        if (since !== null && autoLockMinutes >= 0 && Date.now() - since >= autoLockMinutes * 60_000) lockNow();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pageshow", onVisibility);
+    window.addEventListener("focus", onVisibility);
+    onVisibility();
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pageshow", onVisibility);
+      window.removeEventListener("focus", onVisibility);
+    };
+  }, [mobile, enabled, isLocked, autoLockMinutes, lockNow]);
 
   // Idle timer check
   useEffect(() => {
-    if (!enabled || isLocked || autoLockMinutes <= 0) return;
+    if (mobile || !enabled || isLocked || autoLockMinutes <= 0) return;
 
     const timeoutMs = autoLockMinutes * 60 * 1000;
 
@@ -33,7 +59,7 @@ export function useAppLockWatcher() {
     }, 5000); // Check every 5 seconds
 
     return () => clearInterval(interval);
-  }, [enabled, isLocked, autoLockMinutes, lockNow]);
+  }, [mobile, enabled, isLocked, autoLockMinutes, lockNow]);
 
   // User activity listeners to reset idle timer
   useEffect(() => {
@@ -67,7 +93,7 @@ export function useAppLockWatcher() {
   // Window blur / minimize listener
   useEffect(() => {
     const shouldLockOnBlur = lockOnMinimize || autoLockMinutes === 0;
-    if (!enabled || isLocked || !shouldLockOnBlur) return;
+    if (mobile || !enabled || isLocked || !shouldLockOnBlur) return;
 
     const handleBlur = () => {
       lockNow();
@@ -75,7 +101,7 @@ export function useAppLockWatcher() {
 
     window.addEventListener("blur", handleBlur);
     return () => window.removeEventListener("blur", handleBlur);
-  }, [enabled, isLocked, lockOnMinimize, autoLockMinutes, lockNow]);
+  }, [mobile, enabled, isLocked, lockOnMinimize, autoLockMinutes, lockNow]);
 
   // Window privacy shield (anti-task-switcher content scraping)
   useEffect(() => {

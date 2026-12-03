@@ -83,17 +83,17 @@ export const DriveSidebar = React.memo(function DriveSidebar({
               className={cn(
                 "flex items-center gap-3.5 px-4 h-11 sm:h-10 rounded-full text-sm font-medium transition-colors select-none cursor-pointer",
                 isActive
-                  ? "bg-[#c2e7ff] text-[#001d35] font-semibold dark:bg-[#004a77] dark:text-[#c2e7ff]"
+                  ? "bg-accent text-accent-foreground font-semibold dark:bg-accent dark:text-accent-foreground"
                   : sidebarDragOverPath === item.path
-                  ? "bg-[#c2e7ff]/70 text-[#001d35] dark:bg-[#004a77]/70 dark:text-[#c2e7ff]"
-                  : "text-[#444746] dark:text-[#c4c7c5] hover:bg-[#e9eef6] dark:hover:bg-[#161719] hover:text-[#1f1f1f] dark:hover:text-[#e3e3e3]"
+                  ? "bg-accent/70 text-accent-foreground dark:bg-accent/70 dark:text-accent-foreground"
+                  : "text-[#444746] dark:text-[#c4c7c5] hover:bg-accent dark:hover:bg-card hover:text-[#1f1f1f] dark:hover:text-[#e3e3e3]"
               )}
             >
               <Icon
                 className={cn(
                   "h-5 w-5 sm:h-4.5 sm:w-4.5 shrink-0",
                   isActive
-                    ? "text-[#001d35] dark:text-[#c2e7ff]"
+                    ? "text-accent-foreground dark:text-accent-foreground"
                     : "text-[#444746] dark:text-[#c4c7c5]"
                 )}
               />
@@ -116,8 +116,8 @@ export const DriveSidebar = React.memo(function DriveSidebar({
               className={cn(
                 "flex items-center gap-3.5 px-4 h-11 rounded-full text-sm font-medium transition-colors select-none cursor-pointer",
                 location.pathname === "/settings"
-                  ? "bg-[#c2e7ff] text-[#001d35] font-semibold dark:bg-[#004a77] dark:text-[#c2e7ff]"
-                  : "text-[#444746] dark:text-[#c4c7c5] hover:bg-[#e9eef6] dark:hover:bg-[#161719]"
+                  ? "bg-accent text-accent-foreground font-semibold dark:bg-accent dark:text-accent-foreground"
+                  : "text-[#444746] dark:text-[#c4c7c5] hover:bg-accent dark:hover:bg-card"
               )}
             >
               <Settings className="h-5 w-5 shrink-0 text-[#444746] dark:text-[#c4c7c5]" />
@@ -135,8 +135,8 @@ export const DriveSidebar = React.memo(function DriveSidebar({
         </div>
 
         {/* Google style linear progress bar */}
-        <div className="w-full h-1 bg-[#e0e2ec] dark:bg-[#161719] rounded-full overflow-hidden">
-          <div className="h-full bg-[#0b57d0] dark:bg-[#a8c7fa] rounded-full w-2" />
+        <div className="w-full h-1 bg-[#e0e2ec] dark:bg-card rounded-full overflow-hidden">
+          <div className="h-full bg-primary dark:bg-primary rounded-full w-2" />
         </div>
 
         <div className="flex flex-col gap-0.5">

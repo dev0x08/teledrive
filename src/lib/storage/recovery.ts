@@ -7,7 +7,6 @@
  * Telegram message still exists before persisting a fresh v2 generation.
  */
 
-import { Api } from "telegram";
 import { logger } from "@/lib/logger";
 import { getClient } from "../telegram/client";
 import {
@@ -143,15 +142,18 @@ function uploadedFileFromMessage(
   if (!doc) return null;
 
   const caption = String((msg as any)?.message ?? (msg as any)?.text ?? "").trim();
-  if (!caption.startsWith("teledrive_file:")) return null;
-
-  let folderPath = "/";
-  try {
-    const meta = JSON.parse(caption.slice("teledrive_file:".length));
-    if (!meta || typeof meta.folder !== "string") return null;
-    folderPath = normalizeFolderPath(meta.folder);
-  } catch {
-    return null;
+  const tagged = caption.startsWith("teledrive_file:");
+  // Never import index/catalog messages or individual split-file parts as user files.
+  if (!tagged && /teledrive[_:-]/i.test(caption)) return null;
+  let folderPath = "/Telegram Imports";
+  if (tagged) {
+    try {
+      const meta = JSON.parse(caption.slice("teledrive_file:".length));
+      if (!meta || typeof meta.folder !== "string") return null;
+      folderPath = normalizeFolderPath(meta.folder);
+    } catch {
+      return null;
+    }
   }
 
   const attributes = Array.isArray(doc.attributes) ? doc.attributes : [];
@@ -160,9 +162,16 @@ function uploadedFileFromMessage(
       attr?.className === "DocumentAttributeFilename" ||
       attr?._ === "documentAttributeFilename"
   );
-  const name =
+  const originalName =
     (typeof filenameAttr?.fileName === "string" && filenameAttr.fileName.trim()) ||
     `file-${Number(msg?.id) || 0}`;
+  if (!tagged && /^(?:\.?teledrive[_-]|\.tdenc)/i.test(originalName)) return null;
+  const safeName = originalName.replace(/[\\/\u0000-\u001f]/g, "_");
+  const dot = safeName.lastIndexOf(".");
+  // Stable message ID suffix preserves distinct Telegram messages with the same name.
+  const name = tagged ? originalName : dot > 0
+    ? `${safeName.slice(0, dot)} (${Number(msg.id)})${safeName.slice(dot)}`
+    : `${safeName} (${Number(msg.id)})`;
 
   const file: TeleFile = {
     id: `recovered_${Number(msg.id)}`,
@@ -211,15 +220,16 @@ async function scanChannelFileMessages(
     try {
       page = await withTimeout(
         client.getMessages(peer, {
-          filter: new Api.InputMessagesFilterDocument(),
           limit: PAGE_SIZE,
           ...(offsetId > 0 ? { offsetId } : {}),
         }),
         10_000,
         "recovery.channelFiles"
       );
-    } catch {
-      break;
+    } catch (err) {
+      // Surface a failed scan instead of incorrectly reporting an empty channel.
+      if (signal?.aborted) { cancelled = true; break; }
+      throw err;
     }
     if (!Array.isArray(page) || page.length === 0) break;
 
@@ -528,9 +538,7 @@ export async function mergeIndexFromRecovery(
   const current = useFileStore.getState().files;
   const currentIds = new Set(current.map((f) => f.id));
   const currentMsgIds = new Set(
-    current
-      .map((f) => Number(f.messageId))
-      .filter((id) => Number.isFinite(id) && id > 0)
+    current.flatMap((f) => getFileMessageIds(f))
   );
   const currentPaths = new Set(current.map(pathKey));
 
@@ -638,7 +646,7 @@ export async function replaceIndexFromRecovery(
   return { restored: live.length, skipped: missing.length };
 }
 
-const SCAN_MARKER_PREFIX = "teledrive_recovery_scanned:";
+const SCAN_MARKER_PREFIX = "teledrive_recovery_scanned_v2:";
 
 /**
  * One-time-per-channel recovery offer. Runs after the first ready bootstrap.

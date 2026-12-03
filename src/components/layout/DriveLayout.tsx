@@ -30,7 +30,7 @@ import { useFileActions } from "@/hooks/useFileActions";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import SearchBar from "./SearchBar";
 import { Button } from "@/components/ui/button";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { UserRound } from "lucide-react";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useAppLockStore } from "@/stores/appLockStore";
 
@@ -155,7 +155,7 @@ const IndexQueuePill = React.memo(function IndexQueuePill() {
           ? "bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700/50 text-amber-800 dark:text-amber-200"
           : indexQueueState === "syncing-remote" || indexQueueState === "backup-running"
           ? "bg-emerald-50 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800/50 text-emerald-800 dark:text-emerald-200"
-          : "bg-[#edf2fc] dark:bg-[#161719] border-transparent text-[#444746] dark:text-[#c4c7c5]"
+          : "bg-accent dark:bg-card border-transparent text-[#444746] dark:text-[#c4c7c5]"
       )}
     >
       {indexQueueState === "failed" ? (
@@ -571,16 +571,6 @@ export default function DriveLayout() {
   // Razorpay webhook succeeds and `plan` flips from FREE → PRO.
   const isPro = useIsPro();
 
-  // Extract phone initials (e.g. "+91 9876..." -> "+9")
-  const getInitials = (phone: string | null) => {
-    if (!phone) return "TD";
-    const cleaned = phone.replace(/[^0-9+]/g, "");
-    if (cleaned.startsWith("+")) {
-      return cleaned.slice(0, 2);
-    }
-    return cleaned.slice(0, 2).toUpperCase() || "TD";
-  };
-
   const { archivedCount, starredCount, trashCount, totalCount, backupCount } = useMemo(() => {
     let archived = 0;
     let starred = 0;
@@ -688,7 +678,7 @@ export default function DriveLayout() {
     >
       {/* Drag & Drop full screen overlay: Google Drive styled */}
       {isDragging && (
-      <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-[#edf2fc]/90 dark:bg-surface/90 backdrop-blur-sm border-2 border-dashed border-[#0b57d0] m-4 rounded-3xl animate-in fade-in zoom-in-95 duration-200 select-none pointer-events-none">
+      <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-accent/90 dark:bg-surface/90 backdrop-blur-sm border-2 border-dashed border-[#0b57d0] m-4 rounded-3xl animate-in fade-in zoom-in-95 duration-200 select-none pointer-events-none">
           <div className="flex flex-col items-center gap-4 text-[#0b57d0] dark:text-[#a8c7fa]">
             <div className="p-5 rounded-full bg-white dark:bg-card shadow-lg border border-slate-200/80 dark:border-white/[0.04] transition-transform duration-300 scale-105">
               <Upload className="h-10 w-10 text-[#0b57d0] dark:text-[#a8c7fa]" />
@@ -719,7 +709,7 @@ export default function DriveLayout() {
           ) : (
             <div className="w-full flex items-center gap-1.5 sm:gap-2">
               {/* Google Drive Mobile Floating Search Bar */}
-              <div className="flex-1 min-w-0 flex items-center gap-1.5 sm:gap-2 h-11 sm:h-12 px-2 sm:px-2.5 rounded-full bg-[#f0f4f9] dark:bg-[#1a1b1e] border border-slate-200/80 dark:border-white/[0.04] shadow-xs">
+              <div className="flex-1 min-w-0 flex items-center gap-1.5 sm:gap-2 h-11 sm:h-12 px-2 sm:px-2.5 rounded-full bg-accent dark:bg-card border border-slate-200/80 dark:border-white/[0.04] shadow-xs">
                 <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
                   <SheetTrigger asChild>
                     <button
@@ -791,14 +781,9 @@ export default function DriveLayout() {
                 </button>
 
                 {/* User avatar */}
-                <Avatar
-                  className="h-7 w-7 sm:h-7.5 sm:w-7.5 border border-border cursor-pointer active:scale-95 transition-all shrink-0"
-                  onClick={() => navigate("/settings")}
-                >
-                  <AvatarFallback className="bg-gradient-to-tr from-[#0b57d0] to-[#1a73e8] text-white font-semibold text-[10px] sm:text-[11px] select-none">
-                    {getInitials(phoneNumber)}
-                  </AvatarFallback>
-                </Avatar>
+                <button type="button" aria-label={t("nav.settings")} title={t("nav.settings")} onClick={() => navigate("/settings")} className="h-10 w-10 rounded-full border border-border bg-primary text-primary-foreground flex items-center justify-center shrink-0 transition-colors hover:bg-primary/85 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#0b57d0]">
+                  <UserRound className="h-5 w-5" aria-hidden="true" />
+                </button>
               </div>
             </div>
           )}
@@ -859,14 +844,9 @@ export default function DriveLayout() {
               <Settings className="h-5 w-5" />
             </Button>
 
-            <Avatar
-              className="h-9 w-9 border border-border cursor-pointer hover:opacity-90 transition-opacity outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B57D0]/50 dark:focus-visible:ring-[#8ab4f8]/50 focus-visible:ring-offset-1 focus-visible:ring-offset-background"
-              onClick={() => navigate("/settings")}
-            >
-              <AvatarFallback className="bg-gradient-to-tr from-[#0b57d0] to-[#1a73e8] text-white font-semibold text-xs select-none">
-                {getInitials(phoneNumber)}
-              </AvatarFallback>
-            </Avatar>
+            <button type="button" aria-label={t("nav.settings")} title={t("nav.settings")} onClick={() => navigate("/settings")} className="h-10 w-10 rounded-full border border-border bg-primary text-primary-foreground flex items-center justify-center shrink-0 transition-colors hover:bg-primary/85 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#0b57d0]">
+                  <UserRound className="h-5 w-5" aria-hidden="true" />
+                </button>
           </div>
         </header>
       )}
@@ -956,7 +936,7 @@ export default function DriveLayout() {
                 <div
                   className={cn(
                     "px-3.5 sm:px-4.5 py-0.5 sm:py-1 rounded-full mb-0.5 transition-all duration-200 relative flex items-center justify-center",
-                    isActive && "bg-[#c2e7ff] dark:bg-[#004a77]"
+                    isActive && "bg-accent dark:bg-accent"
                   )}
                 >
                   <Icon className="h-4.5 w-4.5 sm:h-5 sm:w-5" />

@@ -369,7 +369,12 @@
       "5m": "After 5 minutes of inactivity (Recommended)",
       "15m": "After 15 minutes of inactivity",
       "1h": "After 1 hour of inactivity",
-      "never": "Never (Only manual lock)"
+      "never": "Never (Only manual lock)",
+      "backgroundImmediate": "Immediately on leaving app",
+      "background5": "After 5 minutes",
+      "background10": "After 10 minutes",
+      "background30": "After 30 minutes",
+      "backgroundDesc": "Lock after leaving the app for the selected duration."
     },
     "options": {
       "lockOnMinimize": "Lock on Minimize",
