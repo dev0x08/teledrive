@@ -312,7 +312,8 @@
       "updateAvailableDesc": "TeleDrive v{{version}} đã có thể tải xuống.",
       "checkFailed": "Không thể kiểm tra cập nhật.",
       "checkFailedDesc": "Vui lòng kiểm tra kết nối hoặc truy cập trang phát hành GitHub."
-    }
+    },
+    "upstreamThanks": "Trân trọng cảm ơn tác giả senapati484 và các cộng tác viên đã phát triển và chia sẻ mã nguồn TeleDrive. Bản ứng dụng này được xây dựng lại từ dự án gốc để sử dụng cá nhân."
   },
   "encryption": {
     "title": "Mã hóa không tiết lộ khóa (E2EE)",
@@ -397,7 +398,6 @@
       "privacyShield": "Lá chắn riêng tư cửa sổ",
       "privacyShieldDesc": "Che nội dung xem trước trong Mission Control, Alt-Tab và danh sách ứng dụng gần đây trên điện thoại."
     },
-    "shortcutHint": "Mẹo: Bạn có thể khóa nhanh TeleDrive bất cứ lúc nào bằng Cmd+L (macOS) hoặc Ctrl+L (Windows/Linux).",
     "toasts": {
       "enabled": "Đã bật khóa ứng dụng!",
       "disabled": "Đã tắt khóa ứng dụng.",
