@@ -72,13 +72,14 @@ export default function PrivateVaultSection(){
   const check=()=>{if(token!==generation.current||document.hidden||useAppLockStore.getState().isLocked||useAuthStore.getState().phoneNumber!==a||useAuthStore.getState().sessionString!==session)throw Error("Vault locked or account changed");};
   setCloudState("syncing");setCloudProgress({done:0,total:0});
   try{
-   const result=await syncCloudVault(a,v,k,check,(done,total)=>{if(token===generation.current)setCloudProgress({done,total});});
-   check();
-   await savePrivateVault(a,result.next,v.revision,result.restored.map(r=>({id:r.entry.id,data:r.body})),result.removed);
-   if(useAuthStore.getState().phoneNumber===a){setVault(result.next);if(token===generation.current){
-    setNames(prev=>{const next={...prev};for(const id of result.removed)delete next[id];for(const r of result.restored)next[r.entry.id]=r.name;return next;});
-    setCloudState("synced");
-   }}
+   await syncCloudVault(a,v,k,check,(done,total)=>{if(token===generation.current)setCloudProgress({done,total});},async(next,revision,restored,removed)=>{
+    check();
+    await savePrivateVault(a,next,revision,restored.map(r=>({id:r.entry.id,data:r.body})),removed);
+    if(useAuthStore.getState().phoneNumber===a&&useAuthStore.getState().sessionString===session){setVault(next);if(token===generation.current){
+     setNames(prev=>{const names={...prev};for(const id of removed)delete names[id];for(const r of restored)names[r.entry.id]=r.name;return names;});
+    }}
+   });
+   check();setCloudState("synced");
   }catch{if(token===generation.current){setCloudState("error");toast.error(t("security.advanced.cloudVaultSyncFailed"));}}
  };
  const syncNow=async()=>{if(!account||!key||!vault||busy||locked||document.hidden)return;const token=generation.current;setBusy(true);try{await syncWith(account,vault,key,token);}finally{setBusy(false);}};

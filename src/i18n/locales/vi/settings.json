@@ -562,7 +562,7 @@
       "vaultLimit": "Tệp vượt quá 64 MB.",
       "vaultExport": "Xuất",
       "vaultDelete": "Xóa",
-      "vaultDeleteConfirm": "Tệp sẽ bị xóa khỏi két sắt trên thiết bị và đánh dấu xóa khi đồng bộ. Bản mã cũ có thể vẫn tồn tại trong Telegram.",
+      "vaultDeleteConfirm": "Tệp sẽ bị xóa khỏi két sắt. Khi đồng bộ thành công, TeleDrive sẽ xóa bản mã tương ứng trên kênh Telegram. Nếu mất mạng, yêu cầu xóa sẽ chờ đồng bộ.",
       "securityHistory": "Nhật ký bảo mật",
       "transferHistory": "Lịch sử truyền tệp",
       "clearHistory": "Xóa lịch sử",

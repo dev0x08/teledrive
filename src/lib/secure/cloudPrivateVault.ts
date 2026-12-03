@@ -55,7 +55,8 @@ async function locate(check:Check, create=false):Promise<string|null>{
 async function scan(channel:string,check:Check):Promise<Cloud>{
  const client=getClient();
  check();
- if(!isPrivateOwner(await client.getEntity(channel)))throw Error("Vault channel is no longer private and owned");
+ const entity=await client.getEntity(channel);
+ if(!isPrivateOwner(entity)||entity.title!==PRIVATE_VAULT_CHANNEL)throw Error("Vault channel is no longer private, owned or correctly named");
  const out:Cloud={channel,config:null,docs:new Map(),deletes:new Map()};
  let count=0;
  for await(const msg of client.iterMessages(channel,{})){
@@ -131,26 +132,46 @@ export async function makeVaultTombstone(id:string,key:CryptoKey):Promise<string
  const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:aad(id,"delete")},key,encoder.encode("deleted"));
  return bytesToBase64(iv)+":"+bytesToBase64(new Uint8Array(ct));
 }
-async function checkTombstone(id:string,record:string,key:CryptoKey){
+export async function checkTombstone(id:string,record:string,key:CryptoKey){
  const [iv,ct]=record.split(":");
  if(!iv||!ct||bytes(iv).length!==12)throw Error("Invalid tombstone");
  if(decoder.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:bytes(iv),additionalData:aad(id,"delete")},key,bytes(ct)))!=="deleted")throw Error("Invalid tombstone");
 }
-export async function syncCloudVault(account:string,vault:PrivateVaultMeta,key:CryptoKey,check:Check,progress:(done:number,total:number)=>void){
+type Restored = Awaited<ReturnType<typeof decodeVaultRecord>>;
+type Persist = (next:PrivateVaultMeta, previousRevision:number, restored:Restored[], removed:string[])=>Promise<void>;
+async function readRemote(doc:RemoteDoc,id:string,key:CryptoKey,check:Check):Promise<Restored>{
+ check();
+ const raw=await getClient().downloadMedia(doc.media,{});
+ check();
+ if(!(raw instanceof Uint8Array)||raw.byteLength!==Number(doc.document.size))throw Error("Incomplete vault download");
+ return decodeVaultRecord(id,new Uint8Array(raw).buffer,key);
+}
+const docIdentity=(doc:RemoteDoc)=>String(doc.id)+":"+String(doc.document.id)+":"+String(doc.document.size);
+export async function syncCloudVault(account:string,vault:PrivateVaultMeta,key:CryptoKey,check:Check,progress:(done:number,total:number)=>void,persist:Persist){
  const client=getClient();
  check();
- const channel=await locate(check,true);
+ // Once linked, never silently create a replacement for a deleted/renamed channel.
+ const channel=vault.cloudChannel||await locate(check,true);
  if(!channel)throw Error("Vault channel unavailable");
  let remote=await scan(channel,check);
  if(!remote.config){
+  if(vault.cloudChannel)throw Error("Cloud vault configuration missing");
   check();
   await client.sendMessage(channel,{message:PREFIX+"config:"+JSON.stringify(configOf(vault))});
   remote=await scan(channel,check);
  }
  if(!remote.config||!equalConfig(remote.config,vault)||!await verifyCanary(key,remote.config.ivB64,remote.config.ciphertextB64))throw Error("Cloud vault differs from local vault");
+ let current=vault;
+ async function commit(patch:Partial<PrivateVaultMeta>,restored:Restored[]=[],removed:string[]=[]){
+  check();
+  const next={...current,...patch,revision:current.revision+1};
+  await persist(next,current.revision,restored,removed);
+  current=next;
+  check();
+ }
  const tombstones={...(vault.tombstones??{})};
  for(const [id,records] of remote.deletes){
-  for(const record of records)await checkTombstone(id,record,key);
+  for(const record of records){check();await checkTombstone(id,record,key);}
   tombstones[id]=records[0];
  }
  for(const [id,record] of Object.entries(tombstones)){
@@ -160,29 +181,55 @@ export async function syncCloudVault(account:string,vault:PrivateVaultMeta,key:C
  }
  const removed=vault.items.filter(e=>Boolean(tombstones[e.id])).map(e=>e.id);
  const local=vault.items.filter(e=>!tombstones[e.id]);
+ const verified={...(vault.cloudVerified??{})};
+ for(const id of Object.keys(verified))if(tombstones[id]||!remote.docs.has(id))delete verified[id];
+ await commit({items:local,tombstones,cloudChannel:channel,cloudVerified:verified},[],removed);
+ // Only delete the authenticated ciphertext belonging to an authenticated deletion record.
+ // Retain tombstones so stale devices cannot resurrect the deleted file.
+ for(const [id,docs] of remote.docs){
+  if(!tombstones[id])continue;
+  for(const doc of docs){
+   await readRemote(doc,id,key,check);
+   check();
+   await client.deleteMessages(channel,[doc.id],{revoke:true});
+  }
+ }
  const localIds=new Set(local.map(e=>e.id));
  const upload=local.filter(e=>!remote.docs.has(e.id));
  const download=[...remote.docs.entries()].filter(([id])=>!tombstones[id]&&!localIds.has(id));
- const total=upload.length+download.length;
+ const verify=local.filter(e=>{const docs=remote.docs.get(e.id);return docs?.length&&verified[e.id]!==docIdentity(docs[0]);});
+ const total=upload.length+download.length+verify.length;
  let done=0;progress(done,total);
+ for(const e of verify){
+  const doc=remote.docs.get(e.id)![0];
+  // Never trust a caption alone as proof that the remote file was backed up.
+  const record=await readRemote(doc,e.id,key,check);
+  // Nonlegacy files use immutable IDs; compare their authenticated ciphertext.
+  if(!e.legacy){
+   const body=await readPrivateBody(account,e.id);
+   const a=new Uint8Array(body),b=new Uint8Array(record.body);
+   if(e.bodyIv!==record.entry.bodyIv||e.nameIv!==record.entry.nameIv||!e.nameCipher||!record.entry.nameCipher||a.length!==b.length||a.some((v,i)=>v!==b[i])||bytesToBase64(new Uint8Array(e.nameCipher))!==bytesToBase64(new Uint8Array(record.entry.nameCipher)))throw Error("Conflicting encrypted vault record");
+  }
+  verified[e.id]=docIdentity(doc);await commit({cloudVerified:{...verified}});progress(++done,total);
+ }
  for(const e of upload){
   check();
   const blob=await encodeVaultRecord(e,await readPrivateBody(account,e.id),key);
   check();
   const file=new File([blob],e.id+".tdv",{type:"application/octet-stream"});
-  await uploadFileToTelegram(channel,file.name,file.size,file,"/",undefined,undefined,false,null,{allowMultiSegment:false,privateVaultCaption:PREFIX+"file:"+e.id,waitUntilReady:async()=>check()});
-  check();progress(++done,total);
+  const sent=await uploadFileToTelegram(channel,file.name,file.size,file,"/",undefined,undefined,false,null,{allowMultiSegment:false,privateVaultCaption:PREFIX+"file:"+e.id,waitUntilReady:async()=>check()});
+  check();
+  if(!(sent?.media instanceof Api.MessageMediaDocument)||!(sent.media.document instanceof Api.Document)||Number(sent.media.document.size)!==file.size)throw Error("Vault upload not confirmed");
+  verified[e.id]=String(sent.id)+":"+String(sent.media.document.id)+":"+String(sent.media.document.size);
+  await commit({cloudVerified:{...verified}});progress(++done,total);
  }
- // Restore one item at a time, returning encrypted bytes only.
- const restored:Awaited<ReturnType<typeof decodeVaultRecord>>[]=[];
+ // Commit each restored ciphertext independently, keeping memory bounded and
+ // retaining already restored files if a later download is interrupted.
  for(const [id,docs] of download){
-  check();
-  const raw=await client.downloadMedia(docs[0].media,{});
-  check();
-  if(!(raw instanceof Uint8Array)||raw.byteLength!==Number(docs[0].document.size))throw Error("Incomplete vault download");
-  restored.push(await decodeVaultRecord(id,new Uint8Array(raw).buffer,key));
+  const record=await readRemote(docs[0],id,key,check);
+  verified[id]=docIdentity(docs[0]);
+  await commit({items:[...current.items,record.entry],cloudVerified:{...verified}},[record]);
   progress(++done,total);
  }
  check();
- return {next:{...vault,revision:vault.revision+1,items:[...local,...restored.map(r=>r.entry)],tombstones,cloudChannel:channel},restored,removed};
 }

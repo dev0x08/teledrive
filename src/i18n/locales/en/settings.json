@@ -562,7 +562,7 @@
       "vaultLimit": "File exceeds 64 MB.",
       "vaultExport": "Export",
       "vaultDelete": "Delete",
-      "vaultDeleteConfirm": "This removes the local vault file and records its deletion on sync. Old ciphertext may remain in Telegram.",
+      "vaultDeleteConfirm": "The file will be removed from the vault. On successful sync, TeleDrive deletes the corresponding ciphertext from Telegram. If offline, the deletion remains pending.",
       "securityHistory": "Security history",
       "transferHistory": "Transfer history",
       "clearHistory": "Clear history",
