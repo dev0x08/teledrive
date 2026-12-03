@@ -25,6 +25,7 @@ type Status={running:boolean;files:number;finished:number;cached:number;planned:
 const initial:Status={running:false,files:0,finished:0,cached:0,planned:0,blocked:false};
 export const useMediaPrefetch=create<Status>(()=>initial);
 let paused=false;
+let activeJob:Promise<void>|null=null;
 let running:AbortController|null=null;
 function update(account:string,q=read(account)){
  if(useAuthStore.getState().phoneNumber!==account)return;
@@ -49,8 +50,14 @@ export function enqueueMedia(account:string,source:string,files:TeleFile[],full=
 }
 export function pauseMediaPrefetch(){paused=true;running?.abort();}
 export function resumeMediaPrefetch(){paused=false;useMediaPrefetch.setState({blocked:false});void tick();}
-export function resetMediaPrefetch(account:string){pauseMediaPrefetch();localStorage.removeItem("td-media-full:"+cacheAccount(account));save(account,empty());update(account);useMediaPrefetch.setState({blocked:false});}
-async function tick(){
+export async function resetMediaPrefetch(account:string){pauseMediaPrefetch();await activeJob?.catch(()=>{});localStorage.removeItem("td-media-full:"+cacheAccount(account));save(account,empty());update(account);useMediaPrefetch.setState({blocked:false});}
+function tick(){
+ if(activeJob)return activeJob;
+ const task=runTick();activeJob=task;
+ void task.finally(()=>{if(activeJob===task)activeJob=null;}).catch(()=>{});
+ return task;
+}
+async function runTick(){
  const auth=useAuthStore.getState(),account=auth.phoneNumber,session=auth.sessionString;
  if(running||paused||!account||!auth.isAuthenticated||document.hidden||!navigator.onLine||useAppLockStore.getState().isLocked||!useFileStore.getState().bootstrapComplete)return;
  const player=useMediaPlayback.getState();if(player.file&&(player.playing||player.loading))return;

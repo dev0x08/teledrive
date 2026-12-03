@@ -43,8 +43,11 @@ pub async fn write_media_cache(app:AppHandle,request:Request<'_>)->Result<bool,S
   let old=fs::metadata(&p).map(|m|m.len()).unwrap_or(0);
   if old==data.len() as u64{return Ok(true);}
   let mut u=usage().lock().map_err(|_|"Cache usage")?;
-  let used=*u.get_or_insert_with(||root(&app).map(|r|size(&r)).unwrap_or(MAX));
-  if used.saturating_sub(old).saturating_add(data.len() as u64)>budget{return Ok(false);}
+  let mut used=*u.get_or_insert_with(||root(&app).map(|r|size(&r)).unwrap_or(MAX));
+  if used.saturating_sub(old).saturating_add(data.len() as u64)>budget{
+   used=size(&root(&app)?);*u=Some(used);
+   if used.saturating_sub(old).saturating_add(data.len() as u64)>budget{return Ok(false);}
+  }
   fs::create_dir_all(p.parent().ok_or("Invalid cache path")?).map_err(|e|e.to_string())?;
   let temp=p.with_extension("part");
   if let Err(e)=fs::write(&temp,&data).and_then(|_|fs::rename(&temp,&p)){let _=fs::remove_file(temp);return Err(e.to_string());}

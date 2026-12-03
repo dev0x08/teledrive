@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { isTauriRuntime } from "@/lib/runtime/bridge";
 import { cacheAccount } from "@/lib/telegram/mediaDiskCache";
 import { resetMediaPrefetch } from "@/lib/telegram/mediaPrefetch";
+import { closeMedia } from "@/lib/telegram/mediaPlayback";
 import { logger } from "@/lib/logger";
 import { HardDrive, RefreshCw, Loader2, Files, Folder, Trash2, RotateCcw, Radio } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -49,7 +50,7 @@ export default function StorageSection() {
   const [mediaBytes,setMediaBytes]=useState<number|null>(null);
   const [clearing,setClearing]=useState(false);
   useEffect(()=>{let alive=true;setMediaBytes(null);if(phoneNumber&&isTauriRuntime())void invoke<number>("media_cache_size",{account:cacheAccount(phoneNumber)}).then(n=>{if(alive)setMediaBytes(n);}).catch(()=>{});return()=>{alive=false;};},[phoneNumber]);
-  const clearMedia=async()=>{if(!phoneNumber||clearing||!window.confirm(t("storage.compact.clearMediaConfirm")))return;setClearing(true);try{resetMediaPrefetch(phoneNumber);await invoke("clear_media_cache",{account:cacheAccount(phoneNumber)});setMediaBytes(0);}catch{toast.error(t("storage.compact.clearMediaFailed"));}finally{setClearing(false);}};
+  const clearMedia=async()=>{if(!phoneNumber||clearing||!window.confirm(t("storage.compact.clearMediaConfirm")))return;setClearing(true);try{closeMedia();await resetMediaPrefetch(phoneNumber);await invoke("clear_media_cache",{account:cacheAccount(phoneNumber)});setMediaBytes(0);}catch{toast.error(t("storage.compact.clearMediaFailed"));}finally{setClearing(false);}};
   const [isSyncingNow, setIsSyncingNow] = useState(false);
   const openRecovery = useRecoveryStore((s) => s.openFor);
 
