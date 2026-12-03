@@ -1,3 +1,4 @@
+import { useHistoryRecorder } from "@/hooks/useLocalHistory";
 import { lazy, Suspense, useState, useEffect } from "react";
 import { logger } from "@/lib/logger";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
@@ -109,6 +110,7 @@ function GuestRoute({ children }: { children: React.ReactNode }) {
 import { useTheme } from "./hooks/useTheme";
 
 function App() {
+  useHistoryRecorder();
   useTheme(); // Initialize theme logic
   useAppLockWatcher(); // Inactivity, blur, and Cmd+L hotkey watcher
   const [isRestoring, setIsRestoring] = useState(true);
