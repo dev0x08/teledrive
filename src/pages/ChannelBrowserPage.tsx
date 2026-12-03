@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshCw, Download, Radio, File, Loader2 } from "lucide-react";
+import { RefreshCw, Download, Radio, File, Loader2, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getClient } from "@/lib/telegram/client";
 import { canonicalChannelId } from "@/lib/telegram/peerId";
@@ -9,6 +9,19 @@ import { toast } from "sonner";
 
 type Channel = { id: string; title: string };
 type Entry = { id: number; name: string; size: number; kind: string; date: number };
+const filters = ["all", "documents", "images", "video", "audio", "archives", "apps", "other"] as const;
+type Filter = typeof filters[number];
+function category(e: Entry): Exclude<Filter, "all"> {
+  const ext = e.name.split(".").pop()?.toLowerCase() || "";
+  const mime = e.kind.toLowerCase();
+  if (["ipa", "apk", "exe", "msi", "dmg", "deb", "appimage"].includes(ext)) return "apps";
+  if (["zip", "rar", "7z", "tar", "gz", "bz2", "xz", "tgz"].includes(ext) || /zip|compressed|x-tar|x-rar/.test(mime)) return "archives";
+  if (mime.startsWith("image/") || ["jpg","jpeg","png","heic","webp","gif","svg"].includes(ext)) return "images";
+  if (mime.startsWith("video/") || ["mp4","mov","mkv","avi","webm"].includes(ext)) return "video";
+  if (mime.startsWith("audio/") || ["mp3","m4a","wav","flac","ogg","aac"].includes(ext)) return "audio";
+  if (mime.startsWith("text/") || /pdf|msword|officedocument|opendocument|ms-excel|ms-powerpoint/.test(mime) || ["pdf","doc","docx","xls","xlsx","ppt","pptx","txt","csv","md","rtf","epub"].includes(ext)) return "documents";
+  return "other";
+}
 function toEntry(m: any): Entry | null {
   const doc = m.media?.document;
   const photo = m.media?.photo;
@@ -31,6 +44,7 @@ export default function ChannelBrowserPage() {
   const [done, setDone] = useState(false);
   const [scanned, setScanned] = useState(0);
   const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
   const [loadingChannels, setLoadingChannels] = useState(true);
   const generation = useRef(0);
   const cursor = useRef(0);
@@ -76,8 +90,11 @@ export default function ChannelBrowserPage() {
     } catch (e) { if (generation.current === token) setError(String(e)); }
     finally { if (generation.current === token) { running.current = false; setBusy(false); } }
   };
-  const select = (id: string) => { setChannel(id); if (id) void scan(id, true); else { generation.current++; running.current = false; setBusy(false); setEntries([]); setDone(false); setScanned(0); } };
-  const visible = entries.filter(e => e.name.toLowerCase().includes(query.toLowerCase()));
+  const select = (id: string) => { setFilter("all"); setQuery(""); setChannel(id); if (id) void scan(id, true); else { generation.current++; running.current = false; setBusy(false); setEntries([]); setDone(false); setScanned(0); } };
+  const visible = useMemo(() => entries.filter(e =>
+    (filter === "all" || category(e) === filter) &&
+    e.name.toLowerCase().includes(query.trim().toLowerCase())
+  ), [entries, filter, query]);
   return <section className="p-4 space-y-4">
     <h1 className="text-xl font-bold flex items-center gap-2"><Radio className="size-5"/>{t("channels.title")}</h1>
     <select aria-label={t("channels.choose")} className="w-full min-h-12 rounded-xl border border-border bg-card px-3" value={channel} onChange={e => select(e.target.value)}>
@@ -91,9 +108,16 @@ export default function ChannelBrowserPage() {
       {!busy && !done && channel && scanned > 0 && <Button onClick={() => void scan(channel, false)}>{t("channels.resume")}</Button>}
     </div>
     <input className="w-full min-h-11 border border-border rounded-xl px-3 bg-card" placeholder={t("channels.search")} value={query} onChange={e => setQuery(e.target.value)}/>
+    {channel && <div role="group" aria-label={t("channels.filterLabel")} className="flex w-full min-w-0 flex-nowrap gap-2 overflow-x-auto overscroll-x-contain no-scrollbar py-1">
+      {filters.map(f => <Button key={f} type="button" variant={filter === f ? "default" : "outline"} aria-pressed={filter === f} onClick={() => setFilter(f)} className="shrink-0 min-h-11 rounded-full whitespace-nowrap px-4">
+        {filter === f && <Check className="size-4"/>}{t("channels.filters." + f)}
+      </Button>)}
+    </div>}
     {loadingChannels && <Loader2 className="animate-spin size-5"/>}
     {error && <p role="alert" className="text-sm text-red-600 break-words">{error}</p>}
     {channel && <p role="status" className="text-xs text-muted-foreground">{t("channels.summary", { scanned, count: entries.length })} {busy ? t("channels.scanning") : done ? t("channels.done") : ""}</p>}
+    {channel && <p className="text-xs text-muted-foreground">{t("channels.filteredCount", { shown: visible.length, total: entries.length })}</p>}
+    {channel && !busy && !error && visible.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">{t("channels.noMatches")}</p>}
     <div className="divide-y divide-border rounded-xl border border-border bg-card">
     {visible.map(e => <div key={e.id} className="flex items-center gap-3 p-3">
       <File className="size-5 shrink-0"/><div className="min-w-0 flex-1"><p className="break-all text-sm font-medium">{e.name}</p><p className="text-xs text-muted-foreground">{e.kind} · #{e.id}{e.size > 0 ? ` · ${(e.size / 1048576).toFixed(2)} MB` : ""}</p></div>
