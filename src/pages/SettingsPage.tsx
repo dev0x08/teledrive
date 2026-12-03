@@ -176,7 +176,7 @@ export default function SettingsPage() {
         <Button
           variant="ghost"
           size="icon"
-          className="rounded-full h-10 w-10 hover:bg-[#EDF2FC] dark:hover:bg-[#1f2124] text-[#444746] dark:text-[#C4C7C5] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] cursor-pointer transition-colors"
+          className="rounded-full h-10 w-10 hover:bg-accent dark:hover:bg-[#1f2124] text-[#444746] dark:text-[#C4C7C5] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] cursor-pointer transition-colors"
           onClick={() => {
             if (isMobile && mobileShowContent) {
               setMobileShowContent(false);
@@ -215,8 +215,8 @@ export default function SettingsPage() {
                     onClick={() => (isMobile ? handleMobileSelect(sec.id) : setActiveSection(sec.id))}
                     className={`w-full flex items-center justify-between gap-3.5 px-4 min-h-14 md:min-h-10 rounded-none md:rounded-full text-sm font-medium transition-colors text-left cursor-pointer ${
                       isSelected && !isMobile
-                        ? "bg-[#C2E7FF] dark:bg-[#004A77]/60 text-[#001D35] dark:text-[#C2E7FF] font-semibold"
-                        : "text-[#444746] dark:text-[#C4C7C5] hover:bg-[#F0F4F9] dark:hover:bg-white/[0.04] active:bg-[#F0F4F9] dark:active:bg-white/[0.06] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]"
+                        ? "bg-accent dark:bg-accent/60 text-accent-foreground dark:text-accent-foreground font-semibold"
+                        : "text-[#444746] dark:text-[#C4C7C5] hover:bg-accent dark:hover:bg-white/[0.04] active:bg-accent dark:active:bg-white/[0.06] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]"
                     }`}
                   >
                     <div className="flex items-center gap-3.5 min-w-0">
