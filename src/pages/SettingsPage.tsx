@@ -1,3 +1,4 @@
+import SecurityHistorySection from "@/components/settings/SecurityHistorySection";
 import { useState } from "react";
 import { logger } from "@/lib/logger";
 import { LogOut } from "lucide-react";
@@ -19,7 +20,7 @@ import SecuritySection from "@/components/settings/SecuritySection";
 import AboutSection from "@/components/settings/AboutSection";
 import RecoveryDialog from "@/components/settings/RecoveryDialog";
 
-type SectionType = "vault" | "account" | "backup" | "security" | "general" | "appearance" | "language" | "storage" | "about";
+type SectionType = "history" | "vault" | "account" | "backup" | "security" | "general" | "appearance" | "language" | "storage" | "about";
 
 export default function SettingsPage() {
   const { t } = useTranslation("settings");
@@ -51,6 +52,7 @@ export default function SettingsPage() {
       icon: Lock,
       component: SecuritySection,
     },
+    { id: "history" as const, label: t("security.advanced.securityHistory"), icon: Shield, component: SecurityHistorySection },
     { id: "vault" as const, label: t("security.advanced.vaultTitle"), icon: Lock, component: PrivateVaultSection },
     ...(isDesktopStartupSupported()
       ? [
