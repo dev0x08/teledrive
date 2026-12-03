@@ -164,6 +164,19 @@
     "summary": "Đã quét {{scanned}} tin nhắn · {{count}} tệp",
     "scanning": "Đang quét…",
     "done": "Đã hết lịch sử",
-    "download": "Tải xuống"
+    "download": "Tải xuống",
+    "filterLabel": "Bộ lọc",
+    "filters": {
+      "all": "Tất cả",
+      "documents": "Tài liệu",
+      "images": "Hình ảnh",
+      "video": "Video",
+      "audio": "Âm thanh",
+      "archives": "Tệp nén",
+      "apps": "Ứng dụng",
+      "other": "Khác"
+    },
+    "filteredCount": "Hiển thị {{shown}} / {{total}} tệp",
+    "noMatches": "Không có tệp phù hợp"
   }
 }
