@@ -1,0 +1,450 @@
+{
+  "page": {
+    "title": "Cài đặt",
+    "backToDrive": "Quay lại Drive"
+  },
+  "nav": {
+    "account": "Tài khoản Telegram",
+    "backup": "Sao lưu thiết bị",
+    "appearance": "Giao diện",
+    "language": "Ngôn ngữ",
+    "storage": "Dung lượng",
+    "about": "Giới thiệu",
+    "encryption": "Mã hóa",
+    "security": "Bảo mật và khóa ứng dụng",
+    "general": "Cài đặt chung"
+  },
+  "language": {
+    "title": "Ngôn ngữ",
+    "description": "Chọn ngôn ngữ sử dụng trên giao diện, menu và thông báo của TeleDrive.",
+    "activeLanguage": "Ngôn ngữ hiện tại",
+    "cardDescription": "Chọn ngôn ngữ ưa thích. Thay đổi được áp dụng ngay trên toàn ứng dụng.",
+    "callout": "<strong>Đồng bộ tức thời:</strong> TeleDrive lưu lựa chọn ngôn ngữ trên thiết bị và tự động áp dụng cho mọi cửa sổ và phiên sử dụng."
+  },
+  "logout": {
+    "button": "Đăng xuất",
+    "title": "Đăng xuất",
+    "description": "Bạn sẽ đăng xuất khỏi tài khoản Telegram. Các tệp vẫn được giữ an toàn trong kênh lưu trữ.",
+    "cancel": "Hủy",
+    "confirm": "Đăng xuất",
+    "loggingOut": "Đang đăng xuất…"
+  },
+  "account": {
+    "title": "Tài khoản Telegram",
+    "description": "Quản lý thông tin kết nối Telegram và kênh lưu trữ đám mây.",
+    "notConnected": {
+      "title": "Chưa kết nối",
+      "description": "Kết nối tài khoản Telegram để bắt đầu lưu trữ tệp không giới hạn trong kênh riêng tư.",
+      "connect": "Kết nối tài khoản Telegram"
+    },
+    "activeSession": "Phiên đang hoạt động",
+    "connectedVia": "Đã kết nối qua ứng dụng khách Telegram MTProto",
+    "disconnect": "Ngắt kết nối tài khoản",
+    "channel": {
+      "title": "Kênh lưu trữ hiện tại",
+      "description": "Các tệp, thư mục và siêu dữ liệu được lưu trữ an toàn trong kênh riêng tư này.",
+      "name": "Tên kênh",
+      "id": "ID kênh Telegram",
+      "loading": "Đang tải...",
+      "copyId": "Sao chép ID kênh"
+    },
+    "syncing": "Đang đồng bộ...",
+    "syncNow": "Đồng bộ ngay",
+    "switchChannel": "Đổi kênh",
+    "architecture": "<strong>Lưu trữ đám mây phi tập trung:</strong> Các tệp được tải lên dưới dạng tài liệu tin nhắn trực tiếp vào kênh Telegram riêng tư. TeleDrive duy trì danh mục chỉ mục được ghim trong kênh để tự động đồng bộ thư mục và tệp.",
+    "switchDialog": {
+      "title": "Đổi kênh lưu trữ",
+      "description": "Chọn kênh Telegram riêng tư khác để lưu tệp TeleDrive.",
+      "warning": "<strong>Cảnh báo:</strong> Đổi kênh lưu trữ sẽ đặt lại bộ nhớ đệm cục bộ. TeleDrive sẽ tìm danh mục hiện có trong kênh đã chọn hoặc tạo danh mục mới.",
+      "cancel": "Hủy",
+      "confirm": "Xác nhận"
+    },
+    "toasts": {
+      "channelIdCopied": "Đã sao chép ID kênh vào bộ nhớ tạm",
+      "syncSuccess": "Đã đồng bộ tệp thành công!",
+      "alreadyUpToDate": "Drive của bạn đã được cập nhật.",
+      "syncFailed": "Đồng bộ thất bại",
+      "disconnected": "Đã ngắt kết nối tài khoản Telegram.",
+      "disconnectFailed": "Không thể ngắt kết nối tài khoản.",
+      "channelReset": "Đã đặt lại kênh lưu trữ. Khởi động lại ứng dụng để liên kết lại.",
+      "channelResetFailed": "Không thể đặt lại kênh lưu trữ."
+    }
+  },
+  "backup": {
+    "title": "Sao lưu thiết bị",
+    "description": "Chọn các thư mục trên máy tính để tự động sao lưu vào kênh lưu trữ Telegram riêng tư.",
+    "folders": {
+      "title": "Thư mục nguồn",
+      "saving": "đang lưu…",
+      "description": "Các thư mục được sao lưu dưới thư mục gốc sao lưu thiết bị và luôn được đồng bộ. Tự động lưu.",
+      "empty": "Chưa thêm thư mục nào. Nhấn “Thêm thư mục” bên dưới.",
+      "add": "Thêm thư mục",
+      "enterManually": "Nhập đường dẫn thủ công",
+      "pickerTitle": "Chọn thư mục để sao lưu",
+      "dialog": {
+        "title": "Chọn thư mục nguồn",
+        "description": "Chọn thư mục có sẵn trên thiết bị hoặc nhập đường dẫn tuyệt đối thủ công.",
+        "presets": "Thư mục thiết bị phổ biến",
+        "camera": "Máy ảnh (DCIM)",
+        "downloads": "Tải xuống",
+        "pictures": "Hình ảnh",
+        "documents": "Tài liệu",
+        "music": "Âm nhạc",
+        "movies": "Phim",
+        "whatsapp": "Đa phương tiện WhatsApp",
+        "telegram": "Tệp tải xuống Telegram",
+        "customPath": "Đường dẫn thư mục",
+        "pathPlaceholder": "/storage/emulated/0/Download",
+        "add": "Thêm thư mục",
+        "cancel": "Hủy",
+        "invalidPath": "Vui lòng cung cấp đường dẫn thư mục hợp lệ"
+      }
+    },
+    "excludes": {
+      "title": "Mẫu loại trừ",
+      "description": "Mẫu glob tương đối với thư mục nguồn. Hỗ trợ <code>*</code>, <code>**</code> và <code>?</code>. Ví dụ: <code>node_modules</code>, <code>*.tmp</code>.",
+      "empty": "Không có mẫu loại trừ. Mọi nội dung trong thư mục nguồn sẽ được sao lưu.",
+      "placeholder": "Ví dụ: *.tmp hoặc node_modules",
+      "add": "Thêm"
+    },
+    "remove": "Xóa {{item}}",
+    "cadence": {
+      "title": "Tần suất sao lưu",
+      "active": "Đang hoạt động",
+      "description": "Tần suất TeleDrive quét lại thư mục nguồn. Chỉ tải lên lại các tệp đã thay đổi.",
+      "off": "Tắt",
+      "onChange": "Khi tệp thay đổi",
+      "every6h": "Mỗi 6 giờ",
+      "every12h": "Mỗi 12 giờ",
+      "every24h": "Mỗi 24 giờ"
+    },
+    "lastBackup": "Lần sao lưu cuối:",
+    "lastBackupAgo": "{{time}} trước",
+    "lastAttempt": "Lần thử cuối:",
+    "lastAttemptAgo": "{{time}} trước",
+    "runStatus": {
+      "success": "Thành công",
+      "partial": "Hoàn tất với cảnh báo",
+      "failed": "Thất bại",
+      "cancelled": "Đã hủy — sẽ tiếp tục ở lần chạy sau"
+    },
+    "missingRoots_one": "{{count}} thư mục nguồn không khả dụng. Các thư mục khác đã được sao lưu.",
+    "missingRoots_other": "{{count}} thư mục nguồn không khả dụng. Các thư mục khác đã được sao lưu.",
+    "editFolders": "Chỉnh sửa thư mục",
+    "never": "Chưa bao giờ",
+    "lastResult": {
+      "uploaded_one": "{{count}} đã tải lên, ",
+      "uploaded_other": "{{count}} đã tải lên, ",
+      "unchanged_one": "{{count}} không thay đổi, ",
+      "unchanged_other": "{{count}} không thay đổi, ",
+      "failed_one": "{{count}} thất bại",
+      "failed_other": "{{count}} thất bại",
+      "deleted_one": "{{count}} đã xóa khỏi thiết bị",
+      "deleted_other": "{{count}} đã xóa khỏi thiết bị"
+    },
+    "progressHint": "Xem bảng tiến trình ở góc dưới bên phải.",
+    "autoDelete": {
+      "title": "Xóa khỏi thiết bị sau khi sao lưu",
+      "description": "Sau mỗi lần sao lưu, các tệp trong thư mục sao lưu đã được lưu an toàn trên Telegram sẽ bị xóa khỏi máy tính này. Chỉ các tệp trong những thư mục liệt kê ở trên bị ảnh hưởng; tệp được chỉnh sửa sau khi tải lên sẽ được giữ lại cho đến khi sao lưu lại.",
+      "activeWarning": "Đang bật: các tệp đã sao lưu sẽ bị xóa khỏi máy tính này. Khôi phục từ TeleDrive khi cần.",
+      "confirmTitle": "Xóa các tệp đã sao lưu khỏi máy tính này?",
+      "confirmBody": "Từ lần sao lưu tiếp theo, mọi tệp trong các thư mục này đã có trên Telegram sẽ bị xóa khỏi ổ đĩa. Không thể hoàn tác từ TeleDrive: bản sao duy nhất còn lại sẽ nằm trên Telegram.",
+      "confirm": "Bật và xóa",
+      "cancel": "Hủy"
+    },
+    "waitingTelegram": "Đang chờ Telegram đến {{time}} (còn {{remaining}}). Sao lưu sẽ tự tiếp tục.",
+    "manifestCorrupt": "Bản ghi sao lưu của thiết bị này bị hỏng nên sao lưu đang tạm dừng.",
+    "rebuildManifest": "Tạo lại từ Telegram",
+    "rebuildManifestDone": "Đã tạo lại bản ghi sao lưu. Các tệp đã có trên Telegram sẽ được liên kết lại thay vì tải lên lại.",
+    "rebuildManifestFailed": "Không thể tạo lại bản ghi sao lưu.",
+    "watch": {
+      "error": "Theo dõi thư mục không hoạt động. Các thay đổi sẽ được phát hiện khi quét định kỳ.",
+      "degraded_one": "{{count}} thư mục không được theo dõi (bị thiếu hoặc không thể truy cập). Thử lại mỗi 5 phút.",
+      "degraded_other": "{{count}} thư mục không được theo dõi (bị thiếu hoặc không thể truy cập). Thử lại mỗi 5 phút.",
+      "nextRetry": "Một số tệp thất bại. Lần thử lại tự động tiếp theo lúc {{time}}."
+    },
+    "cancel": "Hủy",
+    "running": "Đang sao lưu…",
+    "runNow": "Sao lưu ngay",
+    "howItWorks": "<strong>Cách sao lưu hoạt động:</strong> TeleDrive quét các thư mục đã chọn, đối chiếu với danh mục cục bộ và chỉ tải lên các tệp mới hoặc đã thay đổi.",
+    "viewBackups": "Xem bản sao lưu",
+    "toasts": {
+      "maxFolders_one": "Tối đa {{count}} thư mục nguồn.",
+      "maxFolders_other": "Tối đa {{count}} thư mục nguồn.",
+      "maxExcludes_one": "Tối đa {{count}} mẫu loại trừ.",
+      "maxExcludes_other": "Tối đa {{count}} mẫu loại trừ.",
+      "pickerFailed": "Không thể mở trình chọn thư mục",
+      "noFolders": "Hãy chọn ít nhất một thư mục nguồn trước"
+    },
+    "androidPermission": {
+      "title": "Cần quyền truy cập bộ nhớ Android",
+      "description": "Cho phép TeleDrive đọc thư mục dùng chung trên thiết bị (Ảnh, Tải xuống, Tài liệu) trước khi đồng bộ sao lưu.",
+      "grant": "Cấp quyền truy cập bộ nhớ",
+      "settingsOpened": "Bật 'Truy cập mọi tệp' cho TeleDrive, sau đó quay lại để bắt đầu đồng bộ.",
+      "prompted": "Cho phép truy cập bộ nhớ khi được hỏi để bắt đầu đồng bộ thư mục."
+    }
+  },
+  "appearance": {
+    "title": "Giao diện",
+    "description": "Tùy chỉnh bố cục và chủ đề màu sắc của TeleDrive.",
+    "themeMode": {
+      "title": "Chế độ giao diện",
+      "description": "Chọn giao diện sáng, tối hoặc tự động theo hệ thống."
+    },
+    "themes": {
+      "light": {
+        "label": "Sáng",
+        "description": "Giao diện sáng, rõ nét với nền kiểu Google Drive"
+      },
+      "dark": {
+        "label": "Tối",
+        "description": "Giao diện tối tinh tế, tối ưu cho môi trường thiếu sáng"
+      },
+      "system": {
+        "label": "Hệ thống",
+        "description": "Tự động đồng bộ theo giao diện hệ điều hành"
+      }
+    },
+    "callout": "<strong>Đồng bộ giao diện:</strong> TeleDrive sử dụng bảng màu HSL của Google Drive trên cả nền sáng (`#F8FAFD`) và tối (`#131314`), đảm bảo độ tương phản cao và giảm mỏi mắt."
+  },
+  "storage": {
+    "title": "Dung lượng",
+    "description": "Theo dõi dung lượng đám mây Telegram, tệp đang hoạt động và thời gian lưu giữ trong thùng rác.",
+    "totalUsed": "Tổng dung lượng đã sử dụng",
+    "calculating": "Đang tính toán…",
+    "ofUnlimited": "trên dung lượng không giới hạn",
+    "unlimitedBadge": "Lưu trữ đám mây không giới hạn",
+    "meterLabel": "Dung lượng kênh Telegram (không giới hạn)",
+    "stats": {
+      "files": "Tệp đã lưu",
+      "folders": "Thư mục đã tạo",
+      "trash": "Mục trong thùng rác"
+    },
+    "recalculating": "Đang tính lại…",
+    "recalculate": "Tính lại dung lượng",
+    "indexSave": {
+      "saving": "Đang lưu danh sách tệp đã cập nhật lên Telegram…",
+      "retrying": "Telegram đang giới hạn tốc độ lưu danh sách tệp. Tự động thử lại sau {{seconds}} giây. Các tệp của bạn vẫn an toàn."
+    },
+    "info": {
+      "noLimit": "Telegram không áp đặt giới hạn tổng dung lượng dữ liệu lưu trữ trong các kênh riêng tư.",
+      "fileLimits": "Giới hạn mỗi tệp: tối đa <strong>2 GB</strong> đối với tài khoản thường và tối đa <strong>4 GB</strong> đối với thuê bao Telegram Premium."
+    },
+    "toasts": {
+      "channelNotInitialised": "Kênh lưu trữ chưa được khởi tạo.",
+      "refreshed": "Đã làm mới dung lượng từ Telegram.",
+      "refreshFailed": "Không thể làm mới dữ liệu lưu trữ.",
+      "indexIncomplete": "Không thể xác minh chỉ mục hoàn chỉnh. Các tệp trong bộ nhớ đệm vẫn được hiển thị; thay đổi tạm dừng đến khi chỉ mục được sửa."
+    },
+    "recovery": {
+      "button": "Khôi phục tệp bị thiếu",
+      "title": "Khôi phục tệp",
+      "description": "Tìm các tệp bị thiếu trong Drive bằng cách kiểm tra bản chụp chỉ mục cũ và tệp đã tải lên trong kênh. Các tệp hiện tại được giữ nguyên; tệp khôi phục sẽ được thêm vào cùng chúng.",
+      "warning": "Tệp khôi phục được thêm vào Drive hiện tại — không xóa bất kỳ nội dung nào. Bản chụp cũ có thể chứa các tệp bạn đã xóa hoặc đổi tên sau đó. Tệp bị thiếu tin nhắn Telegram sẽ được bỏ qua.",
+      "scanning": "Đang quét lịch sử kênh…",
+      "empty": "Không tìm thấy tệp có thể khôi phục.",
+      "epochUnknown": "Không rõ ngày",
+      "channelFiles": "Tệp tìm thấy trong lịch sử kênh",
+      "selectAll": "Chọn tất cả",
+      "selectNone": "Bỏ chọn tất cả",
+      "selectedCount": "Đã chọn {{selected}} / {{total}}",
+      "filesCount_one": "{{count}} tệp",
+      "filesCount_other": "{{count}} tệp",
+      "restore": "Thêm mục đã chọn ({{count}})",
+      "restoring": "Đang thêm tệp…",
+      "restored_one": "Đã thêm {{count}} tệp vào Drive",
+      "restored_other": "Đã thêm {{count}} tệp vào Drive",
+      "restoredPartial_one": "Đã thêm {{count}} tệp; bỏ qua {{skipped}} tin nhắn bị thiếu",
+      "restoredPartial_other": "Đã thêm {{count}} tệp; bỏ qua {{skipped}} tin nhắn bị thiếu",
+      "nothingNew": "Không có tệp mới để thêm — các tệp đó đã có trong Drive.",
+      "failed": "Không thể khôi phục tệp",
+      "cancel": "Hủy",
+      "scanningHint": "Đang tìm tệp chưa được lập chỉ mục và bản chụp danh mục cũ trong kênh lưu trữ…",
+      "rateLimited": "Đã đạt giới hạn tốc độ Telegram — thử lại sau {{seconds}} giây…"
+    }
+  },
+  "about": {
+    "title": "Giới thiệu TeleDrive",
+    "description": "Tìm hiểu thêm về ứng dụng, bản cập nhật và dự án mã nguồn mở.",
+    "logoAlt": "Logo TeleDrive",
+    "tagline": "Ứng dụng lưu trữ đám mây ảo sử dụng Telegram",
+    "summary": "TeleDrive là ứng dụng lưu trữ đám mây đa nền tảng, mã nguồn mở sử dụng Telegram. Ứng dụng liên kết kho tệp của bạn với một kênh Telegram riêng tư và tổ chức tệp thành hệ thống thư mục ảo có tìm kiếm nhanh, xem trước và đồng bộ thời gian thực.",
+    "starOnGithub": "Gắn sao trên GitHub",
+    "githubRepository": "Kho mã nguồn GitHub",
+    "reportIssue": "Báo cáo lỗi",
+    "watchDemo": "Xem bản giới thiệu",
+    "joinBeta": "Tham gia thử nghiệm Beta",
+    "website": "Trang web chính thức",
+    "architecture": "Kiến trúc lưu trữ đám mây dựa trên kênh",
+    "checkingUpdates": "Đang kiểm tra cập nhật...",
+    "checkUpdates": "Kiểm tra cập nhật",
+    "disclaimer": {
+      "title": "Tuyên bố miễn trừ",
+      "body": "TeleDrive là ứng dụng khách mã nguồn mở độc lập, không liên kết, được ủy quyền, duy trì, tài trợ hay chứng thực bởi Telegram FZ-LLC hoặc bất kỳ đơn vị liên kết nào."
+    },
+    "updateDialog": {
+      "readyBadge": "Có bản cập nhật",
+      "releaseNotesTitle": "Có gì mới trong phiên bản này",
+      "description": "Phiên bản TeleDrive mới hơn đã sẵn sàng để tải xuống.",
+      "later": "Nhắc tôi sau",
+      "downloadPlatform": "Tải xuống {{platform}}"
+    },
+    "toasts": {
+      "openLinkFailed": "Không thể mở liên kết.",
+      "upToDate": "Bạn đang dùng phiên bản mới nhất!",
+      "latestVersion": "TeleDrive v{{version}} là phiên bản mới nhất.",
+      "updateAvailable": "Có bản cập nhật!",
+      "updateAvailableDesc": "TeleDrive v{{version}} đã có thể tải xuống.",
+      "checkFailed": "Không thể kiểm tra cập nhật.",
+      "checkFailedDesc": "Vui lòng kiểm tra kết nối hoặc truy cập trang phát hành GitHub."
+    }
+  },
+  "encryption": {
+    "title": "Mã hóa không tiết lộ khóa (E2EE)",
+    "description": "Mã hóa tệp cục bộ bằng AES-256-GCM trước khi dữ liệu rời khỏi thiết bị. Nội dung tệp không thể đọc được trong Telegram.",
+    "setupTitle": "Thiết lập cụm mật khẩu mã hóa",
+    "setupHint": "TeleDrive không gửi hoặc lưu cụm mật khẩu của bạn từ xa. Hãy giữ bản sao dự phòng — không thể khôi phục cụm mật khẩu bị mất.",
+    "newPassphrasePlaceholder": "Tạo cụm mật khẩu (ít nhất 6 ký tự)",
+    "confirmPassphrasePlaceholder": "Xác nhận cụm mật khẩu",
+    "passphrasePlaceholder": "Nhập cụm mật khẩu mã hóa",
+    "encryptNewByDefault": "Tự động mã hóa tất cả tệp mới tải lên",
+    "rememberOnDevice": "Ghi nhớ khóa an toàn trên thiết bị này",
+    "enableButton": "Bật mã hóa",
+    "statusUnlocked": "Kho mã hóa đã mở khóa",
+    "statusLocked": "Kho mã hóa đã khóa",
+    "unlockedSubtitle": "Tệp mã hóa được tự động giải mã khi xem trước và tải xuống.",
+    "lockedSubtitle": "Nhập cụm mật khẩu để mở khóa hoặc tải lên tệp mã hóa.",
+    "lockButton": "Khóa kho",
+    "unlockButton": "Mở khóa",
+    "encryptNewTitle": "Mã hóa tệp tải lên mới",
+    "encryptNewHelp": "Tệp mới được tải lên trong lớp mã hóa AES-256-GCM với tên ẩn danh trên kênh.",
+    "rememberTitle": "Ghi nhớ khóa trên thiết bị này",
+    "rememberHelp": "Tự động mở khóa kho khi mở TeleDrive trên thiết bị này.",
+    "on": "Đã bật",
+    "off": "Đã tắt",
+    "disableButton": "Tắt cấu hình mã hóa",
+    "disableConfirm": "Tắt",
+    "unlockDialog": {
+      "title": "Mở khóa tệp mã hóa",
+      "description": "Nhập cụm mật khẩu E2EE không tiết lộ khóa để giải mã tệp cục bộ trên thiết bị."
+    },
+    "disableDialog": {
+      "title": "Tắt kho mã hóa cục bộ?",
+      "description": "Các tệp đã mã hóa trên Telegram vẫn được mã hóa và sẽ yêu cầu cụm mật khẩu gốc mỗi khi mở."
+    },
+    "errors": {
+      "tooShort": "Cụm mật khẩu phải dài ít nhất 6 ký tự.",
+      "mismatch": "Các cụm mật khẩu không khớp.",
+      "wrongPassphrase": "Cụm mật khẩu không đúng. Vui lòng thử lại.",
+      "setupFailed": "Không thể thiết lập mã hóa.",
+      "unlockFailed": "Không thể mở khóa kho."
+    },
+    "toasts": {
+      "enabled": "Đã bật mã hóa không tiết lộ khóa cho tệp tải lên.",
+      "unlocked": "Đã mở khóa kho mã hóa.",
+      "locked": "Đã khóa kho mã hóa.",
+      "disabled": "Đã xóa cấu hình mã hóa cục bộ."
+    }
+  },
+  "security": {
+    "title": "Bảo mật và khóa ứng dụng",
+    "description": "Bảo vệ TeleDrive trên thiết bị này khi bạn không sử dụng.",
+    "enableLock": "Bật khóa ứng dụng",
+    "enableLockDesc": "Yêu cầu xác thực khi mở TeleDrive hoặc sau thời gian không hoạt động.",
+    "methodHeader": "Phương thức mở khóa",
+    "methods": {
+      "biometricTitle": "Mật khẩu thiết bị và sinh trắc học",
+      "biometricDesc": "Mở khóa bằng Touch ID, Face ID, Windows Hello hoặc mật khẩu đăng nhập máy tính. Không cần nhớ mật khẩu mới.",
+      "biometricRecommended": "Khuyên dùng",
+      "customTitle": "Mật mã TeleDrive riêng",
+      "customDesc": "Thiết lập PIN gồm 4–6 chữ số hoặc mật khẩu chữ và số dành riêng cho TeleDrive.",
+      "changePasscode": "Đổi mật mã"
+    },
+    "cadenceHeader": "Tần suất khóa",
+    "cadence": {
+      "title": "Thời gian tự động khóa",
+      "desc": "Tự động khóa sau một khoảng thời gian không hoạt động.",
+      "immediate": "Ngay khi thu nhỏ",
+      "1m": "Sau 1 phút không hoạt động",
+      "5m": "Sau 5 phút không hoạt động (Khuyên dùng)",
+      "15m": "Sau 15 phút không hoạt động",
+      "1h": "Sau 1 giờ không hoạt động",
+      "never": "Không bao giờ (Chỉ khóa thủ công)"
+    },
+    "options": {
+      "lockOnMinimize": "Khóa khi thu nhỏ",
+      "lockOnMinimizeDesc": "Khóa ngay khi cửa sổ ứng dụng bị thu nhỏ hoặc ẩn.",
+      "privacyShield": "Lá chắn riêng tư cửa sổ",
+      "privacyShieldDesc": "Che nội dung xem trước trong Mission Control, Alt-Tab và danh sách ứng dụng gần đây trên điện thoại."
+    },
+    "shortcutHint": "Mẹo: Bạn có thể khóa nhanh TeleDrive bất cứ lúc nào bằng Cmd+L (macOS) hoặc Ctrl+L (Windows/Linux).",
+    "toasts": {
+      "enabled": "Đã bật khóa ứng dụng!",
+      "disabled": "Đã tắt khóa ứng dụng.",
+      "switchedBio": "Đang sử dụng thông tin xác thực thiết bị và sinh trắc học.",
+      "passcodeSaved": "Đã cập nhật mật mã khóa ứng dụng thành công!"
+    },
+    "dialog": {
+      "setTitle": "Thiết lập mật mã khóa ứng dụng",
+      "changeTitle": "Đổi mật mã",
+      "pinHint": "Nhập PIN gồm 4 đến 6 chữ số.",
+      "passphraseHint": "Nhập cụm mật khẩu chính.",
+      "currentPass": "Mật mã hiện tại",
+      "newPass": "Mật mã mới",
+      "confirmPass": "Xác nhận mật mã mới",
+      "cancel": "Hủy",
+      "save": "Lưu mật mã"
+    },
+    "errors": {
+      "wrongCurrentPass": "Mật mã hiện tại không đúng.",
+      "pinFormat": "PIN phải gồm từ 4 đến 6 chữ số.",
+      "passphraseLength": "Cụm mật khẩu phải có ít nhất 6 ký tự.",
+      "mismatch": "Các mật mã không khớp.",
+      "saveFailed": "Không thể lưu mật mã mới."
+    },
+    "lockScreen": {
+      "title": "TeleDrive đang bị khóa",
+      "lockedBadge": "Đã khóa",
+      "touchId": "Mở khóa bằng Touch ID",
+      "faceId": "Mở khóa bằng Face ID",
+      "windowsHello": "Mở khóa bằng Windows Hello",
+      "deviceCreds": "Mở khóa bằng mật khẩu thiết bị",
+      "biometricHint": "Chạm cảm biến vân tay hoặc nhập mật khẩu thiết bị.",
+      "enterPassphrase": "Nhập cụm mật khẩu chính",
+      "unlockBtn": "Mở khóa",
+      "wrongPin": "PIN không đúng. Vui lòng thử lại.",
+      "wrongPasscode": "Mật mã không đúng. Vui lòng thử lại.",
+      "cooldown": "Quá nhiều lần thử thất bại. Thử lại sau {{seconds}} giây.",
+      "forgot": "Quên mật mã?",
+      "forgotTitle": "Bạn quên mật mã?",
+      "forgotDescription": "Để bảo vệ quyền riêng tư, TeleDrive không thể khôi phục mật mã đã quên. Đặt lại mật mã sẽ đăng xuất khỏi thiết bị này và xóa khóa. Tất cả tệp và bản sao lưu vẫn an toàn, không bị thay đổi trong đám mây Telegram.",
+      "cancel": "Hủy",
+      "resetAndLogout": "Đăng xuất và đặt lại khóa"
+    }
+  },
+  "general": {
+    "title": "Cài đặt chung",
+    "description": "Cấu hình cách TeleDrive khởi động cùng máy tính và chạy trong khay hệ thống.",
+    "startup": {
+      "title": "Khởi động và khay hệ thống",
+      "description": "Điều khiển riêng việc tự khởi động khi đăng nhập và hoạt động nền trong khay hệ thống.",
+      "launchAtLogin": {
+        "title": "Khởi động khi đăng nhập",
+        "description": "Tự động khởi động TeleDrive khi bạn đăng nhập để sao lưu theo lịch và đồng bộ thư mục luôn hoạt động."
+      },
+      "startMinimized": {
+        "title": "Khởi động thu nhỏ vào khay",
+        "description": "Ẩn cửa sổ chính trong khay hệ thống khi TeleDrive khởi động để không làm gián đoạn công việc."
+      }
+    },
+    "callout": "<strong>Hoạt động nền trong khay:</strong> Khi TeleDrive khởi động ẩn, ứng dụng vẫn hoạt động trong khay hệ thống với sao lưu theo lịch và đồng bộ đang chạy. Nhấn biểu tượng khay hoặc mở lại TeleDrive để hiển thị cửa sổ.",
+    "toasts": {
+      "launchAtLoginEnabled": "TeleDrive sẽ tự động khởi động khi đăng nhập.",
+      "launchAtLoginDisabled": "Đã bỏ TeleDrive khỏi danh sách khởi động khi đăng nhập.",
+      "launchAtLoginFailed": "Không thể cập nhật cài đặt khởi động khi đăng nhập.",
+      "startMinimizedEnabled": "TeleDrive sẽ khởi động thu nhỏ trong khay hệ thống.",
+      "startMinimizedDisabled": "TeleDrive sẽ mở cửa sổ chính khi khởi động.",
+      "startMinimizedFailed": "Không thể cập nhật cài đặt cửa sổ khởi động."
+    }
+  }
+}
