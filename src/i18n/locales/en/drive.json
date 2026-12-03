@@ -13,7 +13,8 @@
     "archived": "Archived",
     "trash": "Trash",
     "backups": "Backups",
-    "settings": "Settings"
+    "settings": "Settings",
+    "channels": "Channels"
   },
   "header": {
     "searchPlaceholder": "Search in Drive",
@@ -88,7 +89,12 @@
   },
   "backup": {
     "scanning": "Scanning folders…",
-    "phase": { "connecting": "Connecting to Telegram…", "scanning": "Scanning folders…", "comparing": "Checking for changes…", "saving": "Saving the backup catalog…" },
+    "phase": {
+      "connecting": "Connecting to Telegram…",
+      "scanning": "Scanning folders…",
+      "comparing": "Checking for changes…",
+      "saving": "Saving the backup catalog…"
+    },
     "comparingProgress": "{{processed}} of {{total}} files checked",
     "catalogRetry": "Telegram asked to wait · {{remaining}} until the next catalog attempt",
     "fileTransfer": "Current file: {{percent}}% sent",
@@ -146,5 +152,62 @@
     "cancelled": "Cancelled",
     "failedStatus": "Failed",
     "retry": "Retry download"
+  },
+  "channels": {
+    "title": "Telegram channels",
+    "choose": "Choose channel",
+    "reload": "Reload channels",
+    "scan": "Rescan",
+    "stop": "Stop",
+    "resume": "Resume",
+    "search": "Search filenames",
+    "summary": "Scanned {{scanned}} messages · {{count}} files",
+    "scanning": "Scanning…",
+    "done": "End of history",
+    "download": "Download",
+    "filterLabel": "Filters",
+    "filters": {
+      "all": "All",
+      "documents": "Documents",
+      "images": "Images",
+      "video": "Video",
+      "audio": "Audio",
+      "archives": "Archives",
+      "apps": "Apps",
+      "other": "Other"
+    },
+    "filteredCount": "Showing {{shown}} / {{total}} files",
+    "noMatches": "No matching files"
+  },
+  "smart": {
+    "allChannels": "All channels",
+    "tags": "Color tags",
+    "allTags": "All tags",
+    "personal": "Personal",
+    "work": "Work",
+    "important": "Important",
+    "duplicates": "Duplicates",
+    "exact": "SHA-256 match",
+    "suspected": "Possible name and size match",
+    "noTag": "No tag",
+    "copy": "Copy",
+    "copyHint": "Forward the file to the destination channel. The original will not be deleted.",
+    "destination": "Choose destination channel",
+    "copied": "File copied",
+    "copyFailed": "Copy failed. Check channel permissions.",
+    "saveFailed": "Unable to save tag",
+    "transfers": "Transfers",
+    "noTransfers": "No transfers yet",
+    "remaining": "{{time}} remaining",
+    "notifyOn": "Enable completion notifications",
+    "notifyOff": "Disable completion notifications",
+    "notifyUnavailable": "Native notifications are currently available on iOS only.",
+    "syncTags": "Sync tags",
+    "syncingTags": "Syncing tags",
+    "syncTagsConfirm": "Sync channel IDs, message IDs and color tags through your own Telegram Saved Messages? Filenames and file contents are not sent.",
+    "tagsSynced": "Tags synchronized",
+    "tagsSyncFailed": "Tag sync incomplete. Local changes have been kept.",
+    "managedUnavailable": "This TeleDrive file is not indexed. Sync or recover Drive first.",
+    "managedCopy": "Managed, encrypted or segmented files cannot be directly forwarded. Download the file using its correct format."
   }
 }

@@ -34,6 +34,8 @@ export default function RecoveryDialog() {
   const queueState = useFileStore((s) => s.indexQueueState);
   const retryInSec = useFileStore((s) => s.indexQueueRetryInSec);
 
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [report, setReport] = useState<RecoveryReport | null>(null);
@@ -43,6 +45,7 @@ export default function RecoveryDialog() {
     if (!open || !channelId) return;
     const controller = new AbortController();
     setLoading(true);
+    setScanError(null);
     setReport(null);
     setSelected(new Set());
 
@@ -55,6 +58,7 @@ export default function RecoveryDialog() {
       .catch((err) => {
         if (controller.signal.aborted) return;
         logger.error("[RecoveryDialog] Scan failed:", err);
+        setScanError(err instanceof Error ? err.message : String(err));
         toast.error(t("storage.recovery.failed"));
       })
       .finally(() => {
@@ -62,7 +66,7 @@ export default function RecoveryDialog() {
       });
 
     return () => controller.abort();
-  }, [open, channelId, t]);
+  }, [open, channelId, t, attempt]);
 
   const groups = useMemo<Group[]>(() => {
     if (!report) return [];
@@ -181,6 +185,12 @@ export default function RecoveryDialog() {
               {t("storage.recovery.scanningHint")}
             </span>
           </div>
+        ) : scanError ? (
+          <div className="space-y-3 text-center py-4" role="alert">
+            <p className="text-sm text-red-600 dark:text-red-400">{t("storage.recovery.failed")}</p>
+            <p className="text-xs break-all text-muted-foreground">{scanError}</p>
+            <Button variant="outline" onClick={() => setAttempt(n => n + 1)}>{t("messages:indexLoad.retry")}</Button>
+          </div>
         ) : groups.length === 0 ? (
           <p
             role="status"
@@ -272,6 +282,7 @@ export default function RecoveryDialog() {
           </div>
         )}
 
+        {report && !loading && !scanError && <p className="text-xs text-muted-foreground text-center">{t("storage.recovery.scanSummary", { count: report.scannedChannelMessages })}</p>}
         {restoring && queueState === "retrying" && retryInSec > 0 && (
           <p
             role="status"
@@ -289,7 +300,7 @@ export default function RecoveryDialog() {
           <Button
             size="sm"
             onClick={restore}
-            disabled={loading || restoring || selected.size === 0}
+            disabled={loading || restoring || !!scanError || selected.size === 0}
             className="gap-2"
           >
             {restoring ? (

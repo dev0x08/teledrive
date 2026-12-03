@@ -4,7 +4,6 @@ import { initReactI18next } from "react-i18next";
 export const SUPPORTED_LANGUAGES = [
   { code: "vi", label: "Tiếng Việt" },
   { code: "en", label: "English" },
-  { code: "zh-CN", label: "简体中文" },
 ] as const;
 
 export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number]["code"];
@@ -26,7 +25,6 @@ function initialLanguage(): SupportedLanguage {
   try {
     const stored = localStorage.getItem(LANGUAGE_STORAGE_KEY);
     if (stored && supported.includes(stored as SupportedLanguage)) return stored as SupportedLanguage;
-    if (stored?.toLowerCase().startsWith("zh")) return "zh-CN";
   } catch { /* Storage may be unavailable. */ }
   return DEFAULT_LANGUAGE;
 }

@@ -14,10 +14,10 @@ import { Button } from "@/components/ui/button";
 import { getErrorMessage } from "@/lib/utils";
 import { toast } from "sonner";
 
-function formatBytes(bytes: number): string {
-  if (!bytes || !isFinite(bytes) || bytes <= 0) return "0 Bytes";
+function formatBytes(bytes: number, byteUnit: string): string {
+  if (!bytes || !isFinite(bytes) || bytes <= 0) return `0 ${byteUnit}`;
   const k = 1024;
-  const sizes = ["Bytes", "KB", "MB", "GB", "TB"];
+  const sizes = [byteUnit, "KB", "MB", "GB", "TB"];
   const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1);
   const value = parseFloat((bytes / Math.pow(k, i)).toFixed(2));
   return `${value} ${sizes[i]}`;
@@ -49,7 +49,7 @@ export default function StorageSection() {
   const trashedItems = files.filter((f) => f.trashed);
 
   const totalSizeBytes = activeFiles.reduce((acc, f) => acc + safeSize(f.size), 0);
-  const formattedSize = formatBytes(totalSizeBytes);
+  const formattedSize = formatBytes(totalSizeBytes, t("storage.units.bytes"));
 
   const handleRecalculate = useCallback(async () => {
     setIsRefreshing(true);
@@ -86,7 +86,7 @@ export default function StorageSection() {
     } finally {
       setIsRefreshing(false);
     }
-  }, [setFiles, phoneNumber]);
+  }, [setFiles, phoneNumber, t]);
 
   const handleOpenRecovery = useCallback(async () => {
     let channelId: string | null = null;
@@ -120,8 +120,8 @@ export default function StorageSection() {
       const changed = await runSyncTickOnce(channelId);
       toast.success(
         changed
-          ? t("storage.sync.syncedChanges", "Synced remote changes")
-          : t("storage.sync.upToDate", "Already up to date"),
+          ? t("storage.sync.syncedChanges")
+          : t("storage.sync.upToDate"),
       );
     } catch (err: unknown) {
       logger.error("[StorageSection] Manual sync failed:", err);
@@ -187,7 +187,7 @@ export default function StorageSection() {
             <div className="h-full bg-[#0B57D0] dark:bg-[#1a73e8] w-3 rounded-full" />
           </div>
           <div className="flex justify-between text-[11px] text-[#747775] dark:text-[#8E918F] font-medium">
-            <span>0 Bytes</span>
+            <span>{formatBytes(0, t("storage.units.bytes"))}</span>
             <span>{t("storage.meterLabel")}</span>
           </div>
         </div>
@@ -288,13 +288,10 @@ export default function StorageSection() {
             </div>
             <div>
               <h3 className="text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
-                {t("storage.sync.title", "Multi-Device Sync Frequency")}
+                {t("storage.sync.title")}
               </h3>
               <p className="text-xs text-[#747775] dark:text-[#8E918F]">
-                {t(
-                  "storage.sync.description",
-                  "How often TeleDrive checks your Telegram channel for updates from other devices.",
-                )}
+                {t("storage.sync.description")}
               </p>
             </div>
           </div>
@@ -311,22 +308,22 @@ export default function StorageSection() {
             ) : (
               <RefreshCw className="h-3.5 w-3.5" />
             )}
-            {t("storage.sync.syncNow", "Sync now")}
+            {t("storage.sync.syncNow")}
           </Button>
         </div>
 
         <div
           role="radiogroup"
-          aria-label={t("storage.sync.title", "Multi-Device Sync Frequency")}
+          aria-label={t("storage.sync.title")}
           className="flex flex-wrap gap-2"
         >
           {(
             [
-              { value: 15000 as SyncIntervalMs, label: t("storage.sync.every15s", "15 sec") },
-              { value: 30000 as SyncIntervalMs, label: t("storage.sync.every30s", "30 sec (Default)") },
-              { value: 60000 as SyncIntervalMs, label: t("storage.sync.every60s", "1 min") },
-              { value: 300000 as SyncIntervalMs, label: t("storage.sync.every5m", "5 min") },
-              { value: 0 as SyncIntervalMs, label: t("storage.sync.manual", "Manual only") },
+              { value: 15000 as SyncIntervalMs, label: t("storage.sync.every15s") },
+              { value: 30000 as SyncIntervalMs, label: t("storage.sync.every30s") },
+              { value: 60000 as SyncIntervalMs, label: t("storage.sync.every60s") },
+              { value: 300000 as SyncIntervalMs, label: t("storage.sync.every5m") },
+              { value: 0 as SyncIntervalMs, label: t("storage.sync.manual") },
             ]
           ).map((option) => {
             const selected = syncIntervalMs === option.value;

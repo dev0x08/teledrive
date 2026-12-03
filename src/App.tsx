@@ -1,3 +1,5 @@
+import { initializeFolderPrivacy, useFolderPrivacy } from "@/lib/secure/folderPrivacy";
+import { useHistoryRecorder } from "@/hooks/useLocalHistory";
 import { lazy, Suspense, useState, useEffect } from "react";
 import { logger } from "@/lib/logger";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
@@ -21,6 +23,8 @@ import BackupsFolderPage from "./pages/BackupsFolderPage";
 
 // Lazy pages
 const DriveLayout = lazy(() => import("./components/layout/DriveLayout"));
+const TransferCenterPage = lazy(() => import("./pages/TransferCenterPage"));
+const ChannelBrowserPage = lazy(() => import("./pages/ChannelBrowserPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const AuthPage = lazy(() => import("./pages/AuthPage"));
 const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
@@ -107,6 +111,8 @@ function GuestRoute({ children }: { children: React.ReactNode }) {
 import { useTheme } from "./hooks/useTheme";
 
 function App() {
+  useHistoryRecorder();
+  useEffect(()=>{const stop=initializeFolderPrivacy();const unsub=useAppLockStore.subscribe((n,p)=>{if(n.isLocked&&!p.isLocked)useFolderPrivacy.setState(s=>({unlocked:[],revision:s.revision+1}));});return()=>{unsub();stop();};},[]);
   useTheme(); // Initialize theme logic
   useAppLockWatcher(); // Inactivity, blur, and Cmd+L hotkey watcher
   const [isRestoring, setIsRestoring] = useState(true);
@@ -237,6 +243,8 @@ function App() {
           >
             <Route index element={<Navigate to="my-drive" replace />} />
             <Route path="my-drive" element={<DriveBrowserPage root />} />
+            <Route path="transfers" element={<TransferCenterPage />} />
+            <Route path="channels" element={<ChannelBrowserPage />} />
             <Route path="recent" element={<RecentPage />} />
             <Route path="starred" element={<StarredPage />} />
             <Route path="trash" element={<TrashPage />} />

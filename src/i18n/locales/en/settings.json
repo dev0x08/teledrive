@@ -260,7 +260,24 @@
       "failed": "Could not restore files",
       "cancel": "Cancel",
       "scanningHint": "Looking for unindexed files and older catalog snapshots in your storage channel…",
-      "rateLimited": "Telegram rate limit reached — retrying in {{seconds}}s…"
+      "rateLimited": "Telegram rate limit reached — retrying in {{seconds}}s…",
+      "scan": "Scan Telegram files",
+      "scanSummary": "Scanned {{count}} channel messages."
+    },
+    "sync": {
+      "title": "Multi-Device Sync Frequency",
+      "description": "How often TeleDrive checks your Telegram channel for updates from other devices.",
+      "syncNow": "Sync now",
+      "every15s": "15 sec",
+      "every30s": "30 sec (Default)",
+      "every60s": "1 min",
+      "every5m": "5 min",
+      "manual": "Manual only",
+      "syncedChanges": "Synced remote changes",
+      "upToDate": "Already up to date"
+    },
+    "units": {
+      "bytes": "Bytes"
     }
   },
   "about": {
@@ -297,7 +314,8 @@
       "updateAvailableDesc": "TeleDrive v{{version}} is available for download.",
       "checkFailed": "Unable to check for updates.",
       "checkFailedDesc": "Please check your connection or visit GitHub releases."
-    }
+    },
+    "upstreamThanks": "Many thanks to senapati484 and the contributors for developing and sharing TeleDrive. This app is a personal rebuild of the original open-source project."
   },
   "encryption": {
     "title": "Zero-Knowledge Encryption (E2EE)",
@@ -357,7 +375,7 @@
       "biometricDesc": "Unlock using Touch ID, Face ID, Windows Hello, or your computer login password. No new password to memorize.",
       "biometricRecommended": "Recommended",
       "customTitle": "Custom TeleDrive Passcode",
-      "customDesc": "Set a dedicated 4–6 digit numeric PIN or alphanumeric password specifically for TeleDrive.",
+      "customDesc": "Set a dedicated 6- or 8-digit PIN or alphanumeric password for TeleDrive.",
       "changePasscode": "Change Passcode"
     },
     "cadenceHeader": "Locking Cadence",
@@ -382,7 +400,6 @@
       "privacyShield": "Window Privacy Shield",
       "privacyShieldDesc": "Obfuscate content preview in Mission Control, Alt-Tab, and mobile recents."
     },
-    "shortcutHint": "Tip: You can quickly lock TeleDrive at any time by pressing Cmd+L (macOS) or Ctrl+L (Windows/Linux).",
     "toasts": {
       "enabled": "App lock enabled!",
       "disabled": "App lock disabled.",
@@ -392,17 +409,18 @@
     "dialog": {
       "setTitle": "Set App Lock Passcode",
       "changeTitle": "Change Passcode",
-      "pinHint": "Enter a 4-to-6 digit numeric PIN.",
+      "pinHint": "Choose a 6- or 8-digit PIN.",
       "passphraseHint": "Enter a master passphrase.",
       "currentPass": "Current Passcode",
       "newPass": "New Passcode",
       "confirmPass": "Confirm New Passcode",
       "cancel": "Cancel",
-      "save": "Save Passcode"
+      "save": "Save Passcode",
+      "pinDigits": "{{count}} digits"
     },
     "errors": {
       "wrongCurrentPass": "Current passcode is incorrect.",
-      "pinFormat": "PIN must be between 4 and 6 digits.",
+      "pinFormat": "PIN must match the selected length (6 or 8 digits).",
       "passphraseLength": "Passphrase must be at least 6 characters.",
       "mismatch": "Passcodes do not match.",
       "saveFailed": "Failed to save new passcode."
@@ -424,7 +442,60 @@
       "forgotTitle": "Forgot Your Passcode?",
       "forgotDescription": "To protect your privacy, TeleDrive cannot recover a forgotten passcode. Resetting it will sign you out of this device and remove the lock. All your files and backups remain completely safe and untouched in your Telegram cloud.",
       "cancel": "Cancel",
-      "resetAndLogout": "Sign Out & Reset Lock"
+      "resetAndLogout": "Sign Out & Reset Lock",
+      "resetShort": "Reset lock",
+      "faceHint": "Authenticate with Face ID or your device passcode.",
+      "deviceHint": "Authenticate using your device security method."
+    },
+    "advanced": {
+      "biometricFallback": "Biometric unlock",
+      "biometricHint": "Allow device authentication as an alternative to your custom PIN.",
+      "encryption": "File encryption",
+      "encryptionHint": "AES-256-GCM encrypts the contents of new uploads. Account keys may sync via Telegram; filenames and folder structure in the index are not encrypted. Existing files are unchanged.",
+      "encryptUploads": "Encrypt new uploads",
+      "encryptionUnavailable": "Encryption vault is not ready.",
+      "lockEncryption": "Lock encryption vault",
+      "encryptionFailed": "Unable to update encryption.",
+      "vaultTitle": "Private vault",
+      "vaultHint": "Files and filenames are encrypted locally. Up to 64 MB per file, subject to device storage limits. No Telegram sync. Back up important files; forgotten passwords or data lost after uninstall cannot be recovered.",
+      "vaultPassword": "Password (at least 12 characters)",
+      "vaultConfirm": "Confirm password",
+      "vaultUnlock": "Unlock vault",
+      "vaultCreate": "Create vault",
+      "vaultLock": "Lock vault",
+      "vaultError": "Unable to complete. Check password, data and available storage.",
+      "vaultLimit": "File exceeds 64 MB.",
+      "vaultExport": "Export",
+      "vaultDelete": "Delete",
+      "vaultDeleteConfirm": "Permanently delete this vault file?",
+      "securityHistory": "Security history",
+      "transferHistory": "Transfer history",
+      "clearHistory": "Clear history",
+      "clearConfirm": "Clear all records in this history?",
+      "noHistory": "No history yet",
+      "upload": "Upload",
+      "download": "Download",
+      "events": {
+        "login": "Signed in",
+        "logout": "Signed out",
+        "locked": "Locked",
+        "unlocked": "Unlocked",
+        "failed": "Authentication failed",
+        "enabled": "Lock enabled",
+        "disabled": "Lock disabled",
+        "done": "Completed",
+        "error": "Failed",
+        "cancelled": "Cancelled"
+      },
+      "folderAuth": "Authenticate to manage folder privacy",
+      "folderDenied": "Protected folder. Unlock or remove protection before continuing.",
+      "folderLocked": "Folder is locked",
+      "folderUnlock": "Unlock folder",
+      "folderRemove": "Remove folder protection",
+      "folderProtect": "Protect folder",
+      "folderHint": "Restricts access in TeleDrive on this device only; does not encrypt Telegram files. Remove protection before renaming, moving or deleting protected folders.",
+      "vaultAdd": "Add file",
+      "vaultLoading": "Loading vault…"
     }
   },
   "general": {

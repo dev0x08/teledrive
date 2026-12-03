@@ -70,6 +70,8 @@ export interface UploadItem {
   size: number;
   progress: number;
   status: 'pending' | 'uploading' | 'done' | 'error';
+  /** Pause at a safe part boundary without discarding Telegram checkpoints. */
+  paused?: boolean;
   file?: SelectedFile | File;
   folderPath?: string;
   error?: string;

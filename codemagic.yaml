@@ -35,10 +35,15 @@ workflows:
           set -euo pipefail
           npm ci
           npm run build
+      - name: Run frontend regression tests
+        script: |
+          set -euo pipefail
+          npm test
       - name: Prepare Tauri iOS project
         script: |
           set -euo pipefail
           npm run tauri ios init -- --ci --skip-targets-install
+          git restore --source=HEAD -- src-tauri/gen/apple/project.yml
           xcodegen generate --spec src-tauri/gen/apple/project.yml
           xcodebuild -list -project src-tauri/gen/apple/teledrive.xcodeproj
           xcodebuild -showBuildSettings -project src-tauri/gen/apple/teledrive.xcodeproj -scheme teledrive_iOS -sdk iphoneos -configuration release | grep IPHONEOS_DEPLOYMENT_TARGET

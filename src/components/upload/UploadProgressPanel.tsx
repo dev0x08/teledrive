@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Progress } from "@/components/ui/progress";
-import { retryUploadItem } from "@/lib/upload/uploadManager";
+import { retryUploadItem, setUploadPaused } from "@/lib/upload/uploadManager";
 import {
   pauseDownload,
   resumeDownload,
@@ -70,7 +70,7 @@ function CircularProgress({ value }: { value: number }) {
   );
 }
 
-export function UploadProgressPanel() {
+export function UploadProgressPanel({ embedded = false }: { embedded?: boolean } = {}) {
   const uploadQueue = useFileStore((state) => state.uploadQueue);
   const clearQueue = useFileStore((state) => state.clearQueue);
   const removeFromQueue = useFileStore((state) => state.removeFromQueue);
@@ -89,7 +89,7 @@ export function UploadProgressPanel() {
     }
   }, [uploadQueue.length, downloads.length]);
 
-  if (!isVisible || (uploadQueue.length === 0 && downloads.length === 0)) {
+  if (!embedded && (!isVisible || (uploadQueue.length === 0 && downloads.length === 0))) {
     return null;
   }
 
@@ -111,7 +111,7 @@ export function UploadProgressPanel() {
     (item) => item.status === "error"
   ).length;
 
-  const activeCount = uploadingCount + activeDownloads.length;
+  const activeCount = uploadingCount + uploadQueue.filter(item=>item.status==="pending").length + activeDownloads.length;
   const doneCount = uploadDone + downloadDone;
   const errorCount = uploadError + downloadError;
   const totalCount = uploadQueue.length + downloads.length;
@@ -135,7 +135,7 @@ export function UploadProgressPanel() {
 
   const handleClose = () => {
     const hasActive = activeCount > 0;
-    clearQueue();
+    if (!uploadQueue.some(item => item.status === "pending" || item.status === "uploading")) clearQueue();
     clearFinishedDownloads();
     if (!hasActive) setIsVisible(false);
   };
@@ -147,14 +147,14 @@ export function UploadProgressPanel() {
       aria-live="polite"
       className={cn(
         "fixed bottom-[calc(var(--mobile-nav-height)+var(--safe-area-bottom,0px)+12px)] md:bottom-6 z-50 flex flex-col bg-white dark:bg-[#111214] border border-slate-200/90 dark:border-white/[0.06] shadow-2xl rounded-2xl overflow-hidden transition-all duration-300 transform select-none",
-        isMinimized
+        embedded ? "!static !h-auto !w-full !shadow-none !rounded-xl" : isMinimized
           ? "h-12 left-3 right-20 sm:left-auto sm:right-6 sm:w-88"
           : "h-[min(24rem,calc(100dvh-10rem))] left-3 right-3 sm:left-auto sm:right-6 sm:w-88"
       )}
     >
       <div
         className="flex items-center justify-between px-3.5 sm:px-4 py-2.5 sm:py-3 bg-[#f0f4f9] dark:bg-[#161719] text-[#1f1f1f] dark:text-[#e3e3e3] select-none cursor-pointer border-b border-slate-200/80 dark:border-white/[0.04]"
-        onClick={() => setIsMinimized(!isMinimized)}
+        onClick={() => { if(!embedded) setIsMinimized(!isMinimized); }}
       >
         <div className="flex items-center gap-2.5 min-w-0">
           {isAllFinished ? (
@@ -181,7 +181,7 @@ export function UploadProgressPanel() {
           className="flex items-center gap-1"
           onClick={(e) => e.stopPropagation()}
         >
-          <button
+          {!embedded && <button
             type="button"
             onClick={() => setIsMinimized(!isMinimized)}
             className="h-8 w-8 sm:h-7 sm:w-7 flex items-center justify-center text-[#444746] hover:text-[#1f1f1f] dark:text-[#c4c7c5] dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-[#1f2124] rounded-full transition-colors cursor-pointer border-0 bg-transparent outline-none"
@@ -194,7 +194,7 @@ export function UploadProgressPanel() {
             ) : (
               <ChevronDown className="h-4 w-4" />
             )}
-          </button>
+          </button>}
           <button
             type="button"
             onClick={handleClose}
@@ -207,7 +207,7 @@ export function UploadProgressPanel() {
         </div>
       </div>
 
-      {!isMinimized && (
+      {(embedded || !isMinimized) && (
         <div className="flex flex-col flex-1 min-h-0 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.03] bg-white dark:bg-[#111214]">
           {downloads.length > 0 && (
             <div className="px-3.5 pt-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wide text-[#747775] dark:text-[#8e918f]">
@@ -347,7 +347,7 @@ export function UploadProgressPanel() {
                       )}
                       {item.eta !== undefined && (
                         <span className="text-[#444746] dark:text-[#8e918f]">
-                          {formatEta(item.eta)} left
+                          {t("smart.remaining", { time: formatEta(item.eta) })}
                         </span>
                       )}
                     </span>
@@ -398,15 +398,16 @@ export function UploadProgressPanel() {
                   )}
                   {item.status === "uploading" && (
                     <span className="text-[11px] font-semibold text-[#0b57d0] dark:text-[#a8c7fa]">
-                      {item.progress}%
+                      {item.paused?t("transfers.paused"):item.progress+"%"}
                     </span>
                   )}
                   {item.status === "pending" && (
                     <span className="text-[10px] text-[#444746] dark:text-[#c4c7c5] font-medium bg-[#f0f4f9] dark:bg-[#161719] border dark:border-white/[0.04] px-2 py-0.5 rounded-full">
-                      {t("upload.queued")}
+                      {t(item.paused ? "transfers.paused" : "upload.queued")}
                     </span>
                   )}
 
+                  {(item.status === "pending" || item.status === "uploading") && <button type="button" className="p-2 rounded-lg" aria-label={t(item.paused?"transfers.resume":"transfers.pause")} onClick={()=>setUploadPaused(item.id,!item.paused)}>{item.paused?<Play className="size-4"/>:<Pause className="size-4"/>}</button>}
                   {item.status === "error" && (
                     <button
                       onClick={() => retryUploadItem(item.id)}
@@ -440,7 +441,7 @@ export function UploadProgressPanel() {
                 ) : (
                   <span>{formatBytes(item.size)}</span>
                 )}
-                {item.status === "uploading" && (
+                {item.status === "uploading" && !item.paused && (
                   <span className="flex items-center gap-1.5 text-[#0b57d0] dark:text-[#a8c7fa] text-[10px] font-medium">
                     {item.speed !== undefined && (
                       <span>{formatBytes(item.speed)}/s</span>

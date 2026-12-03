@@ -1,3 +1,6 @@
+import { folderBlocked, fileBlocked } from "@/lib/secure/folderPrivacy";
+import { useEncryptionStore, requireEncryptionKey } from "@/lib/secure/e2ee";
+import { canonicalChannelId } from "@/lib/telegram/peerId";
 import { invoke } from "@tauri-apps/api/core";
 import { logger } from "@/lib/logger";
 import { toast } from "sonner";
@@ -217,8 +220,11 @@ export async function processQueue(): Promise<void> {
   try {
     const { uploadQueue, updateQueueItem, bootstrapComplete } =
       useFileStore.getState();
+    const authSnapshot=useAuthStore.getState();
+    if (!authSnapshot.isAuthenticated || !authSnapshot.phoneNumber) return;
 
-    const pendingItems = uploadQueue.filter((item) => item.status === "pending");
+    const pendingItems = uploadQueue.filter((item) => item.status === "pending" && !item.paused && !folderBlocked(item.folderPath ?? "/"));
+    if (typeof navigator !== "undefined" && !navigator.onLine) { if(pendingItems.length) scheduleQueueRetry(5000); return; }
     const uploadingItems = uploadQueue.filter((item) => item.status === "uploading");
 
     // Never start uploads onto an unknown index. Items stay `pending`; the
@@ -278,7 +284,9 @@ export async function processQueue(): Promise<void> {
 
     // Determine how many parallel uploads we can start (max 2 concurrent)
     const openSlots = MAX_CONCURRENT_UPLOADS - uploadingItems.length;
-    const itemsToStart = pendingItems.slice(0, openSlots);
+    const itemsToStart = pendingItems.filter(item=>useFileStore.getState().uploadQueue.some(current=>current.id===item.id && current.status==="pending" && !current.paused && !folderBlocked(current.folderPath??"/"))).slice(0, openSlots);
+    const uploadOwner = authSnapshot.phoneNumber;
+    if (useAuthStore.getState().sessionString !== authSnapshot.sessionString || useAuthStore.getState().phoneNumber !== uploadOwner) return;
 
     await invoke("log_vault_state", {
       state: `PROCESS_QUEUE: Starting ${itemsToStart.length} uploads`
@@ -341,17 +349,18 @@ export async function processQueue(): Promise<void> {
             ? rawMime
             : getMimeFromExtension(item.name);
 
-          // Upload new files directly (account vault keys sync via metadata
-          // for seamless backward decryption of legacy E2EE files without
-          // disabling thumbnails or Telegram media streaming on new uploads).
-          const shouldEncrypt = false;
-          const encryptionKey: CryptoKey | null = null;
-          const encryptionSaltB64: string | null = null;
+          // Respect the explicit encryption switch; never silently fall back to plaintext.
+          const encryption = useEncryptionStore.getState();
+          const shouldEncrypt = encryption.encryptNewUploads;
+          const encryptionSaltB64 = shouldEncrypt ? encryption.config?.saltB64 ?? null : null;
+          if (shouldEncrypt && (!encryptionSaltB64 || !encryption.activeChannelId || canonicalChannelId(encryption.activeChannelId) !== canonicalChannelId(activeChannelId))) throw new Error(i18n.t("settings:security.advanced.encryptionUnavailable"));
+          const encryptionKey = shouldEncrypt ? await requireEncryptionKey(encryptionSaltB64!) : null;
+          if (useAuthStore.getState().phoneNumber !== uploadOwner) throw new Error("Upload session ended");
 
           // Only pay a pre-upload disk read when an active drive file actually
           // shares the exact byte size & encryption state; otherwise stream SHA-256
           // in a single pass during upload (0ms pre-flight overhead).
-          const candidateFiles = useFileStore.getState().files;
+          const candidateFiles = useFileStore.getState().files.filter(f=>!fileBlocked(f));
           const preHash = hasUploadDuplicateSizeCandidate(
             candidateFiles,
             item.size,
@@ -367,7 +376,7 @@ export async function processQueue(): Promise<void> {
 
           if (preHash) {
             const match = findUploadDuplicateMatch(
-              useFileStore.getState().files,
+              useFileStore.getState().files.filter(f=>!fileBlocked(f)),
               destinationFolder,
               item.name,
               item.size,
@@ -487,6 +496,14 @@ export async function processQueue(): Promise<void> {
               thumbBytes,
               {
                 checkpointKey,
+                waitUntilReady: async () => {
+                  while(true){
+                    const current=useFileStore.getState().uploadQueue.find(row=>row.id===item.id);
+                    if(!current || useAuthStore.getState().sessionString!==authSnapshot.sessionString || useAuthStore.getState().phoneNumber!==uploadOwner) throw new Error("Upload session ended");
+                    if(!current.paused && !folderBlocked(current.folderPath??"/") && (typeof navigator==="undefined"||navigator.onLine))return;
+                    await new Promise<void>(resolve=>setTimeout(resolve,350));
+                  }
+                },
                 allowMultiSegment: true,
                 encryptionKey,
                 encryptionSaltB64,
@@ -508,6 +525,7 @@ export async function processQueue(): Promise<void> {
             void seedThumbnailCache(activeChannelId, Number(message.id), thumbBytes).catch(() => {});
           }
 
+          if (useAuthStore.getState().sessionString !== authSnapshot.sessionString || useAuthStore.getState().phoneNumber !== uploadOwner) return;
           const newFile: TeleFile = {
             id: item.id,
             name: item.name,
@@ -602,6 +620,14 @@ export async function processQueue(): Promise<void> {
  * Reset a failed upload item back to `pending` and kick the queue.
  * Keeps the original File/path reference so no re-picking is required.
  */
+export function setUploadPaused(itemId:string, paused:boolean):boolean {
+  const {uploadQueue,updateQueueItem}=useFileStore.getState();
+  const item=uploadQueue.find(row=>row.id===itemId);
+  if(!item || !["pending","uploading"].includes(item.status))return false;
+  updateQueueItem(itemId,{paused,speed:undefined,eta:undefined});
+  if(!paused)void processQueue();
+  return true;
+}
 export function retryUploadItem(itemId: string): boolean {
   const { uploadQueue, updateQueueItem } = useFileStore.getState();
   const item = uploadQueue.find((entry) => entry.id === itemId);
@@ -609,6 +635,7 @@ export function retryUploadItem(itemId: string): boolean {
 
   updateQueueItem(itemId, {
     status: "pending",
+    paused: false,
     progress: 0,
     error: undefined,
     speed: undefined,

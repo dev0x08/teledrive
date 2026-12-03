@@ -260,7 +260,24 @@
       "failed": "Không thể khôi phục tệp",
       "cancel": "Hủy",
       "scanningHint": "Đang tìm tệp chưa được lập chỉ mục và bản chụp danh mục cũ trong kênh lưu trữ…",
-      "rateLimited": "Đã đạt giới hạn tốc độ Telegram — thử lại sau {{seconds}} giây…"
+      "rateLimited": "Đã đạt giới hạn tốc độ Telegram — thử lại sau {{seconds}} giây…",
+      "scan": "Quét tệp từ Telegram",
+      "scanSummary": "Đã quét {{count}} tin nhắn trong kênh."
+    },
+    "sync": {
+      "title": "Tần suất đồng bộ đa thiết bị",
+      "description": "Chọn tần suất TeleDrive kiểm tra kênh Telegram để cập nhật thay đổi từ các thiết bị khác.",
+      "syncNow": "Đồng bộ ngay",
+      "every15s": "15 giây",
+      "every30s": "30 giây (Mặc định)",
+      "every60s": "1 phút",
+      "every5m": "5 phút",
+      "manual": "Chỉ thủ công",
+      "syncedChanges": "Đã đồng bộ các thay đổi từ xa",
+      "upToDate": "Dữ liệu đã được cập nhật"
+    },
+    "units": {
+      "bytes": "byte"
     }
   },
   "about": {
@@ -297,7 +314,8 @@
       "updateAvailableDesc": "TeleDrive v{{version}} đã có thể tải xuống.",
       "checkFailed": "Không thể kiểm tra cập nhật.",
       "checkFailedDesc": "Vui lòng kiểm tra kết nối hoặc truy cập trang phát hành GitHub."
-    }
+    },
+    "upstreamThanks": "Trân trọng cảm ơn tác giả senapati484 và các cộng tác viên đã phát triển và chia sẻ mã nguồn TeleDrive. Bản ứng dụng này được xây dựng lại từ dự án gốc để sử dụng cá nhân."
   },
   "encryption": {
     "title": "Mã hóa không tiết lộ khóa (E2EE)",
@@ -357,7 +375,7 @@
       "biometricDesc": "Mở khóa bằng Touch ID, Face ID, Windows Hello hoặc mật khẩu đăng nhập máy tính. Không cần nhớ mật khẩu mới.",
       "biometricRecommended": "Khuyên dùng",
       "customTitle": "Mật mã TeleDrive riêng",
-      "customDesc": "Thiết lập PIN gồm 4–6 chữ số hoặc mật khẩu chữ và số dành riêng cho TeleDrive.",
+      "customDesc": "Thiết lập PIN 6 hoặc 8 chữ số hoặc mật khẩu chữ và số dành riêng cho TeleDrive.",
       "changePasscode": "Đổi mật mã"
     },
     "cadenceHeader": "Tần suất khóa",
@@ -382,7 +400,6 @@
       "privacyShield": "Lá chắn riêng tư cửa sổ",
       "privacyShieldDesc": "Che nội dung xem trước trong Mission Control, Alt-Tab và danh sách ứng dụng gần đây trên điện thoại."
     },
-    "shortcutHint": "Mẹo: Bạn có thể khóa nhanh TeleDrive bất cứ lúc nào bằng Cmd+L (macOS) hoặc Ctrl+L (Windows/Linux).",
     "toasts": {
       "enabled": "Đã bật khóa ứng dụng!",
       "disabled": "Đã tắt khóa ứng dụng.",
@@ -392,17 +409,18 @@
     "dialog": {
       "setTitle": "Thiết lập mật mã khóa ứng dụng",
       "changeTitle": "Đổi mật mã",
-      "pinHint": "Nhập PIN gồm 4 đến 6 chữ số.",
+      "pinHint": "Chọn PIN gồm 6 hoặc 8 chữ số.",
       "passphraseHint": "Nhập cụm mật khẩu chính.",
       "currentPass": "Mật mã hiện tại",
       "newPass": "Mật mã mới",
       "confirmPass": "Xác nhận mật mã mới",
       "cancel": "Hủy",
-      "save": "Lưu mật mã"
+      "save": "Lưu mật mã",
+      "pinDigits": "{{count}} chữ số"
     },
     "errors": {
       "wrongCurrentPass": "Mật mã hiện tại không đúng.",
-      "pinFormat": "PIN phải gồm từ 4 đến 6 chữ số.",
+      "pinFormat": "PIN phải có đúng độ dài đã chọn (6 hoặc 8 chữ số).",
       "passphraseLength": "Cụm mật khẩu phải có ít nhất 6 ký tự.",
       "mismatch": "Các mật mã không khớp.",
       "saveFailed": "Không thể lưu mật mã mới."
@@ -424,7 +442,60 @@
       "forgotTitle": "Bạn quên mật mã?",
       "forgotDescription": "Để bảo vệ quyền riêng tư, TeleDrive không thể khôi phục mật mã đã quên. Đặt lại mật mã sẽ đăng xuất khỏi thiết bị này và xóa khóa. Tất cả tệp và bản sao lưu vẫn an toàn, không bị thay đổi trong đám mây Telegram.",
       "cancel": "Hủy",
-      "resetAndLogout": "Đăng xuất và đặt lại khóa"
+      "resetAndLogout": "Đăng xuất và đặt lại khóa",
+      "resetShort": "Đặt lại khóa",
+      "faceHint": "Xác thực bằng Face ID hoặc mật mã thiết bị.",
+      "deviceHint": "Xác thực bằng phương thức bảo mật của thiết bị."
+    },
+    "advanced": {
+      "biometricFallback": "Mở khóa bằng sinh trắc học",
+      "biometricHint": "Cho phép dùng xác thực của thiết bị thay cho PIN riêng.",
+      "encryption": "Mã hóa tệp",
+      "encryptionHint": "Mã hóa nội dung AES-256-GCM cho tệp tải lên mới. Khóa tài khoản có thể đồng bộ qua Telegram; tên và cấu trúc thư mục trong chỉ mục không được mã hóa. Tệp cũ không thay đổi.",
+      "encryptUploads": "Mã hóa tệp tải lên mới",
+      "encryptionUnavailable": "Kho mã hóa chưa sẵn sàng.",
+      "lockEncryption": "Khóa kho mã hóa",
+      "encryptionFailed": "Không thể cập nhật mã hóa.",
+      "vaultTitle": "Két sắt riêng",
+      "vaultHint": "Tệp và tên tệp được mã hóa cục bộ. Tối đa 64 MB mỗi tệp; tổng dung lượng phụ thuộc thiết bị. Không đồng bộ Telegram. Hãy sao lưu tệp quan trọng; không thể khôi phục mật khẩu đã quên hoặc dữ liệu khi gỡ ứng dụng.",
+      "vaultPassword": "Mật khẩu (ít nhất 12 ký tự)",
+      "vaultConfirm": "Xác nhận mật khẩu",
+      "vaultUnlock": "Mở két sắt",
+      "vaultCreate": "Tạo két sắt",
+      "vaultLock": "Khóa két sắt",
+      "vaultError": "Không thể thực hiện. Kiểm tra mật khẩu, dữ liệu và dung lượng.",
+      "vaultLimit": "Tệp vượt quá 64 MB.",
+      "vaultExport": "Xuất",
+      "vaultDelete": "Xóa",
+      "vaultDeleteConfirm": "Xóa vĩnh viễn tệp khỏi két sắt?",
+      "securityHistory": "Nhật ký bảo mật",
+      "transferHistory": "Lịch sử truyền tệp",
+      "clearHistory": "Xóa lịch sử",
+      "clearConfirm": "Xóa toàn bộ lịch sử này?",
+      "noHistory": "Chưa có lịch sử",
+      "upload": "Tải lên",
+      "download": "Tải xuống",
+      "events": {
+        "login": "Đăng nhập",
+        "logout": "Đăng xuất",
+        "locked": "Đã khóa",
+        "unlocked": "Đã mở khóa",
+        "failed": "Xác thực thất bại",
+        "enabled": "Bật khóa",
+        "disabled": "Tắt khóa",
+        "done": "Hoàn tất",
+        "error": "Thất bại",
+        "cancelled": "Đã hủy"
+      },
+      "folderAuth": "Xác thực để quản lý khóa thư mục",
+      "folderDenied": "Thư mục được bảo vệ. Hãy mở khóa hoặc bỏ bảo vệ trước khi thực hiện.",
+      "folderLocked": "Thư mục đã khóa",
+      "folderUnlock": "Mở khóa thư mục",
+      "folderRemove": "Bỏ bảo vệ thư mục",
+      "folderProtect": "Bảo vệ thư mục",
+      "folderHint": "Chỉ khóa truy cập trong TeleDrive trên thiết bị này, không mã hóa tệp Telegram. Đổi tên, di chuyển hoặc xóa thư mục được bảo vệ yêu cầu bỏ bảo vệ trước.",
+      "vaultAdd": "Thêm tệp",
+      "vaultLoading": "Đang tải két sắt…"
     }
   },
   "general": {

@@ -13,7 +13,8 @@
     "archived": "Đã lưu trữ",
     "trash": "Thùng rác",
     "backups": "Bản sao lưu",
-    "settings": "Cài đặt"
+    "settings": "Cài đặt",
+    "channels": "Kênh"
   },
   "header": {
     "searchPlaceholder": "Tìm kiếm trong Drive",
@@ -151,5 +152,62 @@
     "cancelled": "Đã hủy",
     "failedStatus": "Thất bại",
     "retry": "Thử tải xuống lại"
+  },
+  "channels": {
+    "title": "Kênh Telegram",
+    "choose": "Chọn kênh",
+    "reload": "Tải lại kênh",
+    "scan": "Quét lại",
+    "stop": "Dừng",
+    "resume": "Tiếp tục",
+    "search": "Tìm tên tệp",
+    "summary": "Đã quét {{scanned}} tin nhắn · {{count}} tệp",
+    "scanning": "Đang quét…",
+    "done": "Đã hết lịch sử",
+    "download": "Tải xuống",
+    "filterLabel": "Bộ lọc",
+    "filters": {
+      "all": "Tất cả",
+      "documents": "Tài liệu",
+      "images": "Hình ảnh",
+      "video": "Video",
+      "audio": "Âm thanh",
+      "archives": "Tệp nén",
+      "apps": "Ứng dụng",
+      "other": "Khác"
+    },
+    "filteredCount": "Hiển thị {{shown}} / {{total}} tệp",
+    "noMatches": "Không có tệp phù hợp"
+  },
+  "smart": {
+    "allChannels": "Tất cả kênh",
+    "tags": "Thẻ màu",
+    "allTags": "Tất cả thẻ",
+    "personal": "Cá nhân",
+    "work": "Công việc",
+    "important": "Quan trọng",
+    "duplicates": "Tệp trùng",
+    "exact": "Trùng SHA-256",
+    "suspected": "Nghi trùng tên và dung lượng",
+    "noTag": "Không gắn thẻ",
+    "copy": "Sao chép",
+    "copyHint": "Chuyển tiếp tệp sang kênh đích. Tệp gốc không bị xóa.",
+    "destination": "Chọn kênh đích",
+    "copied": "Đã sao chép tệp",
+    "copyFailed": "Không thể sao chép. Kiểm tra quyền của kênh.",
+    "saveFailed": "Không thể lưu thẻ",
+    "transfers": "Truyền tệp",
+    "noTransfers": "Chưa có lượt truyền tệp",
+    "remaining": "Còn {{time}}",
+    "notifyOn": "Bật thông báo hoàn tất",
+    "notifyOff": "Tắt thông báo hoàn tất",
+    "notifyUnavailable": "Thông báo native hiện chỉ hỗ trợ iOS.",
+    "syncTags": "Đồng bộ thẻ",
+    "syncingTags": "Đang đồng bộ thẻ",
+    "syncTagsConfirm": "Đồng bộ mã kênh, mã tin nhắn và thẻ màu qua Tin nhắn đã lưu của bạn trên Telegram? Không gửi tên hoặc nội dung tệp.",
+    "tagsSynced": "Đã đồng bộ thẻ",
+    "tagsSyncFailed": "Đồng bộ thẻ chưa hoàn tất. Thay đổi cục bộ vẫn được giữ.",
+    "managedUnavailable": "Tệp TeleDrive chưa có trong chỉ mục. Hãy đồng bộ hoặc khôi phục Drive trước.",
+    "managedCopy": "Không chuyển tiếp trực tiếp tệp được quản lý, mã hóa hoặc chia phần. Hãy dùng chức năng tải xuống đúng định dạng."
   }
 }

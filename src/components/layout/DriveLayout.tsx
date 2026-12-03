@@ -1,3 +1,4 @@
+import { useFolderPrivacy, fileBlocked, folderMutationBlocked } from "@/lib/secure/folderPrivacy";
 import { Outlet, Link, useNavigate, useLocation } from "react-router-dom";
 import { logger } from "@/lib/logger";
 import React, { useEffect, useMemo, useState, useRef, useCallback } from "react";
@@ -30,7 +31,7 @@ import { useFileActions } from "@/hooks/useFileActions";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import SearchBar from "./SearchBar";
 import { Button } from "@/components/ui/button";
-import { UserRound } from "lucide-react";
+import { UserRound, Radio, ArrowDownUp } from "lucide-react";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useAppLockStore } from "@/stores/appLockStore";
 
@@ -221,6 +222,8 @@ export default function DriveLayout() {
   } = useFileActions();
 
   const [previewFile, setPreviewFile] = useState<TeleFile | null>(null);
+  const folderPrivacy=useFolderPrivacy();
+  useEffect(()=>{if(previewFile&&fileBlocked(previewFile,folderPrivacy))setPreviewFile(null);},[previewFile,folderPrivacy]);
   const [previewInitialEditMode, setPreviewInitialEditMode] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
@@ -401,7 +404,7 @@ export default function DriveLayout() {
 
     const handleDownloadTrigger = (e: Event) => {
       const file = (e as CustomEvent).detail as TeleFile;
-      if (!file) return;
+      if (!file || folderMutationBlocked(file)) return;
       const isDir =
         file.mime === "inode/directory" || file.mime === "application/x-directory";
       if (isDir) {
@@ -422,7 +425,7 @@ export default function DriveLayout() {
 
     const handlePreviewTrigger = (e: Event) => {
       const file = (e as CustomEvent).detail as TeleFile;
-      if (file) {
+      if (file && !fileBlocked(file)) {
         setPreviewInitialEditMode(false);
         setPreviewFile(file);
         window.history.pushState({ modal: "preview" }, "");
@@ -431,7 +434,7 @@ export default function DriveLayout() {
 
     const handleEditTrigger = (e: Event) => {
       const file = (e as CustomEvent).detail as TeleFile;
-      if (file) {
+      if (file && !fileBlocked(file)) {
         setPreviewInitialEditMode(true);
         setPreviewFile(file);
         window.history.pushState({ modal: "preview" }, "");
@@ -529,7 +532,8 @@ export default function DriveLayout() {
   const sidebarOpen = useUIStore((state) => state.sidebarOpen);
   const setSidebarOpen = useUIStore((state) => state.setSidebarOpen);
 
-  const files = useFileStore((state) => state.files);
+  const allDriveFiles = useFileStore((state) => state.files);
+  const files=useMemo(()=>allDriveFiles.filter(f=>!fileBlocked(f,folderPrivacy)),[allDriveFiles,folderPrivacy]);
   const draggedItemIds = useFileStore((state) => state.draggedItemIds);
 
   useEffect(() => {
@@ -621,6 +625,8 @@ export default function DriveLayout() {
       dropTarget: string | null;
     }> = [
       { label: t("nav.myDrive"),  icon: HardDrive, path: "/drive/my-drive",  badge: totalCount, dropTarget: "nav:/drive/my-drive" },
+      { label: t("nav.channels"), icon: Radio, path: "/drive/channels", badge: null, dropTarget: null },
+      { label: t("smart.transfers"), icon: ArrowDownUp, path: "/drive/transfers", badge: null, dropTarget: null },
       { label: t("nav.recent"),   icon: Clock,      path: "/drive/recent", dropTarget: null, badge: null },
       { label: t("nav.starred"),  icon: Star,       path: "/drive/starred",   badge: starredCount, dropTarget: "nav:/drive/starred" },
       { label: t("nav.archived"), icon: Archive,    path: "/drive/archived",  badge: archivedCount, dropTarget: "nav:/drive/archived" },
@@ -645,6 +651,8 @@ export default function DriveLayout() {
     { label: t("nav.myDrive"), icon: HardDrive, path: "/drive/my-drive" },
     { label: t("nav.starred"), icon: Star, path: "/drive/starred" },
     { label: t("nav.recent"), icon: Clock, path: "/drive/recent" },
+    { label: t("nav.channels"), icon: Radio, path: "/drive/channels" },
+    { label: t("smart.transfers"), icon: ArrowDownUp, path: "/drive/transfers" },
     { label: t("nav.settings"), icon: Settings, path: "/settings" },
   ], [t]);
 
@@ -657,6 +665,8 @@ export default function DriveLayout() {
     }
     if (path === "/drive/my-drive") return t("nav.myDrive");
     if (path === "/drive/starred") return t("nav.starred");
+    if (path === "/drive/transfers") return t("smart.transfers");
+    if (path === "/drive/channels") return t("nav.channels");
     if (path === "/drive/recent") return t("nav.recent");
     if (path === "/drive/archived") return t("nav.archived");
     if (path === "/drive/trash") return t("nav.trash");
@@ -961,7 +971,7 @@ export default function DriveLayout() {
           }
         }}
       />
-      <UploadProgressPanel />
+      {!location.pathname.endsWith("/transfers") && <UploadProgressPanel />}
       <BackupProgressOverlay />
 
       {/* Keyboard Shortcuts Dialog */}
