@@ -372,7 +372,7 @@
       "biometricDesc": "Mở khóa bằng Touch ID, Face ID, Windows Hello hoặc mật khẩu đăng nhập máy tính. Không cần nhớ mật khẩu mới.",
       "biometricRecommended": "Khuyên dùng",
       "customTitle": "Mật mã TeleDrive riêng",
-      "customDesc": "Thiết lập PIN gồm 4–6 chữ số hoặc mật khẩu chữ và số dành riêng cho TeleDrive.",
+      "customDesc": "Thiết lập PIN 6 hoặc 8 chữ số hoặc mật khẩu chữ và số dành riêng cho TeleDrive.",
       "changePasscode": "Đổi mật mã"
     },
     "cadenceHeader": "Tần suất khóa",
@@ -407,17 +407,18 @@
     "dialog": {
       "setTitle": "Thiết lập mật mã khóa ứng dụng",
       "changeTitle": "Đổi mật mã",
-      "pinHint": "Nhập PIN gồm 4 đến 6 chữ số.",
+      "pinHint": "Chọn PIN gồm 6 hoặc 8 chữ số.",
       "passphraseHint": "Nhập cụm mật khẩu chính.",
       "currentPass": "Mật mã hiện tại",
       "newPass": "Mật mã mới",
       "confirmPass": "Xác nhận mật mã mới",
       "cancel": "Hủy",
-      "save": "Lưu mật mã"
+      "save": "Lưu mật mã",
+      "pinDigits": "{{count}} chữ số"
     },
     "errors": {
       "wrongCurrentPass": "Mật mã hiện tại không đúng.",
-      "pinFormat": "PIN phải gồm từ 4 đến 6 chữ số.",
+      "pinFormat": "PIN phải có đúng độ dài đã chọn (6 hoặc 8 chữ số).",
       "passphraseLength": "Cụm mật khẩu phải có ít nhất 6 ký tự.",
       "mismatch": "Các mật mã không khớp.",
       "saveFailed": "Không thể lưu mật mã mới."
