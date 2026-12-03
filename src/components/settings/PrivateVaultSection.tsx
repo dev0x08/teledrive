@@ -3,11 +3,12 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { createVaultDeleteConfirmation, type VaultDeleteTicket } from "@/lib/secure/vaultDeleteConfirmation";
-import { ShieldCheck, LockKeyhole, UnlockKeyhole, Eye, EyeOff, Plus, File, Image, Film, Music, Download, Trash2, Loader2, Info, FolderLock } from "lucide-react";
+import { ShieldCheck, LockKeyhole, UnlockKeyhole, Eye, EyeOff, Plus, File, Image, Film, Music, Download, Trash2, Loader2, Info, FolderLock, CloudUpload } from "lucide-react";
 import { useAuthStore } from "@/stores/authStore";
 import { useAppLockStore } from "@/stores/appLockStore";
 import { derivePasscodeKey, createCanary, verifyCanary, bytesToBase64, base64ToBytes } from "@/lib/secure/appLock";
 import { loadPrivateVault, readPrivateBody, savePrivateVault, type PrivateVaultEntry, type PrivateVaultMeta } from "@/lib/secure/privateVaultStorage";
+import { discoverCloudVault, syncCloudVault, makeVaultTombstone } from "@/lib/secure/cloudPrivateVault";
 import { saveBinaryFile } from "@/lib/storage/safeFileWriter";
 import { isWebRuntime, triggerBrowserBlobDownload } from "@/lib/runtime/bridge";
 import { toast } from "sonner";
@@ -40,6 +41,9 @@ export default function PrivateVaultSection(){
  const [busy,setBusy]=useState(false);
  const [broken,setBroken]=useState(false);
  const [names,setNames]=useState<Record<string,string>>({});
+ const [remoteSeed,setRemoteSeed]=useState(false);
+ const [cloudState,setCloudState]=useState<"idle"|"syncing"|"synced"|"error">("idle");
+ const [cloudProgress,setCloudProgress]=useState({done:0,total:0});
  const generation=useRef(0);
  const confirmation=useRef(createVaultDeleteConfirmation());
  const [pendingDelete,setPendingDelete]=useState<VaultDeleteTicket|null>(null);
@@ -48,19 +52,44 @@ export default function PrivateVaultSection(){
  const cancelDelete=()=>{confirmation.current.cancel();setPendingDelete(null);};
  const lock=()=>{cancelDelete();generation.current++;setKey(null);setPassword("");setConfirm("");setShowPassword(false);setShowInfo(false);setNames({});};
  useEffect(()=>{
-  lock();setLoadedAccount(null);setVault(null);setBroken(false);setBusy(false);
+  lock();setLoadedAccount(null);setVault(null);setBroken(false);setBusy(false);setRemoteSeed(false);setCloudState("idle");
   let alive=true;
-  if(account)void loadPrivateVault(account).then(v=>{if(alive){setVault(v);setLoadedAccount(account);}}).catch(()=>{if(alive){setBroken(true);setLoadedAccount(account);}});
+  if(account)void loadPrivateVault(account).then(async v=>{
+   if(!alive)return;
+   if(!v){
+    const check=()=>{if(!alive||useAuthStore.getState().phoneNumber!==account)throw Error("Account changed");};
+    const remote=await discoverCloudVault(check);
+    if(remote){v={...remote,revision:0,items:[]};if(alive)setRemoteSeed(true);}
+   }
+   if(alive){setVault(v);setLoadedAccount(account);}
+  }).catch(()=>{if(alive){setBroken(true);setLoadedAccount(account);}});
   return()=>{alive=false;confirmation.current.cancel();generation.current++;};
  },[account]);
  useEffect(()=>{if(locked)lock();},[locked]);
  useEffect(()=>{const hide=()=>{if(document.hidden)lock();};document.addEventListener("visibilitychange",hide);return()=>{confirmation.current.cancel();generation.current++;document.removeEventListener("visibilitychange",hide);};},[]);
+ const syncWith=async(a:string,v:PrivateVaultMeta,k:CryptoKey,token:number)=>{
+  const session=useAuthStore.getState().sessionString;
+  const check=()=>{if(token!==generation.current||document.hidden||useAppLockStore.getState().isLocked||useAuthStore.getState().phoneNumber!==a||useAuthStore.getState().sessionString!==session)throw Error("Vault locked or account changed");};
+  setCloudState("syncing");setCloudProgress({done:0,total:0});
+  try{
+   await syncCloudVault(a,v,k,check,(done,total)=>{if(token===generation.current)setCloudProgress({done,total});},async(next,revision,restored,removed)=>{
+    check();
+    await savePrivateVault(a,next,revision,restored.map(r=>({id:r.entry.id,data:r.body})),removed);
+    if(useAuthStore.getState().phoneNumber===a&&useAuthStore.getState().sessionString===session){setVault(next);if(token===generation.current){
+     setNames(prev=>{const names={...prev};for(const id of removed)delete names[id];for(const r of restored)names[r.entry.id]=r.name;return names;});
+    }}
+   });
+   check();setCloudState("synced");
+  }catch{if(token===generation.current){setCloudState("error");toast.error(t("security.advanced.cloudVaultSyncFailed"));}}
+ };
+ const syncNow=async()=>{if(!account||!key||!vault||busy||locked||document.hidden)return;const token=generation.current;setBusy(true);try{await syncWith(account,vault,key,token);}finally{setBusy(false);}};
  const open=async()=>{
   if(!account||loadedAccount!==account||locked||busy||broken||password.length<12||(!vault&&password!==confirm))return;
   const token=++generation.current;setBusy(true);
   try{
    const salt=vault?base64ToBytes(vault.salt):random(32);
    const k=await derivePasscodeKey(password,salt,600000);
+   let current=vault;
    if(vault){
     if(!await verifyCanary(k,vault.ivB64,vault.ciphertextB64))throw Error("Incorrect password");
     const next:Record<string,string>={};
@@ -74,14 +103,15 @@ export default function PrivateVaultSection(){
      }
     }
     if(token!==generation.current)return;
+    if(remoteSeed){await savePrivateVault(account,vault,null);if(token!==generation.current)return;setRemoteSeed(false);}
     setNames(next);
    }else{
     const canary=await createCanary(k);if(token!==generation.current)return;
     const v:PrivateVaultMeta={salt:bytesToBase64(salt),...canary,revision:0,items:[]};
     await savePrivateVault(account,v,null);
-    if(token!==generation.current)return;setVault(v);
+    if(token!==generation.current)return;setVault(v);current=v;
    }
-   if(token===generation.current){setKey(k);setPassword("");setConfirm("");}
+   if(token===generation.current){setKey(k);setPassword("");setConfirm("");if(current)await syncWith(account,current,k,token);}
   }catch{toast.error(t("security.advanced.vaultError"));}finally{setBusy(false);}
  };
  const add=async(file:File)=>{
@@ -95,7 +125,7 @@ export default function PrivateVaultSection(){
    const item:PrivateVaultEntry={id,bodyIv:bytesToBase64(bodyIv),nameIv:bytesToBase64(nameIv),nameCipher};
    const next={...vault,revision:vault.revision+1,items:[...vault.items,item]};
    await savePrivateVault(account,next,vault.revision,[{id,data}]);
-   if(useAuthStore.getState().phoneNumber===account){setVault(next);if(token===generation.current)setNames(n=>({...n,[id]:file.name}));}
+   if(useAuthStore.getState().phoneNumber===account){setVault(next);if(token===generation.current){setNames(n=>({...n,[id]:file.name}));await syncWith(account,next,key,token);}}
   }catch{toast.error(t("security.advanced.vaultError"));}finally{setBusy(false);}
  };
  const exportFile=async(f:PrivateVaultEntry)=>{
@@ -127,16 +157,19 @@ export default function PrivateVaultSection(){
    exists:Boolean(pendingDelete&&vault?.items.some(f=>f.id===pendingDelete.id))
   });
   setPendingDelete(null);
-  if(!ticket||!vault||ticket.account!==account||ticket.id!==pendingDelete?.id)return;
+  if(!ticket||!vault||!key||ticket.account!==account||ticket.id!==pendingDelete?.id)return;
   deleting.current=true;setBusy(true);
   try{
-   const next={...vault,revision:vault.revision+1,items:vault.items.filter(x=>x.id!==ticket.id)};
+   const record=await makeVaultTombstone(ticket.id,key);
+   if(ticket.generation!==generation.current||useAuthStore.getState().phoneNumber!==ticket.account||document.hidden||useAppLockStore.getState().isLocked)return;
+   const next={...vault,revision:vault.revision+1,items:vault.items.filter(x=>x.id!==ticket.id),tombstones:{...vault.tombstones,[ticket.id]:record}};
    await savePrivateVault(ticket.account,next,ticket.revision,[],[ticket.id]);
    // Reflect the deletion only after the atomic transaction commits.
    if(useAuthStore.getState().phoneNumber===ticket.account){
     setVault(next);
     if(ticket.generation===generation.current)setNames(previous=>{const copy={...previous};delete copy[ticket.id];return copy;});
     toast.success(t("security.advanced.vaultDeleted"));
+    if(ticket.generation===generation.current)await syncWith(ticket.account,next,key,ticket.generation);
    }
   }catch{toast.error(t("security.advanced.vaultError"));}
   finally{deleting.current=false;setBusy(false);}
@@ -184,6 +217,8 @@ export default function PrivateVaultSection(){
     </div>
     <input ref={picker} className="sr-only" tabIndex={-1} type="file" disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f){if(f.size>LIMIT)toast.error(tr("vaultLimit"));else void add(f);}}}/>
     <Button className="w-full min-h-11 rounded-xl gap-2" disabled={busy} onClick={()=>picker.current?.click()}>{busy?<Loader2 className="size-4 animate-spin"/>:<Plus className="size-5"/>}{tr("vaultAdd")}</Button>
+    <Button type="button" variant="outline" disabled={busy} onClick={()=>void syncNow()} className="w-full min-h-11 rounded-xl gap-2"><CloudUpload className="size-4"/>{tr("cloudVaultSync")}</Button>
+    <p role="status" className="text-center text-xs text-muted-foreground">{cloudState==="syncing"?t("security.advanced.cloudVaultProgress",cloudProgress):tr(cloudState==="synced"?"cloudVaultSynced":cloudState==="error"?"cloudVaultSyncFailed":"cloudVaultIdle")}</p>
    </div>
    <div className="flex items-center justify-between px-1"><h3 className="text-sm font-semibold">{tr("vaultFiles")}</h3><span className="text-xs text-muted-foreground">{tr("vaultLimitShort")}</span></div>
    {vault?.items.length?<div className="rounded-2xl border border-border bg-card divide-y divide-border overflow-hidden">{vault.items.map(f=>{

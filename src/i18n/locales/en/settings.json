@@ -30,6 +30,22 @@
     "loggingOut": "Logging out…"
   },
   "account": {
+    "compact": {
+      "connected": "Connected to Telegram",
+      "storage": "Cloud storage",
+      "linkedChannel": "Linked Telegram channel",
+      "noChannel": "Channel not identified",
+      "storageHint": "Stores your TeleDrive files",
+      "advanced": "Advanced details",
+      "keepChannel": "Keep the channel and its pinned index messages to preserve your data.",
+      "explanation": "TeleDrive uses a Telegram channel to store uploads and sync folders across devices.",
+      "logout": "Sign out",
+      "connectHint": "Connect Telegram to use your storage.",
+      "copyFailed": "Could not copy the channel ID.",
+      "relink": "Reset channel link",
+      "relinkDescription": "Clear the local link so TeleDrive can rediscover the channel on restart.",
+      "relinkWarning": "Original Telegram files are not deleted or moved. The same channel may be rediscovered; use only to troubleshoot linking."
+    },
     "title": "Telegram Account",
     "description": "Manage your connected Telegram credentials and cloud storage channel.",
     "notConnected": {
@@ -71,6 +87,16 @@
     }
   },
   "backup": {
+    "compact": {
+      "intro": "Keep a copy of device files in Telegram.",
+      "iosNotice": "iPhone does not yet support selecting external folders for automatic backup. You can still upload files and photos manually or view backups from other devices.",
+      "webNotice": "Folder backup requires the device app.",
+      "foldersHint": "Select up to five folders to back up.",
+      "emptyFolders": "No source folders.",
+      "excludes": "File exclusions (advanced)",
+      "cadenceHint": "Uploads only new or changed files.",
+      "scheduleNote": "Scheduled backups run when the app can execute; they are not guaranteed while the app is suspended or closed."
+    },
     "title": "Device Backup",
     "description": "Pick folders on this computer to automatically mirror to your private Telegram storage channel.",
     "folders": {
@@ -336,9 +362,9 @@
       "clearTitle": "Clear media cache?",
       "cancel": "Cancel",
       "confirmAction": "Clear cache",
-        "apply": "Apply",
-        "download": "Download",
-        "largeDownload": "The selected files exceed the displayed cache limit ({{size}}). Increase the limit if you need to keep all files.",
+      "apply": "Apply",
+      "download": "Download",
+      "largeDownload": "The selected files exceed the displayed cache limit ({{size}}). Increase the limit if you need to keep all files.",
       "hint": "When full, least recently used media is cleared. Original files and active playback/downloads are protected. Evicted media is fetched again on demand.",
       "retention": "Automatically clear cached media",
       "saved": "Saved Messages",
@@ -526,7 +552,7 @@
       "lockEncryption": "Lock encryption vault",
       "encryptionFailed": "Unable to update encryption.",
       "vaultTitle": "Private vault",
-      "vaultHint": "Files and filenames are encrypted locally. Up to 64 MB per file, subject to device storage limits. No Telegram sync. Back up important files; forgotten passwords or data lost after uninstall cannot be recovered.",
+      "vaultHint": "File names and contents are encrypted before sync to the TeleDrive Private Vault channel. Maximum 64 MB per file. Only the separate password unlocks the ciphertext. Forgotten passwords cannot be recovered. Keep the Telegram channel.",
       "vaultPassword": "Password (at least 12 characters)",
       "vaultConfirm": "Confirm password",
       "vaultUnlock": "Unlock vault",
@@ -536,7 +562,7 @@
       "vaultLimit": "File exceeds 64 MB.",
       "vaultExport": "Export",
       "vaultDelete": "Delete",
-      "vaultDeleteConfirm": "This file will be permanently deleted from the vault and cannot be recovered.",
+      "vaultDeleteConfirm": "The file will be removed from the vault. On successful sync, TeleDrive deletes the corresponding ciphertext from Telegram. If offline, the deletion remains pending.",
       "securityHistory": "Security history",
       "transferHistory": "Transfer history",
       "clearHistory": "Clear history",
@@ -587,7 +613,12 @@
       "vaultDeleteTitle": "Delete private file?",
       "vaultDeleteCancel": "Cancel",
       "vaultDeletePermanent": "Delete permanently",
-      "vaultDeleted": "File deleted from the vault."
+      "vaultDeleted": "File deleted from the vault.",
+      "cloudVaultSync": "Sync vault",
+      "cloudVaultIdle": "Encrypted records sync to a separate Telegram channel.",
+      "cloudVaultSynced": "Vault synchronized",
+      "cloudVaultSyncFailed": "Sync failed. Local data is retained; retry or check your password and channel.",
+      "cloudVaultProgress": "Syncing {{done}}/{{total}} files"
     }
   },
   "general": {

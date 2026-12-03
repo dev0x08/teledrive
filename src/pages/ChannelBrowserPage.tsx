@@ -19,6 +19,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RefreshCw, Download, Radio, File, Loader2, Check, Play, Pause, Image as ImageIcon, Film } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useConfirmAction } from "@/components/ui/use-confirm-action";
 import { getClient } from "@/lib/telegram/client";
 import { canonicalChannelId } from "@/lib/telegram/peerId";
 import { downloadFileFromTelegram } from "@/lib/telegram/downloader";
@@ -87,6 +88,7 @@ function ChannelBrowserContent({account}:{account:string}) {
   const knownMessages=useMemo(()=>new Set(driveFiles.flatMap(f=>[f.messageId,...(f.segments??[]).map(s=>s.messageId)].map(id=>canonicalChannelId(f.channelId)+":"+id))),[driveFiles]);
   const managedFiles = useMemo(()=>new Map(driveFiles.map(f=>[canonicalChannelId(f.channelId)+":"+f.messageId,f])),[driveFiles]);
   const [syncingTags,setSyncingTags]=useState(false);
+  const confirmation=useConfirmAction();
   const [tags, setTags] = useState<Record<string, string>>({});
   const [tagFilter, setTagFilter] = useState(initial.tagFilter);
   const [duplicates, setDuplicates] = useState(initial.duplicates);
@@ -102,12 +104,15 @@ function ChannelBrowserContent({account}:{account:string}) {
     if(!account||syncingTags)return;
     try{setTags(changeChannelTag(account,entryKey(e),tag));}catch{toast.error(t("smart.saveFailed"));}
   };
-  const syncTags=async()=>{
-    if(!account||syncingTags||!window.confirm(t("smart.syncTagsConfirm")))return;
+  const syncTags=()=>{
+    if(!account||syncingTags)return;
+    confirmation.request({title:t("smart.syncTagsConfirm"),description:"",label:t("actions.confirm",{defaultValue:"OK"}),destructive:false,run:async()=>{
+    if(useAuthStore.getState().phoneNumber!==account||useAppLockStore.getState().isLocked)return;
     setSyncingTags(true);
     try{const next=await syncChannelTags(account);if(useAuthStore.getState().phoneNumber===account){setTags(next);toast.success(t("smart.tagsSynced"));}}
     catch{toast.error(t("smart.tagsSyncFailed"));}
     finally{setSyncingTags(false);}
+    }});
   };
   const downloadEntry = async (e: Entry) => {
     const latest=useFileStore.getState().files;
@@ -392,5 +397,6 @@ function ChannelBrowserContent({account}:{account:string}) {
       </DialogContent>
     </Dialog>
     {preview&&!appLocked&&createPortal(<FilePreviewModal key={preview.id} file={preview} readOnly onNavigatePhoto={preview.mime.startsWith("image/")?navigatePhoto:undefined} onClose={()=>setPreview(null)}/>,document.body)}
-  </section>;
+  {confirmation.dialog}
+</section>;
 }

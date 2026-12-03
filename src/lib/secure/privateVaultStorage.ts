@@ -13,6 +13,9 @@ export interface PrivateVaultMeta {
   ciphertextB64: string;
   revision: number;
   items: PrivateVaultEntry[];
+  tombstones?: Record<string,string>;
+  cloudChannel?: string;
+  cloudVerified?: Record<string,string>;
 }
 const STORE = "encrypted";
 let opening: Promise<IDBDatabase> | null = null;

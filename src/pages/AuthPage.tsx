@@ -22,6 +22,8 @@ import {
   Copy,
   PhoneCall,
   RefreshCw,
+  ShieldCheck,
+  ChevronDown,
 } from "lucide-react";
 import { Api, TelegramClient } from "telegram";
 import { useAuthStore } from "@/stores/authStore";
@@ -145,7 +147,7 @@ function ResendFooter({
       : "otp.resend.button";
 
   return (
-    <div className="flex items-center justify-between px-1 text-[11px] min-h-[16px]">
+    <div className="flex items-center justify-center text-center text-xs leading-relaxed min-h-4" aria-live="polite">
       {floodRemaining > 0 ? (
         <div className="flex items-center gap-1 text-rose-600 dark:text-rose-400 font-medium">
           <Clock className="h-3 w-3" />
@@ -314,8 +316,7 @@ function OtpBox({
 
   return (
     <div
-      className="relative transition-all duration-150"
-      style={{ transform: isFilled ? "scale(1.02)" : "scale(1)" }}
+      className="relative min-w-0 flex-1 max-w-[48px]"
     >
       <input
         ref={inputRef}
@@ -334,15 +335,15 @@ function OtpBox({
         disabled={disabled}
         aria-label={t("otp.digit", { number: index + 1 })}
         className={`
-          ${totalDigits >= 6 ? "w-8.5 h-10.5 sm:w-10 sm:h-11.5 text-base sm:text-lg" : "w-9.5 h-11 sm:w-11 sm:h-12 text-lg sm:text-xl"}
-          text-center font-bold rounded-xl
+          w-full h-12 sm:h-13 text-xl tabular-nums
+          text-center font-semibold rounded-xl
           border transition-all duration-200 outline-none
           bg-white dark:bg-[#18191B]
           text-[#1f1f1f] dark:text-[#E3E3E3]
           ${focused
             ? "border-[#0B57D0] dark:border-[#A8C7FA] shadow-[0_0_0_3px_rgba(11,87,208,0.12)]"
             : isFilled
-            ? "border-[#1e8e3e] dark:border-[#81c995] bg-[#f0fdf4] dark:bg-[#1a2f1a]"
+            ? "border-sky-500/50 bg-sky-50 dark:bg-sky-950/30 dark:border-sky-400/40"
             : "border-slate-200 dark:border-white/[0.08]"}
           ${disabled ? "opacity-60 cursor-not-allowed" : "cursor-text"}
           caret-transparent
@@ -382,14 +383,13 @@ function PrimaryButton({
       disabled={disabled ?? loading}
       onClick={onClick}
       className={`
-        w-full h-10 sm:h-11 rounded-full text-xs sm:text-sm font-medium
-        bg-primary hover:bg-primary/85 active:bg-primary/75
-        dark:bg-primary dark:hover:bg-[#c2d8fb] dark:active:bg-[#d3e3fd]
-        dark:text-primary-foreground
-        text-white shadow-xs
+        w-full min-h-12 rounded-xl text-sm font-semibold
+        bg-[#1677ed] hover:bg-[#1066d4] active:bg-[#105abc]
+        dark:bg-[#398df4] dark:hover:bg-[#287be1] dark:active:bg-[#216bc6]
+        text-white shadow-none
         transition-all duration-200
         cursor-pointer
-        disabled:opacity-60 disabled:cursor-not-allowed
+        disabled:opacity-100 disabled:bg-muted disabled:text-muted-foreground disabled:cursor-not-allowed
         relative overflow-hidden
       `}
     >
@@ -425,7 +425,7 @@ function BackButton({
       variant="ghost"
       disabled={disabled}
       onClick={onClick}
-      className="w-full h-9 rounded-full hover:bg-slate-100 dark:hover:bg-white/[0.05] flex gap-1.5 justify-center items-center text-xs font-medium text-[#0B57D0] dark:text-[#A8C7FA] transition-all duration-200 cursor-pointer"
+      className="w-full min-h-11 rounded-xl hover:bg-sky-500/5 flex gap-1.5 justify-center items-center text-sm font-medium text-[#1677ed] dark:text-sky-300 transition-colors cursor-pointer whitespace-normal"
     >
       <ArrowLeft className="h-3 w-3" />
       {label}
@@ -1506,15 +1506,15 @@ export default function AuthPage() {
   }
 
   return (
-    <div className="fixed inset-0 h-[100dvh] w-full overflow-hidden td-dot-canvas select-none flex flex-col justify-between items-center py-3 sm:py-6 px-4 relative">
-      <div className="absolute top-[max(calc(var(--safe-area-top,0px)+0.75rem),1.5rem)] sm:top-4 right-4 sm:right-4 z-30">
+    <div className="fixed inset-0 w-full overflow-y-auto overscroll-contain bg-[#f3f6fa] dark:bg-[#10151e] select-none flex flex-col items-center px-4 pt-[max(calc(var(--safe-area-top,0px)+12px),env(safe-area-inset-top,12px))] pb-[max(calc(var(--safe-area-bottom,0px)+12px),env(safe-area-inset-bottom,12px))]">
+      <div className="w-full max-w-[400px] flex justify-end shrink-0 z-30 mb-4">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              className="h-8 px-2.5 rounded-full text-xs font-medium text-muted-foreground hover:text-foreground bg-secondary/50 hover:bg-secondary/80 border border-border/40 transition-all flex items-center gap-1.5 cursor-pointer"
+              className="h-10 px-3 rounded-xl text-xs font-medium text-muted-foreground bg-card hover:bg-card/80 border border-border/60 flex items-center gap-1.5 cursor-pointer"
             >
               <Languages className="h-3.5 w-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
               <span>
@@ -1522,6 +1522,7 @@ export default function AuthPage() {
                   (l) => l.code === (i18n.resolvedLanguage || i18n.language)
                 )?.label ?? "Lang"}
               </span>
+              <ChevronDown className="size-3 opacity-60" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent
@@ -1553,24 +1554,24 @@ export default function AuthPage() {
         </DropdownMenu>
       </div>
 
-      <div className="my-auto w-full max-w-[340px] sm:max-w-[380px] flex flex-col items-center justify-center z-10">
-        <div className="flex flex-col items-center mb-3 sm:mb-4">
+      <div className="my-auto w-full max-w-[400px] shrink-0 flex flex-col items-center z-10 py-2">
+        <div className="flex flex-col items-center mb-5">
           <Link
             to="/drive/my-drive"
-            className="inline-flex items-center gap-2.5 group"
+            className="inline-flex flex-col items-center gap-2 group"
           >
             <img
               src="/teledrive.png"
               alt="TeleDrive"
-              className="h-8 w-8 sm:h-9 sm:w-9 object-contain transition-transform duration-200 group-hover:scale-105"
+              className="size-14 rounded-[18px] bg-card p-2 object-contain shadow-sm border border-border/40"
             />
-            <span className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+            <span className="text-[26px] font-bold tracking-tight text-foreground">
               TeleDrive
             </span>
           </Link>
         </div>
 
-        <div className="w-full bg-card border border-border rounded-2xl sm:rounded-3xl shadow-[0_4px_24px_rgba(0,0,0,0.05)] dark:shadow-[0_16px_44px_rgba(0,0,0,0.6)] p-4 sm:p-5 transition-all duration-300">
+        <div className="w-full min-w-0 bg-card border border-border/60 rounded-[24px] shadow-[0_10px_40px_rgba(26,43,75,0.06)] dark:shadow-none p-4 sm:p-6">
           {error && (
             <div className="mb-3">
               <ErrorBanner message={error} />
@@ -1579,7 +1580,7 @@ export default function AuthPage() {
 
           {(step === "phone" || step === "qr") && (
             <div className="space-y-3.5 animate-in fade-in duration-200">
-              <div className="flex bg-accent dark:bg-card p-1 rounded-full">
+              <div className="flex bg-muted p-1 rounded-xl">
                 <button
                   type="button"
                   onClick={() => {
@@ -1587,7 +1588,7 @@ export default function AuthPage() {
                     setError(null);
                   }}
                   className={cn(
-                    "flex-1 py-1.5 text-xs font-medium rounded-full transition-all flex items-center justify-center gap-1.5 cursor-pointer",
+                    "flex-1 min-h-10 px-2 text-sm font-medium rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer",
                     step === "phone"
                       ? "bg-white dark:bg-[#2C2D30] text-foreground shadow-xs font-semibold"
                       : "text-muted-foreground hover:text-foreground"
@@ -1600,7 +1601,7 @@ export default function AuthPage() {
                   type="button"
                   onClick={openQrStep}
                   className={cn(
-                    "flex-1 py-1.5 text-xs font-medium rounded-full transition-all flex items-center justify-center gap-1.5 cursor-pointer",
+                    "flex-1 min-h-10 px-2 text-sm font-medium rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer",
                     step === "qr"
                       ? "bg-white dark:bg-[#2C2D30] text-foreground shadow-xs font-semibold"
                       : "text-muted-foreground hover:text-foreground"
@@ -1614,10 +1615,10 @@ export default function AuthPage() {
               {step === "phone" && (
                 <form onSubmit={handleSendCode} className="space-y-3.5" noValidate>
                   <div className="text-center space-y-0.5">
-                    <h1 className="text-base sm:text-lg font-semibold text-foreground leading-tight">
+                    <h1 className="text-xl font-bold tracking-tight text-foreground leading-tight">
                       {t("phone.title")}
                     </h1>
-                    <p className="text-xs text-muted-foreground leading-relaxed">
+                    <p className="text-sm text-muted-foreground leading-relaxed">
                       {t("phone.subtitle")}
                     </p>
                   </div>
@@ -1687,10 +1688,10 @@ export default function AuthPage() {
               {step === "qr" && (
                 <div className="space-y-3.5 text-center">
                   <div className="space-y-0.5">
-                    <h1 className="text-base sm:text-lg font-semibold text-foreground leading-tight">
+                    <h1 className="text-xl font-bold tracking-tight text-foreground leading-tight">
                       {t("qr.title")}
                     </h1>
-                    <p className="text-xs text-muted-foreground leading-relaxed">
+                    <p className="text-sm text-muted-foreground leading-relaxed">
                       {t("qr.subtitle")}
                     </p>
                   </div>
@@ -1769,13 +1770,13 @@ export default function AuthPage() {
               noValidate
             >
               <div className="text-center space-y-0.5">
-                <div className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-accent dark:bg-[#1a2744] mb-1">
-                  <MessageSquare className="h-4 w-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                <div className="inline-flex items-center justify-center size-11 rounded-2xl bg-sky-500/10 mb-2">
+                  <MessageSquare className="size-5 text-[#1677ed] dark:text-sky-300" />
                 </div>
-                <h1 className="text-base sm:text-lg font-semibold text-foreground leading-tight">
+                <h1 className="text-xl font-bold tracking-tight text-foreground leading-tight">
                   {t("otp.title")}
                 </h1>
-                <p className="text-xs text-muted-foreground leading-relaxed">
+                <p className="text-sm text-muted-foreground leading-relaxed">
                   <Trans
                     t={t}
                     i18nKey="otp.subtitle"
@@ -1796,21 +1797,18 @@ export default function AuthPage() {
               </div>
 
               {deliveryType === "app" ? (
-                <div className="p-3 rounded-2xl bg-sky-500/[0.08] dark:bg-sky-400/[0.08] text-left border border-sky-500/20 animate-in fade-in duration-200 space-y-2">
+                <div className="p-3 rounded-2xl bg-[#eff7ff] dark:bg-sky-950/30 text-left border border-sky-500/10 space-y-2">
                   <div className="flex items-start gap-2.5">
                     <div className="w-7 h-7 rounded-xl bg-sky-500/20 dark:bg-sky-400/20 flex items-center justify-center shrink-0 mt-0.5">
                       <Send className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-xs font-bold text-sky-950 dark:text-sky-100">
+                        <span className="text-sm font-semibold text-sky-950 dark:text-sky-100">
                           {t("otp.delivery.appTitle")}
                         </span>
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-800 dark:text-sky-300">
-                          {t("otp.delivery.appBadge")}
-                        </span>
                       </div>
-                      <p className="text-[11px] text-sky-800/90 dark:text-sky-200/80 leading-relaxed mt-0.5">
+                      <p className="text-xs text-sky-900/80 dark:text-sky-200/80 leading-relaxed mt-1">
                         {t("otp.delivery.appDesc")}
                       </p>
                     </div>
@@ -1819,7 +1817,7 @@ export default function AuthPage() {
                     type="button"
                     disabled={openingTelegram}
                     onClick={() => handleOpenTelegram("tg://resolve?domain=telegram")}
-                    className="flex items-center justify-center gap-2 w-full py-2 px-3 rounded-xl bg-primary hover:bg-primary/85 active:bg-primary/75 dark:bg-primary dark:hover:bg-[#c2d8fb] dark:text-primary-foreground text-primary-foreground text-xs font-medium shadow-xs transition-all cursor-pointer disabled:opacity-60"
+                    className="flex items-center justify-center gap-2 w-full min-h-10 px-3 rounded-xl bg-card border border-sky-500/20 text-[#1677ed] dark:text-sky-300 text-sm font-semibold transition-colors hover:bg-sky-500/10 cursor-pointer disabled:opacity-60"
                   >
                     {openingTelegram ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1918,9 +1916,7 @@ export default function AuthPage() {
               ) : null}
 
               <div
-                className={`flex justify-center ${
-                  codeLength >= 6 ? "gap-1 sm:gap-1.5" : "gap-1.5 sm:gap-2"
-                }`}
+                className="flex justify-center gap-2 w-full py-1"
               >
                 {otp.map((digit, idx) => (
                   <OtpBox
@@ -1972,7 +1968,8 @@ export default function AuthPage() {
                 <button
                   type="button"
                   onClick={openQrStep}
-                  className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#0B57D0] dark:text-[#A8C7FA] hover:bg-[#0B57D0]/10 dark:hover:bg-[#A8C7FA]/10 py-1 px-3 rounded-full transition-colors cursor-pointer"
+                  disabled={loading}
+                  className="inline-flex min-h-11 items-center justify-center gap-2 text-xs text-center font-medium text-[#1677ed] dark:text-sky-300 hover:bg-sky-500/5 py-2 px-2 rounded-xl transition-colors cursor-pointer"
                 >
                   <QrCode className="h-3.5 w-3.5" />
                   <span>{t("otp.tryQr")}</span>
@@ -1987,12 +1984,12 @@ export default function AuthPage() {
                 <div className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-purple-500/10 dark:bg-purple-400/10 text-purple-600 dark:text-purple-400 mb-1">
                   <Mail className="h-4 w-4" />
                 </div>
-                <h1 className="text-base sm:text-lg font-semibold text-foreground leading-tight">
+                <h1 className="text-xl font-bold tracking-tight text-foreground leading-tight">
                   {emailStage === "address"
                     ? t("emailSetup.title")
                     : t("emailSetup.codeTitle")}
                 </h1>
-                <p className="text-xs text-muted-foreground leading-relaxed">
+                <p className="text-sm text-muted-foreground leading-relaxed">
                   {emailStage === "address"
                     ? t("emailSetup.subtitle")
                     : t("emailSetup.codeSubtitle", {
@@ -2098,10 +2095,10 @@ export default function AuthPage() {
                 <div className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-amber-500/10 dark:bg-amber-400/10 text-amber-600 dark:text-amber-400 mb-1">
                   <Lock className="h-4 w-4" />
                 </div>
-                <h1 className="text-base sm:text-lg font-semibold text-foreground leading-tight">
+                <h1 className="text-xl font-bold tracking-tight text-foreground leading-tight">
                   {t("password.title")}
                 </h1>
-                <p className="text-xs text-muted-foreground leading-relaxed">
+                <p className="text-sm text-muted-foreground leading-relaxed">
                   {t("password.subtitle")}
                 </p>
               </div>
@@ -2166,7 +2163,7 @@ export default function AuthPage() {
           {step === "bootstrap" && (
             <div className="space-y-3 py-2 text-center animate-in fade-in duration-200">
               <div>
-                <h1 className="text-base sm:text-lg font-semibold text-foreground">
+                <h1 className="text-xl font-bold tracking-tight text-foreground">
                   {t("bootstrap.title")}
                 </h1>
                 <p className="text-xs text-muted-foreground mt-0.5">
@@ -2363,11 +2360,11 @@ export default function AuthPage() {
           )}
 
           {step !== "bootstrap" && (
-            <div className="mt-3 flex justify-center">
+            <div className="mt-2 pt-2 border-t border-border/50 flex justify-center">
               <button
                 type="button"
                 onClick={handleCopyDiagnostics}
-                className="inline-flex items-center gap-1 text-[10px] font-medium text-muted-foreground/70 hover:text-foreground transition-colors cursor-pointer"
+                className="inline-flex min-h-9 items-center justify-center gap-1.5 text-[11px] font-medium text-muted-foreground/80 hover:text-foreground transition-colors cursor-pointer"
               >
                 <Copy className="h-3 w-3" />
                 <span>{t("diagnostics.copy")}</span>
@@ -2383,8 +2380,9 @@ export default function AuthPage() {
         )}
       </div>
 
-      <footer className="w-full text-center z-10 shrink-0">
-        <p className="text-[10px] text-muted-foreground/60">
+      <footer className="w-full text-center z-10 shrink-0 mt-5">
+        <p className="flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground/80">
+          <ShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />
           {t("footer", { version: APP_VERSION })}
         </p>
       </footer>

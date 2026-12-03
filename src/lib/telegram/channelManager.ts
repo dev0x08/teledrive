@@ -241,6 +241,7 @@ export async function listEligibleStorageChannels(): Promise<EligibleChannel[]> 
         if (seenIds.has(idStr)) continue;
         seenIds.add(idStr);
 
+        if (dialog.title === "TeleDrive Private Vault") continue;
         const entity = dialog.entity as any;
         const isCreator = Boolean(entity?.creator);
         const canPost = isCreator || Boolean(entity?.adminRights?.postMessages) || Boolean(dialog.isGroup);
@@ -276,6 +277,7 @@ export async function setCustomStorageChannel(
   if (!peer) {
     throw new Error("Channel not found. Make sure the channel exists and you have access.");
   }
+  if ("title" in peer && peer.title === "TeleDrive Private Vault") throw new Error("Private vault cannot be used as normal storage");
 
   const phoneKey = channelIdKey(phone);
   let peerId: string;
