@@ -80,37 +80,42 @@ describe("useAppLockStore", () => {
   });
 
   it("sets custom PIN and verifies unlockWithPasscode", async () => {
-    const success = await useAppLockStore.getState().setCustomPasscode("1357", "pin");
+    const success = await useAppLockStore.getState().setCustomPasscode("135790", "pin");
     expect(success).toBe(true);
 
     useAppLockStore.getState().lockNow();
     expect(useAppLockStore.getState().isLocked).toBe(true);
 
     // Wrong PIN
-    const wrongRes = await useAppLockStore.getState().unlockWithPasscode("9999");
+    const wrongRes = await useAppLockStore.getState().unlockWithPasscode("999999");
     expect(wrongRes.success).toBe(false);
     expect(wrongRes.error).toBe("invalid_passcode");
     expect(useAppLockStore.getState().isLocked).toBe(true);
     expect(useAppLockStore.getState().failedAttempts).toBe(1);
 
     // Correct PIN
-    const rightRes = await useAppLockStore.getState().unlockWithPasscode("1357");
+    const rightRes = await useAppLockStore.getState().unlockWithPasscode("135790");
     expect(rightRes.success).toBe(true);
     expect(useAppLockStore.getState().isLocked).toBe(false);
     expect(useAppLockStore.getState().failedAttempts).toBe(0);
   });
 
-  it("handles 6-digit PIN with dynamic length", async () => {
-    const success = await useAppLockStore.getState().setCustomPasscode("123456", "pin");
+  it.each(["123456", "01234567"])("handles PIN %s with dynamic length", async (pin) => {
+    const success = await useAppLockStore.getState().setCustomPasscode(pin, "pin");
     expect(success).toBe(true);
-    expect(useAppLockStore.getState().pinLength).toBe(6);
+    expect(useAppLockStore.getState().pinLength).toBe(pin.length);
 
     useAppLockStore.getState().lockNow();
     expect(useAppLockStore.getState().isLocked).toBe(true);
 
-    const rightRes = await useAppLockStore.getState().unlockWithPasscode("123456");
+    const rightRes = await useAppLockStore.getState().unlockWithPasscode(pin);
     expect(rightRes.success).toBe(true);
     expect(useAppLockStore.getState().isLocked).toBe(false);
+  });
+
+  it.each(["1234", "12345", "1234567", "123456789", "abcdef"])("rejects new invalid PIN %s", async (pin) => {
+    expect(await useAppLockStore.getState().setCustomPasscode(pin, "pin")).toBe(false);
+    expect(useAppLockStore.getState().storedConfig).toBeNull();
   });
 
   it("disables app lock cleanly", async () => {
