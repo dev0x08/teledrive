@@ -312,7 +312,8 @@
       "updateAvailableDesc": "TeleDrive v{{version}} is available for download.",
       "checkFailed": "Unable to check for updates.",
       "checkFailedDesc": "Please check your connection or visit GitHub releases."
-    }
+    },
+    "upstreamThanks": "Many thanks to senapati484 and the contributors for developing and sharing TeleDrive. This app is a personal rebuild of the original open-source project."
   },
   "encryption": {
     "title": "Zero-Knowledge Encryption (E2EE)",
@@ -397,7 +398,6 @@
       "privacyShield": "Window Privacy Shield",
       "privacyShieldDesc": "Obfuscate content preview in Mission Control, Alt-Tab, and mobile recents."
     },
-    "shortcutHint": "Tip: You can quickly lock TeleDrive at any time by pressing Cmd+L (macOS) or Ctrl+L (Windows/Linux).",
     "toasts": {
       "enabled": "App lock enabled!",
       "disabled": "App lock disabled.",
