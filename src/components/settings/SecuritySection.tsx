@@ -29,6 +29,7 @@ export default function SecuritySection() {
   const biometricsAvailable = useAppLockStore((s) => s.biometricsAvailable);
   const BioIcon = biometryType === "face_id" ? ScanFace : Fingerprint;
   const enabled = useAppLockStore((s) => s.enabled);
+  const fallbackEnabled = useAppLockStore(s => Boolean(s.storedConfig?.allowBiometricFallback));
   const mode = useAppLockStore((s) => s.mode);
   const autoLockMinutes = useAppLockStore((s) => s.autoLockMinutes);
   const lockOnMinimize = useAppLockStore((s) => s.lockOnMinimize);
@@ -250,6 +251,10 @@ export default function SecuritySection() {
             </div>
           </div>
 
+          {mode === "custom_passcode" && biometricsAvailable && <div className="rounded-xl border border-border bg-card p-4 flex items-center justify-between gap-3">
+            <div><p className="font-medium text-sm">{t("security.advanced.biometricFallback")}</p><p className="text-xs text-muted-foreground">{t("security.advanced.biometricHint")}</p></div>
+            <button type="button" role="switch" aria-checked={fallbackEnabled} aria-label={t("security.advanced.biometricFallback")} className={cn("relative w-11 h-6 rounded-full shrink-0",fallbackEnabled?"bg-primary":"bg-muted-foreground/40")} onClick={()=>void updateSettings({allowBiometricFallback:!fallbackEnabled})}><span className={cn("absolute top-1 left-1 size-4 rounded-full bg-white transition-transform",fallbackEnabled&&"translate-x-5")}/></button>
+          </div>}
           {/* Auto-Lock Cadence Settings */}
           <div className="p-4 sm:p-5 rounded-2xl border border-slate-200/90 dark:border-white/[0.08] bg-white dark:bg-card shadow-xs space-y-4">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#747775] dark:text-[#8e918f]">
