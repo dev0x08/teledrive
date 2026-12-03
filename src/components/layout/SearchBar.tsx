@@ -68,7 +68,7 @@ export default function SearchBar({ autoFocus, onBlur }: { autoFocus?: boolean; 
         className={`relative flex items-center w-full h-10 md:h-12 transition-all duration-200 rounded-full px-3.5 md:px-4.5 border ${
           isFocused
             ? "bg-white dark:bg-card border-transparent shadow-[0_1px_3px_0_rgba(60,64,67,0.3),0_4px_8px_3px_rgba(60,64,67,0.15)] dark:shadow-[0_1px_3px_0_rgba(0,0,0,0.6)] ring-1 ring-black/5 dark:ring-white/5"
-            : "bg-[#edf2fc] hover:bg-[#e1e8f5] dark:bg-secondary dark:hover:bg-muted border-transparent shadow-xs"
+            : "bg-accent hover:bg-[#e1e8f5] dark:bg-secondary dark:hover:bg-muted border-transparent shadow-xs"
         }`}
       >
         <Search className="h-4.5 w-4.5 md:h-5 md:w-5 text-[#444746] dark:text-[#c4c7c5] mr-2 md:mr-3 shrink-0" />
@@ -119,7 +119,7 @@ export default function SearchBar({ autoFocus, onBlur }: { autoFocus?: boolean; 
                     onMouseDown={(e) => e.preventDefault()} // prevent input blur from unmounting suggestions prematurely
                     onClick={() => handleQuickResultClick(file)}
                     onDoubleClick={() => handleQuickResultClick(file)}
-                    className="flex items-center gap-3 px-4 py-2.5 hover:bg-[#f0f4f9] dark:hover:bg-muted cursor-pointer transition-colors"
+                    className="flex items-center gap-3 px-4 py-2.5 hover:bg-accent dark:hover:bg-muted cursor-pointer transition-colors"
                   >
                     <FileIcon name={file.name} mime={file.mime} size="sm" className="p-0.5 rounded shrink-0" />
                     <div className="flex-1 min-w-0">
