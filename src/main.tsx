@@ -13,6 +13,11 @@ import { initPlatform } from "./lib/platform";
 logger.log("main.tsx: Loaded entrypoint script");
 initPlatform();
 
+// Fail closed: WKWebView native confirmation may return before the user
+// answers. All application confirmation must use explicit in-app buttons.
+// An overlooked legacy synchronous confirmation must NEVER authorize work.
+window.confirm = () => { logger.warn("Blocked legacy synchronous confirmation"); return false; };
+
 // Mount React immediately to prevent blank white screens
 const rootElement = document.getElementById("root");
 if (rootElement) {

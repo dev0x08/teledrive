@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ArrowDownToLine, ArrowUpFromLine, ArrowDownUp, History, CheckCircle2, XCircle, Pause, Play, X, RefreshCw, Clock, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { useConfirmAction } from "@/components/ui/use-confirm-action";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 import { useFileStore } from "@/stores/fileStore";
@@ -30,6 +31,7 @@ export default function TransferCenterPage(){
  const uploads=useFileStore(s=>s.uploadQueue);
  const downloads=useTransferStore(s=>s.downloads);
  const history=useLocalHistory("transfer");
+ const confirmation=useConfirmAction();
  const [view,setView]=useState<"current"|"history">("current");
  const [direction,setDirection]=useState<Direction>("all");
  const rows:Row[]=[
@@ -57,7 +59,7 @@ export default function TransferCenterPage(){
  const status=(s:string)=>t("transferCenter.states."+s);
  const empty=(isHistory:boolean)=><div className="rounded-2xl border border-border bg-card px-4 py-12 flex flex-col items-center gap-3 text-center"><div className="size-14 rounded-2xl bg-muted flex items-center justify-center text-muted-foreground">{isHistory?<History className="size-7"/>:<ArrowDownUp className="size-7"/>}</div><p className="text-sm font-medium">{t(isHistory?"transferCenter.emptyHistory":"transferCenter.emptyCurrent")}</p></div>;
  return <section className="p-4 sm:p-6 space-y-4 max-w-3xl mx-auto">
-  <header className="flex items-center justify-between"><h1 className="text-xl font-semibold">{t("smart.transfers")}</h1>{view==="history"&&<Button size="icon" variant="ghost" disabled={!history.length} aria-label={t("settings:security.advanced.clearHistory")} onClick={()=>{if(account&&window.confirm(t("settings:security.advanced.clearConfirm")))try{clearHistory(account,"transfer");}catch{toast.error(t("transferCenter.clearFailed"));}}}><Trash2 className="size-5"/></Button>}</header>
+  <header className="flex items-center justify-between"><h1 className="text-xl font-semibold">{t("smart.transfers")}</h1>{view==="history"&&<Button size="icon" variant="ghost" disabled={!history.length} aria-label={t("settings:security.advanced.clearHistory")} type="button" onClick={()=>{if(account)confirmation.request({title:t("settings:security.advanced.clearHistory"),description:t("settings:security.advanced.clearConfirm"),label:t("settings:security.advanced.clearHistory"),run:()=>{try{clearHistory(account,"transfer");}catch{toast.error(t("transferCenter.clearFailed"));}}});}}><Trash2 className="size-5"/></Button>}</header>
   <div className="grid grid-cols-2 gap-3">
    <div className="rounded-2xl border border-border bg-card p-3 flex items-center gap-3"><div className="size-10 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-300 flex items-center justify-center"><ArrowDownUp className="size-5"/></div><div><p className="text-xs text-muted-foreground">{t("transferCenter.inProgress")}</p><p className="text-xl font-semibold tabular-nums">{active.length}</p></div></div>
    <div className="rounded-2xl border border-border bg-card p-3 flex items-center gap-3"><div className="size-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 flex items-center justify-center"><CheckCircle2 className="size-5"/></div><div><p className="text-xs text-muted-foreground">{t("transferCenter.completed")}</p><p className="text-xl font-semibold tabular-nums">{completed}</p></div></div>
@@ -71,5 +73,6 @@ export default function TransferCenterPage(){
    {r.error&&r.status==="error"&&<p className="text-xs text-red-600 dark:text-red-400 break-words">{r.error}</p>}
    <div className="flex justify-end gap-2">{r.actions.map((a,i)=><Button key={i} variant="outline" size="sm" className="rounded-lg min-h-9 gap-1.5" onClick={a.run}><a.icon className="size-4"/>{a.label}</Button>)}</div>
   </article>)}</div>:empty(false)):(records.length?<div className="divide-y divide-border rounded-2xl border border-border bg-card">{records.map(r=><div key={r.id+":"+r.status} className="p-3 flex items-center gap-3"><div className="size-10 rounded-xl bg-muted flex items-center justify-center shrink-0">{r.kind==="upload"?<ArrowUpFromLine className="size-5"/>:<ArrowDownToLine className="size-5"/>}</div><div className="flex-1 min-w-0"><p className="text-sm font-medium">{t(r.kind==="upload"?"transfers.uploads":"transfers.downloads")}</p><p className="text-xs text-muted-foreground">{new Date(r.at).toLocaleString(i18n.language)}{typeof r.size==="number"?" · "+bytes(r.size):""}</p></div><span className={cn("flex items-center gap-1 text-xs",r.status==="done"?"text-emerald-600 dark:text-emerald-400":r.status==="error"?"text-red-600 dark:text-red-400":"text-muted-foreground")}>{r.status==="done"?<CheckCircle2 className="size-4"/>:<XCircle className="size-4"/>}{status(r.status)}</span></div>)}</div>:empty(true))}
+ {confirmation.dialog}
  </section>;
 }
