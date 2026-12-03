@@ -198,6 +198,9 @@
     "saveFailed": "Unable to save tag",
     "transfers": "Transfers",
     "noTransfers": "No transfers yet",
-    "remaining": "{{time}} remaining"
+    "remaining": "{{time}} remaining",
+    "notifyOn": "Enable completion notifications",
+    "notifyOff": "Disable completion notifications",
+    "notifyUnavailable": "Native notifications are currently available on iOS only."
   }
 }
