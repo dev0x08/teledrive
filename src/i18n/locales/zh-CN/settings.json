@@ -234,7 +234,9 @@
       "failed": "无法恢复文件",
       "cancel": "取消",
       "scanningHint": "正在存储频道中查找未编入索引的文件和较早的目录快照…",
-      "rateLimited": "已达到 Telegram 速率限制 — {{seconds}}秒后重试…"
+      "rateLimited": "已达到 Telegram 速率限制 — {{seconds}}秒后重试…",
+      "scan": "扫描 Telegram 文件",
+      "scanSummary": "已扫描 {{count}} 条频道消息。"
     }
   },
   "about": {
