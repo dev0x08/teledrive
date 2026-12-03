@@ -1,0 +1,24 @@
+{
+  "starPrompt": {
+    "title": "Bạn thích TeleDrive? ✨",
+    "description": "Nếu TeleDrive giúp bạn tiết kiệm thời gian hoặc chi phí lưu trữ, hãy tặng một ⭐ trên GitHub để nhiều người biết đến ứng dụng và giúp dự án tiếp tục phát triển.",
+    "starButton": "⭐ Gắn sao trên GitHub",
+    "maybeLater": "Để sau",
+    "dontAskAgain": "Không hỏi lại"
+  },
+  "whatsNew": {
+    "title": "Có gì mới trong TeleDrive",
+    "badge": "v{{version}}",
+    "features": [
+      "Kho lưu trữ đa tài khoản ổn định — Tự tạo kho riêng biệt cho từng tài khoản, phiên và thiết bị",
+      "Truyền đa phân đoạn trên 2/4 GB có thể tiếp tục — Tiếp tục từ điểm lưu, tự chia tệp và chống trùng lặp bằng SHA-256 mà không cần tải lên",
+      "Khởi động nhanh và truyền song song 3 luồng — Bộ nhớ đệm IndexedDB không chặn, danh mục v3 và tải xuống MTProto song song",
+      "Xem trước đa định dạng và ảnh thu nhỏ dạng lưới — DOCX, ODT, RTF, EPUB, XLSX/ODS, PPTX/ODP, ZIP/TAR, HTML và ảnh thu nhỏ PDF/video",
+      "Đồng bộ đa nền tảng cải tiến — Tối ưu hiệu năng Tauri v2 và đồng nhất tính năng giữa các ngôn ngữ"
+    ],
+    "starCta": "Bạn thích bản cập nhật? Hãy tặng chúng tôi một ⭐",
+    "starButton": "⭐ Gắn sao trên GitHub",
+    "close": "Đóng",
+    "subtitle": "Điểm nổi bật trong TeleDrive v0.1.4"
+  }
+}

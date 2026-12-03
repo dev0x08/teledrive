@@ -1619,9 +1619,9 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
       )}
 
       {/* Filters and Sorting: Google Drive filter chips & sort */}
-      <div className="flex items-center justify-between gap-2 py-0.5 shrink-0 select-none">
+      <div className={cn("flex gap-2 py-1 shrink-0 select-none", isMobile ? "flex-col items-stretch" : "items-center justify-between flex-wrap")}>
         {/* Category Filter Chips */}
-        <div className="flex-1 min-w-0 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar scroll-smooth py-0.5">
+        <div className={cn("min-w-0 flex items-center gap-2 py-1", isMobile ? "w-full flex-nowrap overflow-x-auto overscroll-x-contain no-scrollbar" : "flex-1 flex-wrap")}>
           {[
             { value: "All", labelKey: "browser.filters.all" },
             { value: "Documents", labelKey: "browser.filters.documents" },
@@ -1634,9 +1634,10 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
               <button
                 key={filter}
                 type="button"
+                aria-pressed={isActive}
                 onClick={() => setFilterType(filter)}
                 className={cn(
-                  "px-3 py-1.5 sm:px-3.5 text-xs font-medium rounded-lg border transition-all duration-150 cursor-pointer whitespace-nowrap active:scale-95 inline-flex items-center gap-1.5 shrink-0 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B57D0]/50 dark:focus-visible:ring-[#8ab4f8]/50 focus-visible:ring-offset-1 focus-visible:ring-offset-background",
+                  "min-h-11 px-3 py-2 sm:min-h-8 sm:px-3.5 text-sm sm:text-xs font-medium rounded-lg border transition-all duration-150 cursor-pointer whitespace-nowrap active:scale-95 inline-flex items-center gap-1.5 shrink-0 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B57D0]/50 dark:focus-visible:ring-[#8ab4f8]/50 focus-visible:ring-offset-1 focus-visible:ring-offset-background",
                   isActive
                     ? "bg-[#c2e7ff] text-[#001d35] border-transparent font-semibold dark:bg-[#004a77] dark:text-[#c2e7ff] shadow-xs"
                     : "bg-white dark:bg-[#161719] border-slate-300/70 dark:border-white/[0.04] text-[#444746] dark:text-[#c4c7c5] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124] hover:text-[#1f1f1f] dark:hover:text-[#e3e3e3]"
@@ -1655,7 +1656,7 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
                 type="button"
                 aria-label={t("browser.filters.dateLabel", "Filter by date")}
                 className={cn(
-                  "px-2.5 py-1.5 sm:px-3 text-xs font-medium rounded-lg border transition-all duration-150 cursor-pointer whitespace-nowrap active:scale-95 inline-flex items-center gap-1.5 shrink-0 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B57D0]/50 dark:focus-visible:ring-[#8ab4f8]/50 focus-visible:ring-offset-1 focus-visible:ring-offset-background",
+                  "min-h-11 px-3 py-2 sm:min-h-8 sm:px-3 text-sm sm:text-xs font-medium rounded-lg border transition-all duration-150 cursor-pointer whitespace-nowrap active:scale-95 inline-flex items-center gap-1.5 shrink-0 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B57D0]/50 dark:focus-visible:ring-[#8ab4f8]/50 focus-visible:ring-offset-1 focus-visible:ring-offset-background",
                   dateRangeFilter !== "all"
                     ? "bg-[#c2e7ff] text-[#001d35] border-transparent font-semibold dark:bg-[#004a77] dark:text-[#c2e7ff] shadow-xs"
                     : "bg-white dark:bg-[#161719] border-slate-300/70 dark:border-white/[0.04] text-[#444746] dark:text-[#c4c7c5] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124] hover:text-[#1f1f1f] dark:hover:text-[#e3e3e3]"
@@ -1685,7 +1686,7 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
                 <DropdownMenuItem
                   key={opt.value}
                   onClick={() => setDateRangeFilter(opt.value)}
-                  className="text-xs rounded-lg cursor-pointer flex items-center justify-between"
+                  className="min-h-11 sm:min-h-8 text-sm rounded-lg cursor-pointer flex items-center justify-between"
                 >
                   <span>{opt.label}</span>
                   {dateRangeFilter === opt.value && <Check className="h-3.5 w-3.5" />}
@@ -1701,7 +1702,7 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
                 type="button"
                 aria-label={t("browser.filters.sizeLabel", "Filter by size")}
                 className={cn(
-                  "px-2.5 py-1.5 sm:px-3 text-xs font-medium rounded-lg border transition-all duration-150 cursor-pointer whitespace-nowrap active:scale-95 inline-flex items-center gap-1.5 shrink-0 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B57D0]/50 dark:focus-visible:ring-[#8ab4f8]/50 focus-visible:ring-offset-1 focus-visible:ring-offset-background",
+                  "min-h-11 px-3 py-2 sm:min-h-8 sm:px-3 text-sm sm:text-xs font-medium rounded-lg border transition-all duration-150 cursor-pointer whitespace-nowrap active:scale-95 inline-flex items-center gap-1.5 shrink-0 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B57D0]/50 dark:focus-visible:ring-[#8ab4f8]/50 focus-visible:ring-offset-1 focus-visible:ring-offset-background",
                   sizeRangeFilter !== "all"
                     ? "bg-[#c2e7ff] text-[#001d35] border-transparent font-semibold dark:bg-[#004a77] dark:text-[#c2e7ff] shadow-xs"
                     : "bg-white dark:bg-[#161719] border-slate-300/70 dark:border-white/[0.04] text-[#444746] dark:text-[#c4c7c5] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124] hover:text-[#1f1f1f] dark:hover:text-[#e3e3e3]"
@@ -1731,7 +1732,7 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
                 <DropdownMenuItem
                   key={opt.value}
                   onClick={() => setSizeRangeFilter(opt.value)}
-                  className="text-xs rounded-lg cursor-pointer flex items-center justify-between"
+                  className="min-h-11 sm:min-h-8 text-sm rounded-lg cursor-pointer flex items-center justify-between"
                 >
                   <span>{opt.label}</span>
                   {sizeRangeFilter === opt.value && <Check className="h-3.5 w-3.5" />}
@@ -1748,7 +1749,7 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
                 setSizeRangeFilter("all");
               }}
               aria-label={t("browser.filters.clear", "Clear filters")}
-              className="px-2 py-1.5 text-xs font-medium rounded-lg text-[#0b57d0] dark:text-[#a8c7fa] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124] cursor-pointer whitespace-nowrap inline-flex items-center gap-1 shrink-0"
+              className="min-h-11 px-2 py-2 text-sm font-medium rounded-lg text-[#0b57d0] dark:text-[#a8c7fa] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124] cursor-pointer whitespace-nowrap inline-flex items-center gap-1 shrink-0"
             >
               <X className="h-3.5 w-3.5" />
               <span>{t("browser.filters.clear", "Clear")}</span>
@@ -1757,14 +1758,14 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
         </div>
 
         {/* Sort Dropdown & Mobile Controls */}
-        <div className="flex items-center gap-1 shrink-0">
+        <div className={cn("flex items-center gap-2 shrink-0", isMobile && "justify-end border-t border-border pt-2")}>
           {/* Mobile Empty Trash button */}
           {isMobile && mode === "trash" && displayFiles.length > 0 && (
             <Button
               variant="outline"
               size="sm"
               onClick={() => setEmptyTrashDialogOpen(true)}
-              className="h-8.5 rounded-lg text-xs border-red-300 text-red-600 dark:border-red-900/60 dark:text-red-400 px-2 cursor-pointer"
+              className="h-11 rounded-lg text-xs border-red-300 text-red-600 dark:border-red-900/60 dark:text-red-400 px-2 cursor-pointer"
               title={t("browser.emptyTrashButton")}
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -1776,7 +1777,7 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-8.5 sm:h-8 rounded-lg text-xs font-medium text-[#444746] dark:text-[#c4c7c5] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124] border border-slate-300/70 dark:border-white/[0.04] px-2.5 sm:px-3 flex items-center gap-1.5 cursor-pointer shrink-0"
+                className="h-11 sm:h-8 rounded-lg text-xs font-medium text-[#444746] dark:text-[#c4c7c5] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124] border border-slate-300/70 dark:border-white/[0.04] px-2.5 sm:px-3 flex items-center gap-1.5 cursor-pointer shrink-0"
               >
                 <ArrowUpDown className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">{t("browser.sort.label", { sort: sortLabel })}</span>
@@ -1815,7 +1816,7 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
               variant="ghost"
               size="icon"
               onClick={() => setViewMode(viewMode === "grid" ? "list" : "grid")}
-              className="h-8.5 w-8.5 rounded-lg border border-slate-300/70 dark:border-white/[0.04] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124] text-[#444746] dark:text-[#c4c7c5] cursor-pointer shrink-0"
+              className="h-11 w-11 rounded-lg border border-slate-300/70 dark:border-white/[0.04] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124] text-[#444746] dark:text-[#c4c7c5] cursor-pointer shrink-0"
               title={viewMode === "grid" ? t("browser.switchToListView") : t("browser.switchToGridView")}
             >
               {viewMode === "grid" ? (

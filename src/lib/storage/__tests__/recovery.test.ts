@@ -197,6 +197,25 @@ describe("scanIndexHistory", () => {
     });
   });
 
+  it("discovers direct Telegram documents without captions and excludes internal parts", async () => {
+    const document = {
+      mimeType: "application/pdf", size: 123,
+      attributes: [{ className: "DocumentAttributeFilename", fileName: "report.pdf" }],
+    };
+    fake.messages = [
+      { id: 10, message: "", media: { document } },
+      { id: 11, message: "My report", media: { document } },
+      { id: 12, message: "teledrive_file_part:{}", media: { document } },
+      { id: 13, message: "teledrive_index gz:test", media: { document } },
+    ];
+    const report = await scanIndexHistory(CHANNEL);
+    expect(report.recoverable.map(r => r.file.name).sort()).toEqual([
+      "report (10).pdf", "report (11).pdf",
+    ]);
+    expect(report.recoverable.every(r => r.file.folderPath === "/Telegram Imports")).toBe(true);
+    expect(useFileStore.getState().files).toEqual([]);
+  });
+
   it("merges duplicate content across epochs exactly once", async () => {
     const first = file("first", { name: "same.mp4", size: 42, messageId: 10 });
     const second = file("second", { name: "same.mp4", size: 42, messageId: 20 });

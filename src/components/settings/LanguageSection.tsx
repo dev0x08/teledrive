@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 export default function LanguageSection() {
   const { t, i18n } = useTranslation(["settings", "common"]);
 
-  const currentLanguage = i18n.resolvedLanguage || i18n.language || "en";
+  const currentLanguage = i18n.resolvedLanguage || i18n.language || "vi";
 
   return (
     <div className="space-y-6 select-none">

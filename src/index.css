@@ -11,8 +11,9 @@ html.teledrive-privacy-shield #root {
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --font-heading: 'Google Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-sans: 'Google Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-heading: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -68,41 +69,41 @@ html.teledrive-privacy-shield #root {
 }
 
 :root {
-  /* Google Drive Light Theme Tokens */
-  --background: #f8fafd;            /* Google Drive ambient canvas */
-  --foreground: #1f1f1f;            /* Google Material on-surface */
+  /* TeleDrive website-inspired neutral design tokens */
+  --background: #fafafa;            /* Google Drive ambient canvas */
+  --foreground: #111111;            /* Google Material on-surface */
   --surface: #ffffff;               /* File list container sheet */
   --card: #ffffff;
-  --card-foreground: #1f1f1f;
+  --card-foreground: #111111;
   --popover: #ffffff;
-  --popover-foreground: #1f1f1f;
-  --primary: #0b57d0;               /* Signature Google Drive blue */
+  --popover-foreground: #111111;
+  --primary: #111111;               /* Signature Google Drive blue */
   --primary-foreground: #ffffff;
-  --secondary: #edf2fc;             /* Google Drive light pill / search */
-  --secondary-foreground: #041e49;
-  --muted: #f0f4f9;                 /* Soft neutral container */
-  --muted-foreground: #444746;      /* Material 3 on-surface-variant */
-  --accent: #c2e7ff;                /* Active navigation pill light blue */
-  --accent-foreground: #001d35;      /* Deep navy ink on active pill */
+  --secondary: #f5f5f5;             /* Google Drive light pill / search */
+  --secondary-foreground: #222222;
+  --muted: #f4f4f5;                 /* Soft neutral container */
+  --muted-foreground: #525252;      /* Material 3 on-surface-variant */
+  --accent: #eaeaea;                /* Active navigation pill light blue */
+  --accent-foreground: #171717;      /* Deep navy ink on active pill */
   --destructive: #b3261e;
-  --border: #e0e3e7;
-  --input: #edf2fc;
-  --ring: #0b57d0;
-  --chart-1: #0b57d0;
+  --border: #dedede;
+  --input: #f5f5f5;
+  --ring: #2563eb;
+  --chart-1: #111111;
   --chart-2: #1e8e3e;
   --chart-3: #f9ab00;
   --chart-4: #d93025;
   --chart-5: #a142f4;
-  --radius: 0.75rem;
+  --radius: 1rem;
 
-  --sidebar: #f8fafd;
-  --sidebar-foreground: #1f1f1f;
-  --sidebar-primary: #0b57d0;
+  --sidebar: #fafafa;
+  --sidebar-foreground: #111111;
+  --sidebar-primary: #111111;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #c2e7ff;
-  --sidebar-accent-foreground: #001d35;
+  --sidebar-accent: #eaeaea;
+  --sidebar-accent-foreground: #171717;
   --sidebar-border: transparent;
-  --sidebar-ring: #0b57d0;
+  --sidebar-ring: #2563eb;
 
   --sidebar-width: 256px;
   --topbar-height: 64px;
@@ -133,19 +134,19 @@ html.teledrive-privacy-shield #root {
   --card-foreground: #e3e3e3;
   --popover: #141518;               /* Popover / dropdown */
   --popover-foreground: #e3e3e3;
-  --primary: #a8c7fa;               /* Google Blue Dark variant */
-  --primary-foreground: #003258;
+  --primary: #f5f5f5;               /* Google Blue Dark variant */
+  --primary-foreground: #151515;
   --secondary: #141414;             /* Secondary surface (search pills, tags) */
   --secondary-foreground: #c4c7c5;
   --muted: #141414;                 /* Muted containers */
   --muted-foreground: #8e918f;
-  --accent: #004a77;                /* Google active dark blue pill */
-  --accent-foreground: #c2e7ff;
+  --accent: #292929;                /* Google active dark blue pill */
+  --accent-foreground: #f5f5f5;
   --destructive: #f2b8b5;
-  --border: rgba(255, 255, 255, 0.04);  /* Almost vanishing borders */
+  --border: rgba(255, 255, 255, 0.14);  /* Almost vanishing borders */
   --input: #161719;
-  --ring: #a8c7fa;
-  --chart-1: #a8c7fa;
+  --ring: #60a5fa;
+  --chart-1: #f5f5f5;
   --chart-2: #81c995;
   --chart-3: #fdd663;
   --chart-4: #f28b82;
@@ -153,12 +154,12 @@ html.teledrive-privacy-shield #root {
 
   --sidebar: #000000;               /* Sidebar matches true black canvas */
   --sidebar-foreground: #e3e3e3;
-  --sidebar-primary: #a8c7fa;
-  --sidebar-primary-foreground: #003258;
-  --sidebar-accent: #004a77;
-  --sidebar-accent-foreground: #c2e7ff;
+  --sidebar-primary: #f5f5f5;
+  --sidebar-primary-foreground: #151515;
+  --sidebar-accent: #292929;
+  --sidebar-accent-foreground: #f5f5f5;
   --sidebar-border: transparent;
-  --sidebar-ring: #a8c7fa;
+  --sidebar-ring: #f5f5f5;
 }
 
 @layer base {
@@ -830,3 +831,18 @@ img, svg {
 }
 
 
+
+/* Website-inspired visual language. Keep document previews and privacy overlays intact. */
+@layer base {
+  h1, h2, h3 { font-family: var(--font-heading); letter-spacing: -0.035em; }
+  code, kbd, .font-mono { font-family: var(--font-mono); }
+}
+.td-dot-canvas {
+  background-color: var(--background);
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--foreground) 5%, transparent) 0.8px, transparent 1px);
+  background-size: 22px 22px;
+}
+.td-status { font-family: var(--font-mono); font-size: 11px; letter-spacing: .025em; }
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in, .animate-slide-up-fade { animation: none; }
+}

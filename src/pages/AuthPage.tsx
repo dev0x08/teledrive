@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { Api, TelegramClient } from "telegram";
 import { useAuthStore } from "@/stores/authStore";
+import { normalizeLoginPhone as sanitizePhone } from "@/lib/telegram/phoneNumber";
 import { initClient, getClient, disconnectClient } from "@/lib/telegram/client";
 import {
   saveSecret,
@@ -95,26 +96,6 @@ type Step = "phone" | "qr" | "otp" | "password" | "email" | "bootstrap";
 type EmailStage = "address" | "code";
 
 const DEFAULT_CODE_LENGTH = 5;
-
-function sanitizePhone(raw: string): string {
-  let clean = raw.trim().replace(/[^\d+]/g, "");
-  if (clean.startsWith("00")) {
-    clean = `+${clean.slice(2)}`;
-  }
-  if (clean.startsWith("+")) {
-    return clean;
-  }
-  if (clean.startsWith("0") && clean.length === 11) {
-    clean = clean.slice(1);
-  }
-  if (clean.length === 10 && /^[6-9]/.test(clean)) {
-    return `+91${clean}`;
-  }
-  if (clean.length === 12 && clean.startsWith("91")) {
-    return `+${clean}`;
-  }
-  return `+${clean}`;
-}
 
 function formatDuration(totalSeconds: number): string {
   if (totalSeconds <= 0) return "0s";
@@ -931,7 +912,7 @@ export default function AuthPage() {
       setError(t("errors.phoneRequired"));
       return;
     }
-    if (formattedPhone.length < 7 || !/^\+[0-9]{6,16}$/.test(formattedPhone)) {
+    if (!/^\+84[1-9]\d{8}$/.test(formattedPhone)) {
       setError(t("errors.phoneNumberInvalid"));
       return;
     }
@@ -1642,26 +1623,33 @@ export default function AuthPage() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <FloatingInput
-                      id="phone-number"
-                      label={t("phone.label")}
-                      placeholder={t("phone.placeholder")}
-                      type="tel"
-                      inputMode="tel"
-                      enterKeyHint="next"
-                      value={phone}
-                      onChange={(e) => {
-                        setPhone(e.target.value);
-                        setError(null);
-                      }}
-                      disabled={loading}
-                      autoComplete="tel"
-                      autoFocus
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") e.currentTarget.form?.requestSubmit();
-                      }}
-                    />
-                    {phone.trim().length >= 5 && (
+                    <div className="flex min-h-12 items-center rounded-2xl border border-input bg-background focus-within:ring-2 focus-within:ring-[#0B57D0]/40 overflow-hidden">
+                      <div className="flex shrink-0 items-center gap-2 border-r border-border px-3 text-sm font-semibold" aria-hidden="true">
+                        <svg viewBox="0 0 30 20" className="h-5 w-7 rounded-sm shadow-xs" aria-hidden="true">
+                          <rect width="30" height="20" fill="#DA251D" />
+                          <path d="M15 3.5 16.9 9h5.8L18 12.4l1.8 5.5-4.8-3.4-4.8 3.4 1.8-5.5L7.3 9h5.8Z" fill="#FF0" />
+                        </svg>
+                        <span>+84</span>
+                      </div>
+                      <Input
+                        id="phone-number"
+                        aria-label={t("phone.label")}
+                        placeholder="0912 345 678"
+                        type="tel"
+                        inputMode="tel"
+                        enterKeyHint="next"
+                        value={phone.replace(/^(?:\+84|0084)\s*/, "")}
+                        onChange={(e) => {
+                          setPhone(e.target.value.replace(/^(?:\+84|0084)\s*/, ""));
+                          setError(null);
+                        }}
+                        disabled={loading}
+                        autoComplete="tel-national"
+                        autoFocus
+                        className="h-12 min-w-0 flex-1 rounded-none border-0 bg-transparent px-3 text-base shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
+                      />
+                    </div>
+                    {sanitizePhone(phone).startsWith("+84") && (
                       <div className="flex items-center gap-1.5 px-1 text-xs text-[#0B57D0] dark:text-[#A8C7FA] font-medium animate-in fade-in duration-150">
                         <span>{t("phone.willSendCode")}</span>
                         <span className="font-mono font-semibold">
@@ -1679,7 +1667,7 @@ export default function AuthPage() {
                     loading={loading}
                     loadingLabel={t("phone.sending")}
                     label={t("phone.next")}
-                    disabled={loading || !phone.trim()}
+                    disabled={loading || !sanitizePhone(phone).startsWith("+84")}
                   />
 
                   <p className="text-center text-[10px] text-muted-foreground/80 leading-relaxed pt-0.5">

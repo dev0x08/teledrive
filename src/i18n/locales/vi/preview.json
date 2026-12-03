@@ -1,0 +1,172 @@
+{
+  "loading": "Đang tải…",
+  "downloadInstead": "Tải xuống thay thế",
+  "truncatedNotice": "--- [Đã rút gọn bản xem trước: Tệp vượt giới hạn 3 MB] ---",
+  "errors": {
+    "offlineUnavailable": "Bạn đang ngoại tuyến và tệp này chưa được đánh dấu 'Có sẵn ngoại tuyến'. Kết nối Internet để mở tệp.",
+    "downloadFailed": "Không thể tải tệp xuống."
+  },
+  "toast": {
+    "preparingSystemViewer": "Đang chuẩn bị tài liệu cho trình xem hệ thống...",
+    "openedInSystemViewer": "Đã mở tài liệu bằng trình xem hệ thống.",
+    "systemViewerFailed": "Không thể mở trình xem hệ thống. Đang tải tệp xuống thay thế...",
+    "saved": "Đã lưu \"{{name}}\" thành công!",
+    "saveFailed": "Lưu thất bại: {{message}}",
+    "unknownError": "Lỗi không xác định",
+    "copied": "Đã sao chép vào bộ nhớ tạm",
+    "jsonFormatted": "Đã định dạng JSON",
+    "invalidJson": "JSON không hợp lệ: {{message}}"
+  },
+  "topbar": {
+    "editing": "Đang chỉnh sửa",
+    "saved": "Đã lưu",
+    "cancel": "Hủy",
+    "saving": "Đang lưu…",
+    "save": "Lưu",
+    "formatJsonTitle": "Định dạng JSON (làm đẹp)",
+    "format": "Định dạng",
+    "disableWrap": "Tắt tự động xuống dòng",
+    "enableWrap": "Bật tự động xuống dòng",
+    "fontSizeTitle": "Cỡ chữ: {{size}}px (nhấn để thay đổi)",
+    "copyTitle": "Sao chép nội dung vào bộ nhớ tạm",
+    "runTitle": "Chạy trong trình soạn mã O2",
+    "run": "Chạy",
+    "editTitle": "Chỉnh sửa tệp",
+    "edit": "Chỉnh sửa",
+    "toggleDetails": "Bật/tắt chi tiết",
+    "openInSystemViewerTitle": "Mở bằng trình xem PDF mặc định của hệ thống",
+    "openInSystemViewer": "Mở bằng trình xem hệ thống",
+    "download": "Tải xuống",
+    "close": "Đóng"
+  },
+  "viewMode": {
+    "preview": "Xem trước",
+    "source": "Mã nguồn",
+    "table": "Bảng",
+    "raw": "Dữ liệu thô",
+    "vector": "Vector",
+    "code": "Mã"
+  },
+  "image": {
+    "zoomOut": "Thu nhỏ",
+    "zoomIn": "Phóng to",
+    "resetZoom": "Vừa khung / đặt lại thu phóng",
+    "rotateCounterClockwise": "Xoay ngược chiều kim đồng hồ",
+    "rotateClockwise": "Xoay theo chiều kim đồng hồ",
+    "toggleGrid": "Bật/tắt nền lưới",
+    "convertingHeic": "Đang chuyển đổi ảnh xem trước…",
+    "decodeErrorDescription": "Không thể xem trước định dạng ảnh này trực tiếp trong trình duyệt. Bạn có thể mở bằng trình xem ảnh hệ thống hoặc tải xuống."
+  },
+  "details": {
+    "title": "Chi tiết tệp",
+    "name": "Tên",
+    "dimensions": "Kích thước ảnh",
+    "loadingDimensions": "Đang tải...",
+    "fileSize": "Kích thước tệp",
+    "mimeType": "Loại MIME",
+    "path": "Đường dẫn",
+    "uploadedAt": "Thời điểm tải lên"
+  },
+  "media": {
+    "skipBack": "Lùi 10 giây",
+    "skipForward": "Tiến 10 giây",
+    "audioTrack": "Rãnh âm thanh",
+    "decodeErrorDescription": "Định dạng hoặc codec này không phát được bằng trình phát tích hợp. Bạn có thể mở trực tiếp bằng trình phát hệ thống (ví dụ VLC hoặc Windows Media Player) hoặc tải xuống.",
+    "openInSystemPlayer": "Mở bằng trình phát hệ thống"
+  },
+  "archive": {
+    "badge": "TỆP NÉN {{ext}}",
+    "description": "Không thể xem trước tệp nén trực tiếp trong trình duyệt. Bạn có thể mở bằng công cụ giải nén hệ thống hoặc tải xuống.",
+    "openInSystem": "Mở bằng ứng dụng hệ thống",
+    "download": "Tải tệp nén xuống",
+    "entryTooLarge": "Tệp vượt giới hạn xem trước 25 MB. Dùng chức năng Giải nén để lưu trên thiết bị.",
+    "extractFailed": "Không thể giải nén tệp.",
+    "binaryEntryNotice": "Không thể hiển thị trực tiếp mục nhị phân. Hãy giải nén để xem trên thiết bị.",
+    "backToList": "Quay lại danh sách tệp",
+    "summary": "{{count}} tệp · {{unpacked}} sau giải nén ({{packed}} đã nén)",
+    "searchPlaceholder": "Lọc tệp trong kho nén…",
+    "noMatchingEntries": "Không có tệp phù hợp với bộ lọc.",
+    "extractFile": "Giải nén tệp"
+  },
+  "unsupported": {
+    "description": "Không hỗ trợ xem trước loại tệp này trong ứng dụng. Bạn có thể mở trực tiếp bằng ứng dụng mặc định của hệ thống hoặc tải xuống.",
+    "openInSystem": "Mở bằng ứng dụng hệ thống",
+    "download": "Tải tệp xuống"
+  },
+  "status": {
+    "words_one": "{{count, number}} từ",
+    "words_other": "{{count, number}} từ",
+    "readingTime_one": "{{count}} phút đọc",
+    "readingTime_other": "{{count}} phút đọc",
+    "rows_one": "{{count, number}} hàng",
+    "rows_other": "{{count, number}} hàng",
+    "lines_one": "{{count, number}} dòng",
+    "lines_other": "{{count, number}} dòng",
+    "wrapOn": "Xuống dòng: Bật",
+    "wrapOff": "Xuống dòng: Tắt",
+    "cursor": "Dòng {{line}}, cột {{col}}",
+    "editorInfo": "Tab: 2 dấu cách · UTF-8 · LF"
+  },
+  "pdfErrorBoundary": {
+    "title": "Trình xem PDF gặp lỗi",
+    "description": "Không thể hiển thị PDF. Hãy thử tải lại.",
+    "retry": "Thử lại"
+  },
+  "pdf": {
+    "loading": "Đang tải tài liệu PDF",
+    "preparing": "Đang chuẩn bị tài liệu...",
+    "errorTitle": "Không thể xem trước tài liệu",
+    "openInSystemViewer": "Mở bằng trình xem hệ thống",
+    "noDocument": "Chưa tải tài liệu nào.",
+    "errors": {
+      "noData": "Không nhận được dữ liệu tài liệu.",
+      "invalid": "Tệp có vẻ bị hỏng hoặc không phải PDF hợp lệ.",
+      "passwordProtected": "PDF này được bảo vệ bằng mật khẩu. Chưa hỗ trợ PDF có mật khẩu.",
+      "engineUnavailable": "Bộ xử lý PDF không khả dụng. Vui lòng tải lại ứng dụng.",
+      "loadFailed": "Không thể tải tài liệu PDF. Tệp có thể bị hỏng."
+    },
+    "toolbar": {
+      "previousPage": "Trang trước (↑ / PageUp)",
+      "jumpToPage": "Nhấn để chuyển đến trang",
+      "nextPage": "Trang tiếp theo (↓ / PageDown)",
+      "zoomOut": "Thu nhỏ (Ctrl+-)",
+      "resetZoom": "Đặt lại 100% (Ctrl+0)",
+      "zoomIn": "Phóng to (Ctrl+=)",
+      "fitWidth": "Vừa chiều rộng",
+      "fitPage": "Vừa toàn trang",
+      "fit": "Vừa khung",
+      "rotate": "Xoay theo chiều kim đồng hồ",
+      "print": "In tài liệu",
+      "openInSystemAppTitle": "Mở bằng ứng dụng PDF mặc định của hệ thống",
+      "systemViewer": "Trình xem hệ thống"
+    }
+  },
+  "csv": {
+    "toast": {
+      "copied": "Đã sao chép giá trị ô vào bộ nhớ tạm"
+    },
+    "filterPlaceholder_one": "Lọc {{count}} hàng…",
+    "filterPlaceholder_other": "Lọc {{count}} hàng…",
+    "clear": "Xóa",
+    "rowsShown_one": "{{shown}} / {{count}} hàng",
+    "rowsShown_other": "{{shown}} / {{count}} hàng",
+    "columns_one": "{{count}} cột",
+    "columns_other": "{{count}} cột",
+    "empty": "Tập dữ liệu trống",
+    "columnFallback": "Cột {{letter}}",
+    "cellTitle": "{{value}} (Nhấn để sao chép)"
+  },
+  "codeEditor": {
+    "loading": "Đang tải trình chỉnh sửa…"
+  },
+  "syntaxHighlighter": {
+    "ariaLabel": "Trình xem mã",
+    "largeFile_one": "Tệp lớn ({{count, number}} dòng) — bỏ tô sáng cú pháp để tối ưu hiệu năng",
+    "largeFile_other": "Tệp lớn ({{count, number}} dòng) — bỏ tô sáng cú pháp để tối ưu hiệu năng"
+  },
+  "document": {
+    "slideLabel": "Trang chiếu {{number}} / {{total}}",
+    "emptySlide": "Trang chiếu trống",
+    "speakerNotes": "Ghi chú:"
+  }
+}

@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { getPlatform } from "@/lib/platform";
 import { invoke } from "@tauri-apps/api/core";
 import { isTauriRuntime } from "@/lib/runtime/bridge";
 import { logger } from "@/lib/logger";
@@ -117,7 +118,7 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
       mode: config.mode,
       passcodeFormat: config.passcodeFormat ?? "pin",
       pinLength: config.pinLength ?? 4,
-      autoLockMinutes: config.autoLockMinutes ?? DEFAULT_AUTO_LOCK_MINUTES,
+      autoLockMinutes: getPlatform() !== "desktop" && ![0, 5, 10, 30].includes(config.autoLockMinutes) ? 5 : config.autoLockMinutes ?? DEFAULT_AUTO_LOCK_MINUTES,
       lockOnMinimize: config.lockOnMinimize ?? false,
       privacyShield: config.privacyShield ?? true,
       failedAttempts: config.failedAttempts ?? 0,
@@ -129,6 +130,8 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
   },
 
   enableDeviceBiometrics: async (options) => {
+    // Native authentication must actually succeed before enabling biometric lock.
+    if (!isTauriRuntime()) return false;
     // If running in Tauri, attempt a test prompt to ensure device credentials work
     if (isTauriRuntime()) {
       try {
@@ -253,9 +256,7 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
       return false;
     }
 
-    // In web/dev mock mode, biometrics succeed
-    set({ isLocked: false });
-    return true;
+    return false;
   },
 
   unlockWithPasscode: async (passcode) => {

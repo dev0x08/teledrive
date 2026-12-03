@@ -44,6 +44,8 @@ export default function TelegramAccountSection() {
   const [channelId, setChannelId] = useState<string | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [logoutOpen, setLogoutOpen] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
 
   const handleCopyChannelId = () => {
@@ -90,6 +92,8 @@ export default function TelegramAccountSection() {
   }, [isAuthenticated, phoneNumber]);
 
   const handleDisconnect = async () => {
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
     try {
       // Push any queued index state before the client is destroyed.
       const { flushAllQueues } = await import("@/lib/storage/indexQueue");
@@ -123,10 +127,13 @@ export default function TelegramAccountSection() {
       });
 
       toast.success(t("account.toasts.disconnected"));
-      navigate("/auth");
+      setLogoutOpen(false);
+      navigate("/auth", { replace: true });
     } catch (err) {
       logger.error("Failed to disconnect:", err);
       toast.error(t("account.toasts.disconnectFailed"));
+    } finally {
+      setIsLoggingOut(false);
     }
   };
 
@@ -187,7 +194,7 @@ export default function TelegramAccountSection() {
               variant="outline"
               size="sm"
               className="rounded-full text-xs font-medium border border-slate-200 dark:border-rose-500/20 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 shrink-0 w-full sm:w-auto cursor-pointer h-9 px-4 gap-1.5"
-              onClick={handleDisconnect}
+              onClick={() => setLogoutOpen(true)}
             >
               <LogOut className="h-3.5 w-3.5" />
               {t("account.disconnect")}
@@ -283,8 +290,22 @@ export default function TelegramAccountSection() {
               />
             </div>
           </div>
+
         </div>
       )}
+
+      <Dialog open={logoutOpen} onOpenChange={(open) => { if (!isLoggingOut) setLogoutOpen(open); }}>
+        <DialogContent className="w-[calc(100%-2rem)] max-w-sm rounded-2xl p-5" onEscapeKeyDown={(event) => { if (isLoggingOut) event.preventDefault(); }} onPointerDownOutside={(event) => { if (isLoggingOut) event.preventDefault(); }}>
+          <DialogHeader>
+            <DialogTitle>{t("account.disconnect")}</DialogTitle>
+            <DialogDescription>{t("logout.description")}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" autoFocus disabled={isLoggingOut} onClick={() => setLogoutOpen(false)}>{t("logout.cancel")}</Button>
+            <Button type="button" variant="destructive" disabled={isLoggingOut} onClick={handleDisconnect}>{t(isLoggingOut ? "logout.loggingOut" : "account.disconnect")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Change storage channel dialog */}
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>

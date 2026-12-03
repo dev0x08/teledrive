@@ -1,0 +1,155 @@
+{
+  "logoAlt": "Logo TeleDrive",
+  "actions": {
+    "close": "Đóng"
+  },
+  "splash": {
+    "connecting": "Đang kết nối Telegram..."
+  },
+  "nav": {
+    "myDrive": "Drive của tôi",
+    "recent": "Gần đây",
+    "starred": "Đã gắn sao",
+    "archived": "Đã lưu trữ",
+    "trash": "Thùng rác",
+    "backups": "Bản sao lưu",
+    "settings": "Cài đặt"
+  },
+  "header": {
+    "searchPlaceholder": "Tìm kiếm trong Drive",
+    "switchToLight": "Chuyển sang giao diện sáng",
+    "switchToDark": "Chuyển sang giao diện tối",
+    "settings": "Cài đặt"
+  },
+  "indexQueue": {
+    "saveFailedTitle": "Lưu chỉ mục thất bại — nhấn để thử lại",
+    "liveSyncTitle": "Đồng bộ đa thiết bị trực tiếp",
+    "backupSnapshotTitle": "Đang tạo bản sao lưu",
+    "saveFailed": "Lưu thất bại",
+    "retryingIn": "Thử lại sau {{seconds}} giây",
+    "synced": "Đã đồng bộ",
+    "backupInProgress": "Đang sao lưu",
+    "syncing": "Đang đồng bộ",
+    "retry": "Thử lại"
+  },
+  "dropOverlay": {
+    "title": "Thả tệp để tải lên Drive của tôi",
+    "description": "Thả tay để bắt đầu tải lên ngay"
+  },
+  "offlineBanner": "Bạn đang ngoại tuyến. Một số tính năng có thể không khả dụng.",
+  "shortcuts": {
+    "title": "Phím tắt",
+    "navigationGroup": "Điều hướng và tìm kiếm",
+    "focusSearch": "Chọn ô tìm kiếm",
+    "focusSearchKeys": "/ hoặc {{modKey}}F",
+    "clearSelection": "Bỏ chọn / bỏ tiêu điểm",
+    "scrollToTop": "Cuộn lên đầu",
+    "scrollToBottom": "Cuộn xuống cuối",
+    "showHelp": "Hiện hướng dẫn phím tắt",
+    "selectionGroup": "Thao tác với mục đã chọn",
+    "selectAll": "Chọn tất cả",
+    "moveToTrash": "Chuyển vào thùng rác",
+    "rename": "Đổi tên mục",
+    "download": "Tải tệp xuống"
+  },
+  "sidebar": {
+    "storage": "Dung lượng",
+    "usedOfUnlimited": "Đã sử dụng <strong>{{size}}</strong> / Không giới hạn",
+    "telegramCloudStorage": "Lưu trữ đám mây Telegram"
+  },
+  "newMenu": {
+    "ariaLabel": "Mục mới",
+    "new": "Tạo mới",
+    "newFolder": "Thư mục mới",
+    "fileUpload": "Tải tệp lên",
+    "folderUpload": "Tải thư mục lên"
+  },
+  "search": {
+    "placeholder": "Tìm kiếm trong Drive",
+    "matchingHeader": "Tệp và thư mục phù hợp",
+    "folder": "Thư mục",
+    "fileIn": "Tệp • {{location}}",
+    "noResults": "Không tìm thấy tệp phù hợp"
+  },
+  "upload": {
+    "failed_one": "{{count}} lượt tải lên thất bại",
+    "failed_other": "{{count}} lượt tải lên thất bại",
+    "complete_one": "{{count}} lượt tải lên hoàn tất",
+    "complete_other": "{{count}} lượt tải lên hoàn tất",
+    "uploadingItems_one": "Đang tải lên {{count}} mục ({{percent}}%)",
+    "uploadingItems_other": "Đang tải lên {{count}} mục ({{percent}}%)",
+    "expand": "Mở rộng",
+    "collapse": "Thu gọn",
+    "close": "Đóng",
+    "queued": "Đang chờ",
+    "uploading": "Đang tải lên...",
+    "retry": "Thử tải lên lại",
+    "remove": "Xóa"
+  },
+  "backup": {
+    "scanning": "Đang quét thư mục…",
+    "phase": {
+      "connecting": "Đang kết nối Telegram…",
+      "scanning": "Đang quét thư mục…",
+      "comparing": "Đang kiểm tra thay đổi…",
+      "saving": "Đang lưu danh mục sao lưu…"
+    },
+    "comparingProgress": "Đã kiểm tra {{processed}} / {{total}} tệp",
+    "catalogRetry": "Telegram yêu cầu chờ · còn {{remaining}} đến lần thử lưu danh mục tiếp theo",
+    "fileTransfer": "Tệp hiện tại: đã gửi {{percent}}%",
+    "backingUp": "Đang sao lưu — {{uploaded}} / {{total}}",
+    "completeUploaded_one": "Sao lưu hoàn tất — đã tải lên {{count}} tệp",
+    "completeUploaded_other": "Sao lưu hoàn tất — đã tải lên {{count}} tệp",
+    "completeNothingChanged": "Sao lưu hoàn tất — không có thay đổi",
+    "partial": "Sao lưu hoàn tất với cảnh báo",
+    "cancelled": "Đã hủy sao lưu",
+    "failed": "Sao lưu thất bại",
+    "retryRateLimit": "Thử lại {{attempt}}/{{maxAttempts}} — Telegram giới hạn tốc độ, chờ {{seconds}} giây",
+    "waitingTelegram": "Đang chờ Telegram đến {{time}} (còn {{remaining}}). Sao lưu sẽ tự tiếp tục.",
+    "retryNetwork": "Thử lại {{attempt}}/{{maxAttempts}} — lỗi mạng tạm thời, chờ {{seconds}} giây",
+    "readingFolders": "Đang đọc nội dung thư mục từ thiết bị",
+    "summaryUploaded_one": "Đã tải lên {{count}}",
+    "summaryUploaded_other": "Đã tải lên {{count}}",
+    "summaryUnchanged_one": "{{count}} không thay đổi",
+    "summaryUnchanged_other": "{{count}} không thay đổi",
+    "summaryFailed_one": "{{count}} thất bại",
+    "summaryFailed_other": "{{count}} thất bại",
+    "summaryDeleted_one": "Đã xóa {{count}} khỏi thiết bị",
+    "summaryDeleted_other": "Đã xóa {{count}} khỏi thiết bị",
+    "summaryMissing_one": "{{count}} thư mục không khả dụng",
+    "summaryMissing_other": "{{count}} thư mục không khả dụng",
+    "resumeAnytime": "Bạn có thể tiếp tục bất cứ lúc nào.",
+    "cancel": "Hủy sao lưu",
+    "dismiss": "Bỏ qua"
+  },
+  "errorBoundary": {
+    "title": "Đã xảy ra lỗi",
+    "description": "Đã xảy ra sự cố ngoài dự kiến. Vui lòng tải lại ứng dụng để tiếp tục.",
+    "reload": "Tải lại ứng dụng"
+  },
+  "notFound": {
+    "title": "404 - Không tìm thấy trang",
+    "description": "Trang bạn đang tìm không tồn tại.",
+    "goToMyDrive": "Về Drive của tôi"
+  },
+  "transfers": {
+    "active_one": "{{count}} lượt truyền đang thực hiện",
+    "active_other": "{{count}} lượt truyền đang thực hiện",
+    "complete_one": "{{count}} lượt truyền hoàn tất",
+    "complete_other": "{{count}} lượt truyền hoàn tất",
+    "failed_one": "{{count}} lượt truyền thất bại",
+    "failed_other": "{{count}} lượt truyền thất bại",
+    "downloads": "Tải xuống",
+    "uploads": "Tải lên",
+    "pause": "Tạm dừng",
+    "resume": "Tiếp tục",
+    "cancel": "Hủy tải xuống",
+    "remove": "Xóa",
+    "downloading": "Đang tải xuống",
+    "paused": "Đã tạm dừng",
+    "done": "Đã tải xuống",
+    "cancelled": "Đã hủy",
+    "failedStatus": "Thất bại",
+    "retry": "Thử tải xuống lại"
+  }
+}

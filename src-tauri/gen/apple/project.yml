@@ -60,6 +60,7 @@ targets:
         CFBundleVersion: "0.1.5"
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
+        NSFaceIDUsageDescription: "TeleDrive sử dụng Face ID để bảo vệ quyền truy cập ứng dụng."
         NSPhotoLibraryUsageDescription: "TeleDrive needs access to your photo library to upload pictures and videos to your cloud storage."
         NSPhotoLibraryAddUsageDescription: "TeleDrive needs access to save downloaded photos to your library."
         NSAppTransportSecurity:
@@ -87,6 +88,7 @@ targets:
       - sdk: Metal.framework
       - sdk: MetalKit.framework
       - sdk: QuartzCore.framework
+      - sdk: LocalAuthentication.framework
       - sdk: Security.framework
       - sdk: UIKit.framework
       - sdk: WebKit.framework
