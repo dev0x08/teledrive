@@ -30,7 +30,7 @@ import { useFileActions } from "@/hooks/useFileActions";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import SearchBar from "./SearchBar";
 import { Button } from "@/components/ui/button";
-import { UserRound, Radio } from "lucide-react";
+import { UserRound, Radio, ArrowDownUp } from "lucide-react";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useAppLockStore } from "@/stores/appLockStore";
 
@@ -622,6 +622,7 @@ export default function DriveLayout() {
     }> = [
       { label: t("nav.myDrive"),  icon: HardDrive, path: "/drive/my-drive",  badge: totalCount, dropTarget: "nav:/drive/my-drive" },
       { label: t("nav.channels"), icon: Radio, path: "/drive/channels", badge: null, dropTarget: null },
+      { label: t("smart.transfers"), icon: ArrowDownUp, path: "/drive/transfers", badge: null, dropTarget: null },
       { label: t("nav.recent"),   icon: Clock,      path: "/drive/recent", dropTarget: null, badge: null },
       { label: t("nav.starred"),  icon: Star,       path: "/drive/starred",   badge: starredCount, dropTarget: "nav:/drive/starred" },
       { label: t("nav.archived"), icon: Archive,    path: "/drive/archived",  badge: archivedCount, dropTarget: "nav:/drive/archived" },
@@ -964,7 +965,7 @@ export default function DriveLayout() {
           }
         }}
       />
-      <UploadProgressPanel />
+      {!location.pathname.endsWith("/transfers") && <UploadProgressPanel />}
       <BackupProgressOverlay />
 
       {/* Keyboard Shortcuts Dialog */}
