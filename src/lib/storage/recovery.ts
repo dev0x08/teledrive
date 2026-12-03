@@ -144,7 +144,7 @@ function uploadedFileFromMessage(
   const caption = String((msg as any)?.message ?? (msg as any)?.text ?? "").trim();
   const tagged = caption.startsWith("teledrive_file:");
   // Never import index/catalog messages or individual split-file parts as user files.
-  if (!tagged && /teledrive[_:-]/i.test(caption)) return null;
+  if (!tagged && /^(?:teledrive[_:-]|\{\s*"teledrive_)/i.test(caption)) return null;
   let folderPath = "/Telegram Imports";
   if (tagged) {
     try {
@@ -646,7 +646,7 @@ export async function replaceIndexFromRecovery(
   return { restored: live.length, skipped: missing.length };
 }
 
-const SCAN_MARKER_PREFIX = "teledrive_recovery_scanned_v2:";
+const SCAN_MARKER_PREFIX = "teledrive_recovery_scanned_v3:";
 
 /**
  * One-time-per-channel recovery offer. Runs after the first ready bootstrap.
@@ -659,7 +659,7 @@ export async function maybeOfferRecovery(
   if (typeof localStorage === "undefined") return;
   const key = SCAN_MARKER_PREFIX + channelId;
   try {
-    if (localStorage.getItem(key)) return;
+    if (localStorage.getItem(key) && useFileStore.getState().files.length > 0) return;
   } catch {
     return;
   }
@@ -668,7 +668,7 @@ export async function maybeOfferRecovery(
     const report = await scanIndexHistory(channelId);
     if (report.cancelled) return;
     try {
-      localStorage.setItem(key, "1");
+      if (report.recoverable.length === 0) localStorage.setItem(key, "1");
     } catch {
       // Non-fatal.
     }
