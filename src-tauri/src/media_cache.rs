@@ -5,7 +5,7 @@ const BLOCK:u64=512*1024;
 const MAX:u64=64*1024*1024*1024;
 static GUARD:OnceLock<Mutex<()>>=OnceLock::new();
 fn guard()->&'static Mutex<()>{GUARD.get_or_init(||Mutex::new(()))}
-fn valid(s:&str)->bool{s.len()==64&&s.bytes().all(|c|c.is_ascii_hexdigit())}
+pub(crate) fn valid(s:&str)->bool{s.len()==64&&s.bytes().all(|c|c.is_ascii_hexdigit())}
 fn root(app:&AppHandle)->Result<PathBuf,String>{
  let path=app.path().app_cache_dir().map_err(|e|e.to_string())?.join("telegram_media_v1");
  fs::create_dir_all(&path).map_err(|e|e.to_string())?;Ok(path)
@@ -21,6 +21,25 @@ fn size(path:&std::path::Path)->u64{
 }
 static USED:OnceLock<Mutex<Option<u64>>>=OnceLock::new();
 fn usage()->&'static Mutex<Option<u64>>{USED.get_or_init(||Mutex::new(None))}
+/// Read an arbitrary range only when every required block exists at its exact size.
+pub(crate) fn read_cached_range(app:&AppHandle,account:&str,key:&str,total:u64,offset:u64,length:u64)->Option<Vec<u8>>{
+ if length==0||length>BLOCK||offset.checked_add(length)?>total{return None;}
+ let mut result=Vec::with_capacity(length as usize);
+ let mut at=offset;
+ while at<offset+length{
+  let index=at/BLOCK;
+  let start=index*BLOCK;
+  let expected=BLOCK.min(total-start);
+  let path=entry(app,account,key,index).ok()?;
+  if fs::metadata(&path).ok()?.len()!=expected{return None;}
+  let bytes=fs::read(path).ok()?;
+  if bytes.len() as u64!=expected{return None;}
+  let within=(at-start) as usize;
+  let take=(offset+length-at).min(expected-(at-start)) as usize;
+  result.extend_from_slice(&bytes[within..within+take]);at+=take as u64;
+ }
+ Some(result)
+}
 #[tauri::command]
 pub async fn read_media_cache(app:AppHandle,account:String,key:String,index:u64,expected:u64)->Result<Response,String>{
  if expected==0||expected>BLOCK{return Err("Invalid length".into());}
@@ -31,13 +50,13 @@ pub async fn read_media_cache(app:AppHandle,account:String,key:String,index:u64,
  }).await.map_err(|e|e.to_string())?
 }
 #[tauri::command]
-pub async fn write_media_cache(app:AppHandle,request:Request<'_>)->Result<bool,String>{
+pub fn write_media_cache(app:AppHandle,request:Request<'_>)->Result<bool,String>{
  let h=|k:&str|request.headers().get(k).and_then(|v|v.to_str().ok()).unwrap_or("").to_string();
  let account=h("x-cache-account");let key=h("x-cache-key");
  let index=h("x-cache-index").parse::<u64>().map_err(|_|"Invalid index")?;
  let budget=h("x-cache-budget").parse::<u64>().unwrap_or(2*1024*1024*1024).min(MAX);
  let data=match request.body(){InvokeBody::Raw(b) if !b.is_empty()&&b.len() as u64<=BLOCK=>b.clone(),_=>return Err("Invalid media bytes".into())};
- tauri::async_runtime::spawn_blocking(move||{
+ {
   let _lock=guard().lock().map_err(|_|"Cache lock")?;
   let p=entry(&app,&account,&key,index)?;
   let old=fs::metadata(&p).map(|m|m.len()).unwrap_or(0);
@@ -52,7 +71,7 @@ pub async fn write_media_cache(app:AppHandle,request:Request<'_>)->Result<bool,S
   let temp=p.with_extension("part");
   if let Err(e)=fs::write(&temp,&data).and_then(|_|fs::rename(&temp,&p)){let _=fs::remove_file(temp);return Err(e.to_string());}
   *u=Some(used.saturating_sub(old).saturating_add(data.len() as u64));Ok(true)
- }).await.map_err(|e|e.to_string())?
+ }
 }
 #[tauri::command]
 pub async fn media_cache_size(app:AppHandle,account:String)->Result<u64,String>{

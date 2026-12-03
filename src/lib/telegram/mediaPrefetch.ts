@@ -17,7 +17,7 @@ type Queue={jobs:Record<string,Job>;fullSources:string[]};
 const empty=():Queue=>({jobs:{},fullSources:[]});
 const storage=(account:string)=>"td-prefetch-v1:"+cacheAccount(account);
 function read(account:string):Queue{
- try{const raw=JSON.parse(localStorage.getItem(storage(account))||"null");return raw&&typeof raw.jobs==="object"&&Array.isArray(raw.fullSources)?raw:empty();}catch{return empty();}
+ try{const raw=JSON.parse(localStorage.getItem(storage(account))||"null");return raw&&raw.jobs&&typeof raw.jobs==="object"&&Array.isArray(raw.fullSources)?raw:empty();}catch{return empty();}
 }
 function save(account:string,q:Queue){localStorage.setItem(storage(account),JSON.stringify(q));}
 const id=(f:TeleFile)=>JSON.stringify([f.channelId,f.messageId,f.size,f.uploadedAt,f.hash??""]);
@@ -72,6 +72,8 @@ async function runTick(){
   if(!valid())return;
   if(!key||total<=0||total!==job.file.size||segments.some(s=>s.size<=0))throw Error("Media identity changed");
   let start=job.key===key?job.next:0;
+  // iOS may evict cache files; validate the first and most recent saved block before resuming.
+  if(start>0){const last=Math.floor((start-1)/MEDIA_BLOCK);if(!await readMediaBlock(account,key,0,Math.min(MEDIA_BLOCK,total))||!await readMediaBlock(account,key,last,Math.min(MEDIA_BLOCK,total-last*MEDIA_BLOCK)))start=0;}
   const end=Math.min(job.limit,total);
   while(start<end&&valid()){
    const index=Math.floor(start/MEDIA_BLOCK),offset=index*MEDIA_BLOCK,length=Math.min(MEDIA_BLOCK,total-offset);

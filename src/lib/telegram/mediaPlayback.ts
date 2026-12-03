@@ -1,4 +1,4 @@
-import { diskCacheAllowed, mediaContentKey, readMediaBlock, writeMediaBlock } from "./mediaDiskCache";
+import { cacheAccount, diskCacheAllowed, mediaContentKey, readMediaBlock, writeMediaBlock } from "./mediaDiskCache";
 import { getPlatform } from "@/lib/platform";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
@@ -18,7 +18,7 @@ type State={file:TeleFile|null;kind:"audio"|"video";url:string|null;loading:bool
 const initial:State={file:null,kind:"audio",url:null,loading:false,error:false,expanded:false,playing:false,time:0,duration:0,rate:1,toggleRequest:0,nativeToken:null};
 export const useMediaPlayback=create<State>(()=>initial);
 let generation=0;
-let active:{token:string;abort:AbortController;account:string;session:string|null;file:TeleFile;native:boolean}|null=null;
+let active:{token:string;abort:AbortController;account:string;session:string|null;file:TeleFile;native:boolean;diskEnabled:boolean}|null=null;
 let queue:Promise<void>=Promise.resolve();
 export function streamMime(file:TeleFile):string|null{
  const ext=file.name.split(".").pop()?.toLowerCase();
@@ -30,6 +30,7 @@ function allowed(s:NonNullable<typeof active>){
  const auth=useAuthStore.getState();
  if(!auth.isAuthenticated||auth.phoneNumber!==s.account||auth.sessionString!==s.session||fileBlocked(s.file))return false;
  const lock=useAppLockStore.getState();
+ if(s.diskEnabled&&!diskCacheAllowed(s.file))return false;
  if(lock.isLocked&&!(s.native&&lock.lockReason==="background"&&useMediaPlayback.getState().nativeToken===s.token))return false;
  try{const files=useFileStore.getState().files;assertMessageAllowed(files,s.file.channelId,s.file.messageId);const current=files.find(f=>f.id===s.file.id);if(current?.enc||current?.trashed)return false;return true;}catch{return false;}
 }
@@ -44,7 +45,7 @@ export function playMedia(file:TeleFile){
  const auth=useAuthStore.getState();
  if(!auth.phoneNumber||!auth.isAuthenticated)return false;
  const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,"0")).join("");
- const state={token,abort:new AbortController(),account:auth.phoneNumber,session:auth.sessionString,file,native:getPlatform()==="ios"&&mime.startsWith("audio/")};
+ const state={token,abort:new AbortController(),account:auth.phoneNumber,session:auth.sessionString,file,native:getPlatform()==="ios"&&mime.startsWith("audio/"),diskEnabled:diskCacheAllowed(file)};
  if(!allowed(state))return false;
  active=state;const version=++generation;
  useMediaPlayback.setState({...initial,file,kind:mime.startsWith("video/")?"video":"audio",loading:true,expanded:mime.startsWith("video/")});
@@ -107,7 +108,8 @@ export function playMedia(file:TeleFile){
     }catch{result=new Uint8Array(0);}
     try{await invoke("respond_media_part",result,{headers:{"x-media-token":token,"x-media-request":requestId}});}catch{/* Session closed */}
    };
-   const url=await invoke<string>("start_media_stream",{token,size:total,mime,onPart:channel});
+   const useDisk=state.diskEnabled&&diskKey;
+   const url=await invoke<string>("start_media_stream",{token,size:total,mime,onPart:channel,cacheAccount:useDisk?cacheAccount(state.account):null,cacheKey:useDisk?diskKey:null});
    if(!valid()){void invoke("stop_media_stream",{token}).catch(()=>{});return;}
    if(state.native){
     const status=await invoke<NativeAudioStatus>("native_audio_action",{token,action:"start",url,title:file.name});

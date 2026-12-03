@@ -2,7 +2,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, AtomicU64, Ordering}};
 use std::time::Duration;
-use tauri::ipc::{Channel, InvokeBody, Request};
+use tauri::{AppHandle,ipc::{Channel, InvokeBody, Request}};
 use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::{TcpListener,TcpStream}, sync::{oneshot,Semaphore}, time::timeout};
 
 const CHUNK:u64=512*1024;
@@ -16,6 +16,7 @@ struct Session{
  token:String,port:u16,size:u64,mime:String,closed:AtomicBool,
  pending:Mutex<HashMap<String,oneshot::Sender<Vec<u8>>>>,
  channel:Channel<PartRequest>, limit:Semaphore,
+ app:AppHandle, cache:Option<(String,String)>,
 }
 fn close(s:&Session){s.closed.store(true,Ordering::Release);if let Ok(mut p)=s.pending.lock(){p.clear();}}
 fn range(value:Option<&str>,size:u64)->Option<(u64,u64,bool)>{
@@ -58,7 +59,18 @@ async fn handle(mut socket:TcpStream,s:Arc<Session>)->Result<(),String>{
  if method=="HEAD"{return Ok(());}
  let mut offset=start;
  while offset<=end&&!s.closed.load(Ordering::Acquire){
-  let length=CHUNK.min(end-offset+1);let id=NEXT.fetch_add(1,Ordering::Relaxed).to_string();let (tx,rx)=oneshot::channel();
+  let length=CHUNK.min(end-offset+1);
+  // A cache hit never needs a WebView callback (important during iOS background audio).
+  if let Some((account,key))=&s.cache{
+   let (app,account,key,total)=(s.app.clone(),account.clone(),key.clone(),s.size);
+   let hit=tauri::async_runtime::spawn_blocking(move||crate::media_cache::read_cached_range(&app,&account,&key,total,offset,length)).await.ok().flatten();
+   if s.closed.load(Ordering::Acquire){return Ok(());}
+   if let Some(data)=hit{
+    timeout(Duration::from_secs(20),socket.write_all(&data)).await.map_err(|_|"Media write timeout".to_string())?.map_err(|e|e.to_string())?;
+    offset+=length;continue;
+   }
+  }
+  let id=NEXT.fetch_add(1,Ordering::Relaxed).to_string();let (tx,rx)=oneshot::channel();
   {let mut p=s.pending.lock().map_err(|_|"Media lock".to_string())?;if s.closed.load(Ordering::Acquire){return Ok(());}p.insert(id.clone(),tx);}
   let sent=s.channel.send(PartRequest{request_id:id.clone(),offset,length});
   let part=if sent.is_ok(){timeout(Duration::from_secs(45),rx).await.ok().and_then(Result::ok)}else{None};
@@ -71,11 +83,16 @@ async fn handle(mut socket:TcpStream,s:Arc<Session>)->Result<(),String>{
  Ok(())
 }
 #[tauri::command]
-pub async fn start_media_stream(token:String,size:u64,mime:String,on_part:Channel<PartRequest>)->Result<String,String>{
+pub async fn start_media_stream(app:AppHandle,token:String,size:u64,mime:String,on_part:Channel<PartRequest>,cache_account:Option<String>,cache_key:Option<String>)->Result<String,String>{
  if token.len()!=64||!token.bytes().all(|b|b.is_ascii_hexdigit())||size==0||size>16*1024*1024*1024||!mime.starts_with("audio/")&&!mime.starts_with("video/")||mime.len()>100||!mime.bytes().all(|b|b.is_ascii_alphanumeric()||b"/-+.".contains(&b)){return Err("Invalid media session".into());}
+ let cache=match (cache_account,cache_key){
+  (Some(a),Some(k)) if crate::media_cache::valid(&a)&&crate::media_cache::valid(&k)=>Some((a,k)),
+  (None,None)=>None,
+  _=>return Err("Invalid media cache identity".into())
+ };
  let listener=TcpListener::bind(("127.0.0.1",0)).await.map_err(|e|e.to_string())?;
  let port=listener.local_addr().map_err(|e|e.to_string())?.port();
- let s=Arc::new(Session{token:token.clone(),port,size,mime,closed:AtomicBool::new(false),pending:Mutex::new(HashMap::new()),channel:on_part,limit:Semaphore::new(4)});
+ let s=Arc::new(Session{token:token.clone(),port,size,mime,closed:AtomicBool::new(false),pending:Mutex::new(HashMap::new()),channel:on_part,limit:Semaphore::new(4),app,cache});
  {let mut current=slot().lock().map_err(|_|"Media lock".to_string())?;if let Some(old)=current.replace(s.clone()){close(&old);}}
  tauri::async_runtime::spawn(async move{
   while !s.closed.load(Ordering::Acquire){
