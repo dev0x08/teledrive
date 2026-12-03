@@ -261,6 +261,21 @@
       "cancel": "Cancel",
       "scanningHint": "Looking for unindexed files and older catalog snapshots in your storage channel…",
       "rateLimited": "Telegram rate limit reached — retrying in {{seconds}}s…"
+    },
+    "sync": {
+      "title": "Multi-Device Sync Frequency",
+      "description": "How often TeleDrive checks your Telegram channel for updates from other devices.",
+      "syncNow": "Sync now",
+      "every15s": "15 sec",
+      "every30s": "30 sec (Default)",
+      "every60s": "1 min",
+      "every5m": "5 min",
+      "manual": "Manual only",
+      "syncedChanges": "Synced remote changes",
+      "upToDate": "Already up to date"
+    },
+    "units": {
+      "bytes": "Bytes"
     }
   },
   "about": {
