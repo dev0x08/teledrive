@@ -32,6 +32,7 @@ export function LockScreen() {
   const isLocked = useAppLockStore((s) => s.isLocked);
   const enabled = useAppLockStore((s) => s.enabled);
   const mode = useAppLockStore((s) => s.mode);
+  const fallbackEnabled = useAppLockStore(s => Boolean(s.storedConfig?.allowBiometricFallback && s.biometricsAvailable));
   const passcodeFormat = useAppLockStore((s) => s.passcodeFormat);
   const pinLength = useAppLockStore((s) => s.pinLength);
   const lockoutRemainingSec = useAppLockStore((s) => s.lockoutRemainingSec);
@@ -351,6 +352,7 @@ export function LockScreen() {
           </div>
         )}
 
+        {mode === "custom_passcode" && fallbackEnabled && <Button type="button" variant="outline" disabled={lockoutRemainingSec > 0 || isSubmitting} onClick={()=>void unlockWithBiometrics()} className="gap-2 min-h-11"><BioIcon className="size-5"/>{t("security.advanced.biometricFallback")}</Button>}
         {/* Custom Passcode Mode */}
         {mode === "custom_passcode" && passcodeFormat === "pin" && (
           <div className="w-full flex flex-col items-center">
