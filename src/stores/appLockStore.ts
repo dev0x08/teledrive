@@ -217,6 +217,12 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
   updateSettings: async (partial) => {
     const current = get().storedConfig;
     if (!current) return;
+    if (get().isLocked) return;
+    if (partial.allowBiometricFallback === true) {
+      if (!get().biometricsAvailable || current.mode !== "custom_passcode" || !isTauriRuntime()) return;
+      try { if (!await invoke<boolean>("authenticate_device_owner", { reason: "Enable biometric unlock" })) return; } catch { return; }
+      if (get().isLocked || get().storedConfig !== current) return;
+    }
     const updated: StoredAppLockConfig = {
       ...current,
       ...partial,
@@ -235,7 +241,7 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
     const state = get();
     if (!state.enabled || !state.isLocked) return true;
 
-    if (state.mode !== "device_biometric" || state.lockoutRemainingSec > 0) return false;
+    if (!state.storedConfig || !state.biometricsAvailable || (state.mode !== "device_biometric" && !state.storedConfig.allowBiometricFallback) || state.lockoutRemainingSec > 0 || state.storedConfig.lockoutUntilMs > Date.now()) return false;
 
     if (isTauriRuntime()) {
       try {
@@ -276,6 +282,7 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
 
     const isValid = await verifyPasscode(passcode, state.storedConfig);
 
+    if (get().storedConfig !== state.storedConfig || !get().isLocked) return { success: false, error: "invalid_passcode" };
     if (isValid) {
       const updated: StoredAppLockConfig = {
         ...state.storedConfig,
