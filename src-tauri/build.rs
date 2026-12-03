@@ -8,6 +8,7 @@ fn main() {
             println!("cargo:rustc-link-lib=framework=MediaPlayer");
             println!("cargo:rustc-link-lib=framework=Network");
             println!("cargo:rustc-link-lib=framework=UIKit");
+            println!("cargo:rustc-link-lib=framework=BackgroundTasks");
             println!("cargo:rerun-if-changed=src/background_prefetch.m");
             cc::Build::new().file("src/background_prefetch.m").flag("-fobjc-arc").flag("-fblocks").compile("teledrive_background_prefetch");
             println!("cargo:rerun-if-changed=src/network_status.m");

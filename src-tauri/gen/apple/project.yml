@@ -58,7 +58,8 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         CFBundleShortVersionString: 0.1.5
         CFBundleVersion: "0.1.5"
-        UIBackgroundModes: [audio]
+        UIBackgroundModes: [audio, processing]
+        BGTaskSchedulerPermittedIdentifiers: ["$(PRODUCT_BUNDLE_IDENTIFIER).media-prefetch.*"]
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         NSFaceIDUsageDescription: "TeleDrive sử dụng Face ID để bảo vệ quyền truy cập ứng dụng."
@@ -95,6 +96,7 @@ targets:
       - sdk: AVFoundation.framework
       - sdk: MediaPlayer.framework
       - sdk: Network.framework
+      - sdk: BackgroundTasks.framework
       - sdk: Security.framework
       - sdk: UIKit.framework
       - sdk: WebKit.framework

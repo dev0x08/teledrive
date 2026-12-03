@@ -41,7 +41,39 @@ let lastVerified=0;
 let activeJob:Promise<void>|null=null;
 let running:AbortController|null=null;
 let backgroundPermit=false;
-const backgroundAllowed=()=>document.hidden&&backgroundPermit&&getPlatform()==="ios";
+type LongBatch={account:string;session:string|null;targets:Map<string,number>;progress:Map<string,number>;total:number;granted:boolean;ready:Promise<boolean>};
+let longBatch:LongBatch|null=null;
+let longEnding:Promise<unknown>|null=null;
+const backgroundAllowed=()=>document.hidden&&(backgroundPermit||Boolean(longBatch?.granted))&&getPlatform()==="ios";
+function endLong(success=false){
+ const batch=longBatch;if(!batch)return;
+ longBatch=null;
+ const end=batch.ready.then(()=>invoke("media_background_task",{action:success?"longComplete":"longEnd"})).catch(()=>{});
+ longEnding=end;void end.finally(()=>{if(longEnding===end)longEnding=null;});
+}
+function beginLong(account:string,files:TeleFile[]){
+ if(getPlatform()!=="ios"||document.hidden||longBatch||longEnding||useAppLockStore.getState().isLocked)return;
+ const targets=new Map(files.map(f=>[id(f),f.size]));
+ const total=[...targets.values()].reduce((n,v)=>n+v,0);
+ if(!Number.isSafeInteger(total)||total<=0)return;
+ const batch:LongBatch={account,session:useAuthStore.getState().sessionString,targets,progress:new Map(),total,granted:false,ready:Promise.resolve(false)};
+ longBatch=batch;
+ batch.ready=invoke<boolean>("media_background_task",{action:"longBegin",total}).catch(()=>false).then(ok=>{batch.granted=ok;if(!ok&&longBatch===batch)longBatch=null;return ok;});
+}
+async function checkLong(){
+ const batch=longBatch;if(!batch)return true;
+ if(!await batch.ready||longBatch!==batch)return !document.hidden;
+ if(await invoke<boolean>("media_background_task",{action:"longStatus"}).catch(()=>false))return true;
+ // User cancellation or system expiration: persist blocks and require an explicit resume.
+ endLong();paused=true;useMediaPrefetch.setState({paused:true});running?.abort();return false;
+}
+function reportLong(job:Job,next:number){
+ const batch=longBatch;if(!batch?.granted||!batch.targets.has(id(job.file)))return;
+ const k=id(job.file);batch.progress.set(k,Math.max(batch.progress.get(k)??0,Math.min(next,batch.targets.get(k)!)));
+ const done=[...batch.progress.values()].reduce((n,v)=>n+v,0);
+ if(done>=batch.total){endLong(true);return;}
+ void invoke("media_background_task",{action:"longProgress",done,total:batch.total}).catch(()=>{});
+}
 function lockAllowsActive(){const lock=useAppLockStore.getState();return !lock.isLocked||(backgroundAllowed()&&lock.lockReason==="background");}
 function update(account:string,q=read(account)){
  if(useAuthStore.getState().phoneNumber!==account)return;
@@ -63,9 +95,9 @@ export function enqueueMedia(account:string,source:string,files:TeleFile[],full=
  // Completed prefixes are retained to prevent a new warm-up on every tab visit.
  const entries=Object.entries(q.jobs);
  if(entries.length>1000){for(const [k,j] of entries){if(Object.keys(q.jobs).length<=1000)break;if(j.done&&j.limit<=PREFIX)delete q.jobs[k];}}
- save(account,q);update(account,q);verifyRequested=true;if(full){paused=false;useMediaPrefetch.setState({blocked:false,paused:false});}void tick();
+ save(account,q);update(account,q);verifyRequested=true;if(full){paused=false;useMediaPrefetch.setState({blocked:false,paused:false});beginLong(account,eligible);}void tick();
 }
-export function pauseMediaPrefetch(){paused=true;useMediaPrefetch.setState({paused:true});running?.abort();}
+export function pauseMediaPrefetch(){endLong();paused=true;useMediaPrefetch.setState({paused:true});running?.abort();}
 export function resumeMediaPrefetch(){verifyRequested=true;paused=false;useMediaPrefetch.setState({blocked:false,paused:false});void tick();}
 export async function resetMediaPrefetch(account:string){pauseMediaPrefetch();await activeJob?.catch(()=>{});localStorage.removeItem("td-media-full:"+cacheAccount(account));save(account,empty());update(account);useMediaPrefetch.setState({blocked:false});}
 export const RETENTION_DAYS=[0,1,3,7,30,90] as const;
@@ -81,7 +113,7 @@ export async function labelKnownCache(account:string){
 }
 export async function removeCachedMedia(account:string,kinds:string[],retention?:CacheRetention){
  if(maintaining||useAuthStore.getState().phoneNumber!==account)throw Error("Cache busy");
- maintaining=true;
+ maintaining=true;endLong();
  const wasPaused=paused&&!useMediaPrefetch.getState().blocked;running?.abort();
  try{
   await activeJob?.catch(()=>{});
@@ -132,25 +164,34 @@ function tick(){
 }
 async function runTick(){
  const auth=useAuthStore.getState(),account=auth.phoneNumber,session=auth.sessionString;
- if(maintaining||running||paused||!account||!auth.isAuthenticated||document.hidden||!navigator.onLine||useAppLockStore.getState().isLocked||!useFileStore.getState().bootstrapComplete)return;
+ if(maintaining||running||paused||!account||!auth.isAuthenticated||(document.hidden&&!backgroundAllowed())||!navigator.onLine||!lockAllowsActive()||!useFileStore.getState().bootstrapComplete)return;
+ if(!await checkLong())return;
  const player=useMediaPlayback.getState();if(player.file&&(player.playing||player.loading))return;
  const network=await refreshNetwork();
- if(maintaining||useAuthStore.getState().sessionString!==session||useAuthStore.getState().phoneNumber!==account||paused||document.hidden)return;
- if(verifyRequested||Date.now()-lastVerified>300000){
+ if(maintaining||useAuthStore.getState().sessionString!==session||useAuthStore.getState().phoneNumber!==account||paused||(document.hidden&&!backgroundAllowed()))return;
+ if(!document.hidden&&!useAppLockStore.getState().isLocked&&(verifyRequested||Date.now()-lastVerified>300000)){
   verifyRequested=false;
   try{if(!await verifyCheckpoints(account,session)){verifyRequested=true;return;}lastVerified=Date.now();}
   catch{verifyRequested=true;return;}
  }
- if(maintaining||paused||document.hidden||useAppLockStore.getState().isLocked||useAuthStore.getState().phoneNumber!==account||useAuthStore.getState().sessionString!==session||useMediaPlayback.getState().playing||useMediaPlayback.getState().loading)return;
+ if(maintaining||paused||(document.hidden&&!backgroundAllowed())||!lockAllowsActive()||useAuthStore.getState().phoneNumber!==account||useAuthStore.getState().sessionString!==session||useMediaPlayback.getState().playing||useMediaPlayback.getState().loading)return;
  const q=reconcile(account,read(account));
  const cap=(j:Job)=>Math.min(j.limit,allowedBytes(readPolicy(account),useAutoDownload.getState().network,kind(j.file),j.file.size,j.manualFull));
- const job=Object.values(q.jobs).find(j=>!j.evicted&&j.next<cap(j)&&diskCacheAllowed(j.file));if(!job)return;
+ const batch=longBatch;
+ if(batch&&(batch.account!==account||batch.session!==session)){endLong();return;}
+ if(batch){
+  for(const [k,target] of batch.targets){const j=q.jobs[k];if(j&&!j.evicted&&j.next>=target)reportLong(j,target);}
+ }
+ const currentBatch=longBatch;
+ if(document.hidden&&!currentBatch?.granted)return;
+ const job=Object.values(q.jobs).find(j=>!j.evicted&&j.next<cap(j)&&diskCacheAllowed(j.file)&&(!currentBatch||currentBatch.targets.has(id(j.file))));
+ if(!job){if(currentBatch){endLong();}return;}
  const controller=new AbortController();running=controller;useMediaPrefetch.setState({running:true,blocked:false});
  let pinnedKey:string|null=null;
  let leaseStarted=false;
  const valid=()=>!maintaining&&!controller.signal.aborted&&useAuthStore.getState().phoneNumber===account&&useAuthStore.getState().sessionString===session&&useAuthStore.getState().isAuthenticated&&lockAllowsActive()&&(!document.hidden||backgroundAllowed())&&navigator.onLine&&useAutoDownload.getState().network===network&&cap(job)>0&&diskCacheAllowed(job.file)&&!useMediaPlayback.getState().playing&&!useMediaPlayback.getState().loading;
  try{
-  if(getPlatform()==="ios"&&!document.hidden){leaseStarted=await invoke<boolean>("media_background_task",{action:"begin"}).catch(()=>false);backgroundPermit=leaseStarted;}
+  if(getPlatform()==="ios"&&!document.hidden&&!longBatch?.granted){leaseStarted=await invoke<boolean>("media_background_task",{action:"begin"}).catch(()=>false);backgroundPermit=leaseStarted;}
   if(!valid())return;
   assertMessageAllowed(useFileStore.getState().files,job.file.channelId,job.file.messageId);
   const {peer,segments}=await resolveDownloadSegments(job.file.channelId,job.file.messageId,{segments:job.file.segments});
@@ -159,15 +200,15 @@ async function runTick(){
   if(!key||total<=0||total!==job.file.size||segments.some(s=>s.size<=0))throw Error("Media identity changed");
   // Reuse already cached blocks (including blocks written just before interruption).
   const end=Math.min(cap(job),total);
-  if(end>mediaBudget(account)){paused=true;useMediaPrefetch.setState({blocked:true});return;}
+  if(end>mediaBudget(account)){endLong();paused=true;useMediaPrefetch.setState({blocked:true});return;}
   await invoke("pin_media_prefetch",{account:cacheAccount(account),key,active:true});pinnedKey=key;
   if(!valid())return;
   const checked=await invoke<Record<string,number>>("verify_media_cache",{account:cacheAccount(account),checkpoints:[{key,total,limit:end}]});
   if(!valid())return;
   let start=Math.max(0,checked[key]??0);
-  const checkpoint=()=>{const latest=read(account),current=latest.jobs[id(job.file)];if(!current)return false;latest.jobs[id(job.file)]={...current,key,next:start,done:start>=current.limit};save(account,latest);update(account,latest);return true;};
+  const checkpoint=()=>{const latest=read(account),current=latest.jobs[id(job.file)];if(!current)return false;latest.jobs[id(job.file)]={...current,key,next:start,done:start>=current.limit};save(account,latest);update(account,latest);reportLong(job,start);return true;};
   if(!checkpoint())return;
-  const leaseValid=async()=>!document.hidden||(backgroundAllowed()&&await invoke<boolean>("media_background_task",{action:"status"}).catch(()=>false));
+  const leaseValid=async()=>{if(longBatch&&!await checkLong())return false;return !document.hidden||Boolean(longBatch?.granted)||(backgroundAllowed()&&await invoke<boolean>("media_background_task",{action:"status"}).catch(()=>false));};
   while(start<end&&valid()){
    if(!await leaseValid()){controller.abort();return;}
    await refreshNetwork();if(!valid()||start>=cap(job))return;
@@ -184,14 +225,14 @@ async function runTick(){
      base+=seg.size;if(base>=offset+length)break;
     }
     if(written!==length||!valid()||!await leaseValid()||!valid())return;
-    if(!await writeMediaBlock(account,key,index,out,job.file)){paused=true;useMediaPrefetch.setState({blocked:true});return;}
+    if(!await writeMediaBlock(account,key,index,out,job.file)){endLong();paused=true;useMediaPrefetch.setState({blocked:true});return;}
    }
    if(!valid())return;
    start=Math.min(end,offset+length);
    // Avoid rewriting the whole queue for every 512 KiB block.
    if((document.hidden||start% (4*1024*1024)===0||start===end)&&!checkpoint())return;
   }
- }catch{if(valid()){paused=true;useMediaPrefetch.setState({blocked:true});}}
+ }catch{if(valid()){endLong();paused=true;useMediaPrefetch.setState({blocked:true});}}
  finally{backgroundPermit=false;if(leaseStarted)await invoke("media_background_task",{action:"end"}).catch(()=>{});if(pinnedKey)await invoke("pin_media_prefetch",{account:cacheAccount(account),key:pinnedKey,active:false}).catch(()=>{});if(running===controller)running=null;if(useAuthStore.getState().phoneNumber===account)useMediaPrefetch.setState({running:false});}
 }
 export function useMediaPrefetchWorker(){
@@ -199,12 +240,12 @@ export function useMediaPrefetchWorker(){
   const refresh=()=>{const account=useAuthStore.getState().phoneNumber;if(account)update(account);void tick();};
   const timer=setInterval(()=>{void refreshNetwork();void tick();void pruneIfDue();},1500);
   const policyWatch=useAutoDownload.subscribe((n,p)=>{if(n.network!==p.network||n.revision!==p.revision){running?.abort();const account=useAuthStore.getState().phoneNumber;if(account)update(account);}});
-  const a=useAuthStore.subscribe((n,p)=>{if(n.phoneNumber!==p.phoneNumber||n.sessionString!==p.sessionString){running?.abort();paused=false;verifyRequested=true;lastVerified=0;useMediaPrefetch.setState(initial);refresh();}});
-  const b=useAppLockStore.subscribe(n=>{if(n.isLocked&&!(n.lockReason==="background"&&backgroundPermit))running?.abort();else if(!n.isLocked){verifyRequested=true;void tick();}});
-  const c=useFolderPrivacy.subscribe(()=>running?.abort());
-  const d=useMediaPlayback.subscribe(n=>{if(n.playing||n.loading)running?.abort();});
-  const visibility=()=>{if(document.hidden){if(!backgroundPermit)running?.abort();}else{if(useAppLockStore.getState().isLocked)running?.abort();verifyRequested=true;refresh();}};
+  const a=useAuthStore.subscribe((n,p)=>{if(n.phoneNumber!==p.phoneNumber||n.sessionString!==p.sessionString){endLong();running?.abort();paused=false;verifyRequested=true;lastVerified=0;useMediaPrefetch.setState(initial);refresh();}});
+  const b=useAppLockStore.subscribe(n=>{if(n.isLocked&&!(n.lockReason==="background"&&(backgroundPermit||longBatch?.granted))){endLong();running?.abort();}else if(!n.isLocked){verifyRequested=true;void tick();}});
+  const c=useFolderPrivacy.subscribe(()=>{endLong();running?.abort();});
+  const d=useMediaPlayback.subscribe(n=>{if(n.playing||n.loading){endLong();running?.abort();}});
+  const visibility=()=>{if(document.hidden){if(!backgroundPermit&&!longBatch?.granted)running?.abort();}else{if(useAppLockStore.getState().isLocked)running?.abort();verifyRequested=true;refresh();}};
   document.addEventListener("visibilitychange",visibility);window.addEventListener("online",refresh);refresh();
-  return()=>{clearInterval(timer);running?.abort();policyWatch();a();b();c();d();document.removeEventListener("visibilitychange",visibility);window.removeEventListener("online",refresh);};
+  return()=>{clearInterval(timer);endLong();running?.abort();policyWatch();a();b();c();d();document.removeEventListener("visibilitychange",visibility);window.removeEventListener("online",refresh);};
  },[]);
 }
