@@ -73,6 +73,7 @@ targets:
         RUST_LOG: info
     settings:
       base:
+        IPHONEOS_DEPLOYMENT_TARGET: "15.0"
         ENABLE_BITCODE: false
         ARCHS: [arm64]
         VALID_ARCHS: arm64 
@@ -89,6 +90,7 @@ targets:
       - sdk: MetalKit.framework
       - sdk: QuartzCore.framework
       - sdk: LocalAuthentication.framework
+      - sdk: UserNotifications.framework
       - sdk: Security.framework
       - sdk: UIKit.framework
       - sdk: WebKit.framework

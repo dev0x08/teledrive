@@ -111,7 +111,7 @@ export function UploadProgressPanel({ embedded = false }: { embedded?: boolean }
     (item) => item.status === "error"
   ).length;
 
-  const activeCount = uploadingCount + activeDownloads.length;
+  const activeCount = uploadingCount + uploadQueue.filter(item=>item.status==="pending").length + activeDownloads.length;
   const doneCount = uploadDone + downloadDone;
   const errorCount = uploadError + downloadError;
   const totalCount = uploadQueue.length + downloads.length;
@@ -154,7 +154,7 @@ export function UploadProgressPanel({ embedded = false }: { embedded?: boolean }
     >
       <div
         className="flex items-center justify-between px-3.5 sm:px-4 py-2.5 sm:py-3 bg-[#f0f4f9] dark:bg-[#161719] text-[#1f1f1f] dark:text-[#e3e3e3] select-none cursor-pointer border-b border-slate-200/80 dark:border-white/[0.04]"
-        onClick={() => setIsMinimized(!isMinimized)}
+        onClick={() => { if(!embedded) setIsMinimized(!isMinimized); }}
       >
         <div className="flex items-center gap-2.5 min-w-0">
           {isAllFinished ? (

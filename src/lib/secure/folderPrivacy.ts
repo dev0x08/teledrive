@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { useAuthStore } from "@/stores/authStore";
 import { normalizeFolderPath } from "@/lib/utils";
+import { canonicalChannelId } from "@/lib/telegram/peerId";
 import type { TeleFile } from "@/lib/types";
 
 const storageKey=(account:string)=>"td-folder-privacy-v1:"+account;
@@ -45,8 +46,7 @@ export function folderMutationBlocked(file:TeleFile,state=useFolderPrivacy.getSt
 }
 export function assertMessageAllowed(files:TeleFile[],channelId:string,messageId:number){
  if(useFolderPrivacy.getState().error)throw Error("Folder privacy configuration is unavailable");
- const normalized=(s:string)=>s.replace(/^-100/,"");
- if(files.some(f=>normalized(f.channelId)===normalized(channelId)&&(f.messageId===messageId||f.segments?.some(s=>s.messageId===messageId))&&fileBlocked(f)))throw Error("Folder is locked");
+ if(files.some(f=>canonicalChannelId(f.channelId)===canonicalChannelId(channelId)&&(f.messageId===messageId||f.segments?.some(s=>s.messageId===messageId))&&fileBlocked(f)))throw Error("Folder is locked");
 }
 export async function authenticateFolder(path:string,action:"unlock"|"protect"|"remove",reason:string){
  const before=useFolderPrivacy.getState(),p=normalizeFolderPath(path);

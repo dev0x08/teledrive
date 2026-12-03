@@ -162,7 +162,7 @@ async function runDownload(job: DownloadJob): Promise<void> {
     }
 
     const waitWhilePaused = async (): Promise<boolean> => {
-      while ((job.state as string) === "paused") {
+      while ((job.state as string) !== "cancelling" && ((job.state as string) === "paused" || (typeof navigator !== "undefined" && !navigator.onLine))) {
         await sleep(PAUSE_POLL_MS);
       }
       return (job.state as string) !== "cancelling";
