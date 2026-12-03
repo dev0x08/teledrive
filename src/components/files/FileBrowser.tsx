@@ -46,6 +46,7 @@ import { FileContextMenu } from "./FileContextMenu";
 import { FileActionsMenu } from "./FileActionsMenu";
 import { FileInfoDialog } from "./FileInfoDialog";
 import { Button } from "@/components/ui/button";
+import { useConfirmAction } from "@/components/ui/use-confirm-action";
 import { Input } from "@/components/ui/input";
 import {
   Dialog,
@@ -709,7 +710,6 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
     archiveFile,
     unarchiveFile,
     deletePermanently,
-    emptyTrash,
     isOperating,
     moveMultipleToTrash,
     restoreMultipleFromTrash,
@@ -751,10 +751,8 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
   const [renameDialogOpen, setRenameDialogOpen] = useState(false);
   const [renameTarget, setRenameTarget] = useState<TeleFile | null>(null);
   const [newFileName, setNewFileName] = useState("");
-  const [emptyTrashDialogOpen, setEmptyTrashDialogOpen] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<TeleFile | null>(null);
+  const confirmation=useConfirmAction();
   const [infoTarget, setInfoTarget] = useState<TeleFile | null>(null);
-  const [bulkDeleteDialogOpen, setBulkDeleteDialogOpen] = useState(false);
   const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
   const [failedThumbSrcs, setFailedThumbSrcs] = useState<Record<string, string>>({});
 
@@ -1338,6 +1336,33 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
     setRenameDialogOpen(true);
   }, []);
 
+  // Snapshot the entire target set, including folder descendants. If sync
+  // changes the targets while the dialog is open, require a fresh confirmation.
+  const fingerprint=(ids:string[])=>{
+    const all=useFileStore.getState().files;
+    const wanted=new Set(ids);
+    const roots=all.filter(f=>wanted.has(f.id)&&isDirectory(f)).map(f=>f.folderPath==="/"?"/"+f.name:f.folderPath+"/"+f.name);
+    return JSON.stringify(all.filter(f=>wanted.has(f.id)||roots.some(p=>f.folderPath===p||f.folderPath.startsWith(p+"/"))).map(f=>[f.id,f.channelId,f.messageId,f.name,f.folderPath,Boolean(f.trashed),f.size,f.segments]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))));
+  };
+  const requestMutation=(ids:string[],title:string,description:string,label:string,run:()=>void|Promise<void>,trashSnapshot=false)=>{
+    if(!ids.length||isOperating)return;
+    const snapshot=fingerprint(ids);
+    confirmation.request({title,description,label,run:async()=>{
+      if(useFileStore.getState().isOperating||fingerprint(ids)!==snapshot)return;
+      if(trashSnapshot&&JSON.stringify(useFileStore.getState().files.filter(f=>f.trashed).map(f=>f.id).sort())!==JSON.stringify([...ids].sort()))return;
+      await run();
+    }});
+  };
+  const requestSingleDelete=(f:TeleFile)=>requestMutation([f.id],t("browser.dialogs.deleteItem.title"),t(isDirectory(f)?"browser.dialogs.deleteItem.descriptionFolder":"browser.dialogs.deleteItem.descriptionFile",{name:f.name}).replace(/<\/?strong>/g,""),t("browser.dialogs.deleteForever"),()=>deletePermanently(f.id));
+  const requestSingleTrash=(f:TeleFile)=>requestMutation([f.id],t("menu.moveToTrash"),f.name,t("menu.moveToTrash"),()=>moveToTrash(f));
+  const requestBulkDelete=()=>{
+    const ids=[...selectedIds];
+    requestMutation(ids,t("browser.dialogs.bulkDelete.title"),t("browser.dialogs.bulkDelete.description",{count:ids.length}).replace(/<\/?strong>/g,""),t("browser.dialogs.deleteForever"),async()=>{await deleteMultiplePermanently(ids);clearSelection();});
+  };
+  const requestEmptyTrash=()=>{
+    const ids=useFileStore.getState().files.filter(f=>f.trashed).map(f=>f.id);
+    requestMutation(ids,t("browser.dialogs.emptyTrash.title"),t("browser.dialogs.emptyTrash.description",{count:ids.length}).replace(/<\/?strong>/g,""),t("browser.dialogs.emptyTrash.confirm"),async()=>{await deleteMultiplePermanently(ids);clearSelection();},true);
+  };
   // Listen to keyboard shortcut events
   useEffect(() => {
     const handleRenameEvent = (e: Event) => {
@@ -1349,7 +1374,7 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
     
     const handleDeleteSelected = () => {
       if (selectedIds.length > 0) {
-        setBulkDeleteDialogOpen(true);
+        if(mode==="trash")requestBulkDelete();else handleBulkTrash();
       }
     };
 
@@ -1365,7 +1390,7 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
       window.removeEventListener("teledrive-delete-selected", handleDeleteSelected);
       window.removeEventListener("teledrive-trigger-create-folder", handleCreateFolderTrigger);
     };
-  }, [openRenameDialog, deletePermanently, selectedIds, clearSelection]);
+  });
 
   const handleTouchStartItem = useCallback((file: TeleFile) => {
     if (!isMobile) return;
@@ -1412,9 +1437,9 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
     await downloadSelectionAsZip(files, selectedItems);
   };
 
-  const handleBulkTrash = async () => {
-    await moveMultipleToTrash(selectedIds);
-    clearSelection();
+  const handleBulkTrash = () => {
+    const ids=[...selectedIds];
+    requestMutation(ids,t("menu.moveToTrash"),t("browser.bulkBar.selected",{count:ids.length}),t("menu.moveToTrash"),async()=>{await moveMultipleToTrash(ids);clearSelection();});
   };
 
   const handleBulkRestore = async () => {
@@ -1422,15 +1447,7 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
     clearSelection();
   };
 
-  const handleBulkDelete = () => {
-    setBulkDeleteDialogOpen(true);
-  };
-
-  const confirmBulkDelete = async () => {
-    setBulkDeleteDialogOpen(false);
-    await deleteMultiplePermanently(selectedIds);
-    clearSelection();
-  };
+  const handleBulkDelete = requestBulkDelete;
 
   // Render helpers (headerTitle is now memoized above)
 
@@ -1578,7 +1595,7 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setEmptyTrashDialogOpen(true)}
+                onClick={requestEmptyTrash}
                 className="h-8.5 rounded-full text-xs border-red-300 text-red-600 dark:border-red-900/60 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/20 font-medium cursor-pointer mr-1"
               >
                 <Trash2 className="mr-1.5 h-3.5 w-3.5" />
@@ -1768,7 +1785,7 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setEmptyTrashDialogOpen(true)}
+              onClick={requestEmptyTrash}
               className="h-11 rounded-lg text-xs border-red-300 text-red-600 dark:border-red-900/60 dark:text-red-400 px-2 cursor-pointer"
               title={t("browser.emptyTrashButton")}
             >
@@ -1892,8 +1909,8 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
                       onDownload={handleDownload}
                       onRename={openRenameDialog}
                       onStarToggle={toggleStar}
-                      onTrash={moveToTrash}
-                      onDeletePermanently={setDeleteTarget}
+                      onTrash={requestSingleTrash}
+                      onDeletePermanently={requestSingleDelete}
                       onArchive={archiveFile}
                       onUnarchive={unarchiveFile}
                       onGetInfo={setInfoTarget}
@@ -1946,8 +1963,8 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
                       onDownload={handleDownload}
                       onRename={openRenameDialog}
                       onStarToggle={toggleStar}
-                      onTrash={moveToTrash}
-                      onDeletePermanently={setDeleteTarget}
+                      onTrash={requestSingleTrash}
+                      onDeletePermanently={requestSingleDelete}
                       onArchive={archiveFile}
                       onUnarchive={unarchiveFile}
                       onOfflineToggle={toggleOffline}
@@ -2025,8 +2042,8 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
                     onDownload={handleDownload}
                     onRename={openRenameDialog}
                     onStarToggle={toggleStar}
-                    onTrash={moveToTrash}
-                    onDeletePermanently={setDeleteTarget}
+                    onTrash={requestSingleTrash}
+                    onDeletePermanently={requestSingleDelete}
                     onArchive={archiveFile}
                     onUnarchive={unarchiveFile}
                     onOfflineToggle={toggleOffline}
@@ -2341,7 +2358,7 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
                     <button
                       onClick={async () => {
                         setMobileContextFile(null);
-                        await moveToTrash(mobileContextFile);
+                        requestSingleTrash(mobileContextFile);
                       }}
                       className="flex items-center gap-3 px-3 py-3 text-sm rounded-xl hover:bg-red-50 dark:hover:bg-red-950/20 text-left font-semibold text-red-600 dark:text-red-400 border-0 cursor-pointer w-full bg-transparent"
                     >
@@ -2354,7 +2371,7 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
                       onClick={() => {
                         const f = mobileContextFile;
                         setMobileContextFile(null);
-                        setDeleteTarget(f);
+                        requestSingleDelete(f);
                       }}
                       className="flex items-center gap-3 px-3 py-3 text-sm rounded-xl hover:bg-red-50 dark:hover:bg-red-950/20 text-left font-semibold text-red-600 dark:text-red-400 border-0 cursor-pointer w-full bg-transparent"
                     >
@@ -2369,140 +2386,7 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
         </Sheet>
       )}
 
-      {/* ------------------------------------------------------------------ */}
-      {/* Empty Trash confirmation dialog (replaces window.confirm)           */}
-      {/* ------------------------------------------------------------------ */}
-      <Dialog open={emptyTrashDialogOpen} onOpenChange={setEmptyTrashDialogOpen}>
-        <DialogContent className="rounded-2xl sm:rounded-3xl max-w-sm sm:max-w-md p-6 bg-white dark:bg-[#0e1015] border border-slate-200/90 dark:border-white/[0.08] shadow-2xl">
-          <DialogHeader>
-            <DialogTitle className="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Trash2 className="h-4.5 w-4.5 text-red-600" />
-              {t("browser.dialogs.emptyTrash.title")}
-            </DialogTitle>
-          </DialogHeader>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed mt-1">
-            <Trans
-              t={t}
-              i18nKey="browser.dialogs.emptyTrash.description"
-              count={displayFiles.length}
-              components={{ strong: <strong /> }}
-            />
-          </p>
-          <DialogFooter className="mt-5 flex gap-2 justify-end">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="rounded-xl h-9.5 px-4 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
-              onClick={() => setEmptyTrashDialogOpen(false)}
-            >
-              {t("browser.dialogs.cancel")}
-            </Button>
-            <Button
-              size="sm"
-              disabled={isOperating}
-              className="rounded-xl h-9.5 px-5 text-xs font-semibold bg-red-600 hover:bg-red-700 text-white shadow-sm cursor-pointer border-0"
-              onClick={async () => {
-                setEmptyTrashDialogOpen(false);
-                await emptyTrash();
-                clearSelection();
-              }}
-            >
-              {isOperating ? t("browser.dialogs.deleting") : t("browser.dialogs.emptyTrash.confirm")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* ------------------------------------------------------------------ */}
-      {/* Individual item permanent delete confirmation dialog               */}
-      {/* ------------------------------------------------------------------ */}
-      <Dialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
-        <DialogContent className="rounded-2xl sm:rounded-3xl max-w-sm sm:max-w-md p-6 bg-white dark:bg-[#0e1015] border border-slate-200/90 dark:border-white/[0.08] shadow-2xl">
-          <DialogHeader>
-            <DialogTitle className="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Trash2 className="h-4.5 w-4.5 text-red-600" />
-              {t("browser.dialogs.deleteItem.title")}
-            </DialogTitle>
-          </DialogHeader>
-          {deleteTarget && (
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed mt-1">
-              <Trans
-                t={t}
-                i18nKey={
-                  deleteTarget.mime !== "inode/directory" && deleteTarget.mime !== "application/x-directory"
-                    ? "browser.dialogs.deleteItem.descriptionFile"
-                    : "browser.dialogs.deleteItem.descriptionFolder"
-                }
-                values={{ name: deleteTarget.name }}
-                components={{ strong: <strong /> }}
-              />
-            </p>
-          )}
-          <DialogFooter className="mt-5 flex gap-2 justify-end">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="rounded-xl h-9.5 px-4 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
-              onClick={() => setDeleteTarget(null)}
-            >
-              {t("browser.dialogs.cancel")}
-            </Button>
-            <Button
-              size="sm"
-              disabled={isOperating}
-              className="rounded-xl h-9.5 px-5 text-xs font-semibold bg-red-600 hover:bg-red-700 text-white shadow-sm cursor-pointer border-0"
-              onClick={async () => {
-                if (deleteTarget) {
-                  const targetId = deleteTarget.id;
-                  setDeleteTarget(null);
-                  await deletePermanently(targetId);
-                }
-              }}
-            >
-              {isOperating ? t("browser.dialogs.deleting") : t("browser.dialogs.deleteForever")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      {/* ------------------------------------------------------------------ */}
-      {/* Bulk permanent delete confirmation dialog                           */}
-      {/* ------------------------------------------------------------------ */}
-      <Dialog open={bulkDeleteDialogOpen} onOpenChange={setBulkDeleteDialogOpen}>
-        <DialogContent className="rounded-2xl sm:rounded-3xl max-w-sm sm:max-w-md p-6 bg-white dark:bg-[#0e1015] border border-slate-200/90 dark:border-white/[0.08] shadow-2xl">
-          <DialogHeader>
-            <DialogTitle className="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Trash2 className="h-4.5 w-4.5 text-red-600" />
-              {t("browser.dialogs.bulkDelete.title")}
-            </DialogTitle>
-          </DialogHeader>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed mt-1">
-            <Trans
-              t={t}
-              i18nKey="browser.dialogs.bulkDelete.description"
-              count={selectedIds.length}
-              components={{ strong: <strong /> }}
-            />
-          </p>
-          <DialogFooter className="mt-5 flex gap-2 justify-end">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="rounded-xl h-9.5 px-4 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
-              onClick={() => setBulkDeleteDialogOpen(false)}
-            >
-              {t("browser.dialogs.cancel")}
-            </Button>
-            <Button
-              size="sm"
-              disabled={isOperating}
-              className="rounded-xl h-9.5 px-5 text-xs font-semibold bg-red-600 hover:bg-red-700 text-white shadow-sm cursor-pointer border-0"
-              onClick={confirmBulkDelete}
-            >
-              {isOperating ? t("browser.dialogs.deleting") : t("browser.dialogs.deleteForever")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {confirmation.dialog}
 
       {/* File / Folder Get Info Dialog */}
       <FileInfoDialog
