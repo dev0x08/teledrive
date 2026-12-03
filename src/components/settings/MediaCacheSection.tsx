@@ -35,7 +35,7 @@ function CachePanel({account}:{account:string}){
  const [clearing,setClearing]=useState(false);
  const [starting,setStarting]=useState(false);
  const [refresh,setRefresh]=useState(0);
- useEffect(()=>{let alive=true;void loadBrowserCache(account).then(c=>{if(alive){setCache(c);setSource(c.selected||"*");}});return()=>{alive=false;};},[account]);
+ useEffect(()=>{let alive=true;void loadBrowserCache(account).then(c=>{if(alive){setCache(c);setSource(c.selected&&Object.values(c.scans).some(scan=>scan.entries.some(e=>e.channelId===c.selected))?c.selected:"*");}});return()=>{alive=false;};},[account]);
  useEffect(()=>{let alive=true;let pending=false;const update=async()=>{if(pending)return;pending=true;try{const n=await invoke<number>("media_cache_size",{account:cacheAccount(account)});if(alive)setBytes(n);}catch{}finally{pending=false;}};void update();const timer=setInterval(()=>void update(),5000);return()=>{alive=false;clearInterval(timer);};},[account,refresh]);
  const options=useMemo(()=>{
   const ids=new Set(Object.values(cache?.scans??{}).flatMap(s=>s.entries.map(e=>e.channelId)));
@@ -57,8 +57,8 @@ function CachePanel({account}:{account:string}){
   return [...map.values()];
  },[cache,source,files,privacy,storageChannel,indexReady,account]);
  const total=eligible.reduce((n,f)=>n+f.size,0);
- const start=()=>{if(!eligible.length||starting||clearing||!window.confirm(t("drive:media.prefetchConfirm",{size:(total/GIB).toFixed(2)})))return;setStarting(true);try{enqueueMedia(account,source,eligible,true);setRefresh(v=>v+1);}catch{toast.error(t("drive:media.prefetchBlocked"));}finally{setStarting(false);}};
- const clear=async()=>{if(clearing||!window.confirm(t("storage.compact.clearMediaConfirm")))return;setClearing(true);try{closeMedia();await resetMediaPrefetch(account);await invoke("clear_media_cache",{account:cacheAccount(account)});setBytes(0);setRefresh(v=>v+1);}catch{toast.error(t("storage.compact.clearMediaFailed"));}finally{setClearing(false);}};
+ const start=()=>{if(useAuthStore.getState().phoneNumber!==account||!eligible.length||starting||clearing||!window.confirm(t("drive:media.prefetchConfirm",{size:(total/GIB).toFixed(2)})))return;setStarting(true);try{enqueueMedia(account,source,eligible,true);setRefresh(v=>v+1);}catch{toast.error(t("drive:media.prefetchBlocked"));}finally{setStarting(false);}};
+ const clear=async()=>{if(useAuthStore.getState().phoneNumber!==account||clearing||!window.confirm(t("storage.compact.clearMediaConfirm")))return;setClearing(true);try{closeMedia();await resetMediaPrefetch(account);await invoke("clear_media_cache",{account:cacheAccount(account)});setBytes(0);setRefresh(v=>v+1);}catch{toast.error(t("storage.compact.clearMediaFailed"));}finally{setClearing(false);}};
  const hasPending=progress.finished<progress.files;
  const stopped=progress.paused||progress.blocked;
  return <section className="rounded-2xl border border-border bg-card p-3 space-y-3">
