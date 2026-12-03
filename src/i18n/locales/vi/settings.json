@@ -279,6 +279,17 @@
     },
     "units": {
       "bytes": "byte"
+    },
+    "compact": {
+      "used": "Dung lượng Drive đã dùng",
+      "files": "Tệp",
+      "folders": "Thư mục",
+      "trash": "Thùng rác",
+      "recover": "Khôi phục tệp",
+      "sync": "Đồng bộ Telegram",
+      "interval": "Tần suất",
+      "defaultInterval": "30 giây",
+      "limit": "Giới hạn mỗi tệp Telegram: 2 GB · Premium: 4 GB."
     }
   },
   "about": {

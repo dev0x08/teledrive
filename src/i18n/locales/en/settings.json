@@ -279,6 +279,17 @@
     },
     "units": {
       "bytes": "Bytes"
+    },
+    "compact": {
+      "used": "Drive storage used",
+      "files": "Files",
+      "folders": "Folders",
+      "trash": "Trash",
+      "recover": "Recover files",
+      "sync": "Telegram sync",
+      "interval": "Frequency",
+      "defaultInterval": "30 sec",
+      "limit": "Telegram per-file limit: 2 GB · Premium: 4 GB."
     }
   },
   "about": {

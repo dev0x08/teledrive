@@ -1,7 +1,7 @@
 import { useState, useCallback } from "react";
 import { logger } from "@/lib/logger";
-import { HardDrive, RefreshCw, Info, Loader2, Files, Folder, Trash2, ShieldCheck, RotateCcw, Radio } from "lucide-react";
-import { Trans, useTranslation } from "react-i18next";
+import { HardDrive, RefreshCw, Loader2, Files, Folder, Trash2, RotateCcw, Radio } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { useFileStore } from "@/stores/fileStore";
 import { useUIStore, type SyncIntervalMs } from "@/stores/uiStore";
 import { loadIndexOutcome } from "@/lib/storage/metadataStore";
@@ -11,6 +11,7 @@ import { useRecoveryStore } from "@/stores/recoveryStore";
 import { getSecret, VAULT_KEY_CHANNEL_ID, channelIdKey } from "@/lib/secure/vault";
 import { useAuthStore } from "@/stores/authStore";
 import { Button } from "@/components/ui/button";
+import { OptionMenu } from "@/components/ui/option-menu";
 import { getErrorMessage } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -135,230 +136,58 @@ export default function StorageSection() {
     }
   }, [phoneNumber, t]);
 
+  const busy = isRefreshing || isSyncingNow;
+  const stats = [
+    { icon: Files, label: t("storage.compact.files"), count: activeFiles.length, color: "text-blue-600 dark:text-blue-400" },
+    { icon: Folder, label: t("storage.compact.folders"), count: activeFolders.length, color: "text-amber-600 dark:text-amber-400" },
+    { icon: Trash2, label: t("storage.compact.trash"), count: trashedItems.length, color: "text-rose-600 dark:text-rose-400" },
+  ];
+  const intervals: {value: SyncIntervalMs; label: string}[] = [
+    {value: 15000, label: t("storage.sync.every15s")},
+    {value: 30000, label: t("storage.compact.defaultInterval")},
+    {value: 60000, label: t("storage.sync.every60s")},
+    {value: 300000, label: t("storage.sync.every5m")},
+    {value: 0, label: t("storage.sync.manual")},
+  ];
   return (
-    <div className="space-y-6 select-none">
-      <div className="space-y-1">
-        <h2 className="text-xl font-semibold tracking-tight text-[#1F1F1F] dark:text-[#E3E3E3]">
-          {t("storage.title")}
-        </h2>
-        <p className="text-sm text-[#444746] dark:text-[#C4C7C5]">
-          {t("storage.description")}
-        </p>
-      </div>
-
-      {/* Main Storage Meter Card */}
-      <div className="p-6 border border-slate-200/90 dark:border-white/[0.06] rounded-2xl bg-white dark:bg-[#0c0d0f] shadow-xs space-y-6 animate-fade-in">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="h-11 w-11 rounded-full bg-[#C2E7FF]/60 dark:bg-[#004A77]/40 border border-[#0B57D0]/20 dark:border-[#1a73e8]/20 flex items-center justify-center text-[#0B57D0] dark:text-[#8ab4f8] shrink-0">
-              <HardDrive className="h-5 w-5" />
-            </div>
-            <div>
-              <span className="text-[11px] font-semibold text-[#747775] dark:text-[#8E918F] uppercase tracking-wider block">
-                {t("storage.totalUsed")}
-              </span>
-              {isRefreshing ? (
-                <span className="text-xl font-bold flex items-center gap-2 text-slate-500 dark:text-slate-400">
-                  <Loader2 className="h-4 w-4 animate-spin text-[#0B57D0] dark:text-[#8ab4f8]" />
-                  {t("storage.calculating")}
-                </span>
-              ) : (
-                <div className="flex items-baseline gap-2">
-                  <span className="text-2xl font-bold text-[#1F1F1F] dark:text-[#E3E3E3] tracking-tight">
-                    {formattedSize}
-                  </span>
-                  <span className="text-xs font-medium text-[#747775] dark:text-[#8E918F]">
-                    {t("storage.ofUnlimited")}
-                  </span>
-                </div>
-              )}
-            </div>
+    <div className="max-w-2xl space-y-3 select-none">
+      <section className="rounded-2xl border border-border bg-card p-4 space-y-3">
+        <div className="flex items-center gap-3">
+          <div className="size-11 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0"><HardDrive className="size-5"/></div>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs text-muted-foreground">{t("storage.compact.used")}</p>
+            <p className="text-2xl font-semibold tracking-tight tabular-nums">{isRefreshing ? <span className="inline-flex items-center gap-2 text-sm"><Loader2 className="size-4 animate-spin"/>{t("storage.calculating")}</span> : formattedSize}</p>
           </div>
-
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-500/20 rounded-full px-3 py-1 self-start sm:self-auto">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            {t("storage.unlimitedBadge")}
-          </span>
+          <Button variant="ghost" size="icon" disabled={busy} onClick={handleRecalculate} aria-label={t("storage.recalculate")} title={t("storage.recalculate")} className="shrink-0"><RefreshCw className={isRefreshing?"size-5 animate-spin":"size-5"}/></Button>
         </div>
-
-        {/* Google Drive style linear progress meter */}
-        <div className="space-y-1.5">
-          <div className="h-2 rounded-full bg-slate-100 dark:bg-[#060709] overflow-hidden">
-            <div className="h-full bg-[#0B57D0] dark:bg-[#1a73e8] w-3 rounded-full" />
-          </div>
-          <div className="flex justify-between text-[11px] text-[#747775] dark:text-[#8E918F] font-medium">
-            <span>{formatBytes(0, t("storage.units.bytes"))}</span>
-            <span>{t("storage.meterLabel")}</span>
-          </div>
+        <div className="grid grid-cols-3 divide-x divide-border rounded-xl bg-muted/60 py-3">
+          {stats.map(stat => <div key={stat.label} className="flex min-w-0 flex-col items-center gap-1 px-1 text-center">
+            <stat.icon className={`size-4 ${stat.color}`}/>
+            <span className="text-lg font-semibold leading-tight tabular-nums">{isRefreshing ? "…" : stat.count}</span>
+            <span className="text-xs text-muted-foreground">{stat.label}</span>
+          </div>)}
         </div>
-
-        {/* 3-Column Stats Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100 dark:border-white/[0.06]">
-          <div className="p-3.5 rounded-xl bg-[#F0F4F9] dark:bg-[#060709] border border-slate-200/60 dark:border-white/[0.06] flex items-center gap-3">
-            <div className="h-9 w-9 rounded-lg bg-blue-500/10 dark:bg-blue-500/20 text-[#0B57D0] dark:text-[#8ab4f8] flex items-center justify-center shrink-0">
-              <Files className="h-4 w-4" />
-            </div>
-            <div>
-              <span className="text-[11px] font-medium text-[#747775] dark:text-[#8E918F] block">
-                {t("storage.stats.files")}
-              </span>
-              <span className="font-bold text-base text-[#1F1F1F] dark:text-[#E3E3E3]">
-                {isRefreshing ? "…" : activeFiles.length}
-              </span>
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-xl bg-[#F0F4F9] dark:bg-[#060709] border border-slate-200/60 dark:border-white/[0.06] flex items-center gap-3">
-            <div className="h-9 w-9 rounded-lg bg-amber-500/10 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-              <Folder className="h-4 w-4" />
-            </div>
-            <div>
-              <span className="text-[11px] font-medium text-[#747775] dark:text-[#8E918F] block">
-                {t("storage.stats.folders")}
-              </span>
-              <span className="font-bold text-base text-[#1F1F1F] dark:text-[#E3E3E3]">
-                {isRefreshing ? "…" : activeFolders.length}
-              </span>
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-xl bg-[#F0F4F9] dark:bg-[#060709] border border-slate-200/60 dark:border-white/[0.06] flex items-center gap-3">
-            <div className="h-9 w-9 rounded-lg bg-rose-500/10 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
-              <Trash2 className="h-4 w-4" />
-            </div>
-            <div>
-              <span className="text-[11px] font-medium text-[#747775] dark:text-[#8E918F] block">
-                {t("storage.stats.trash")}
-              </span>
-              <span className="font-bold text-base text-[#1F1F1F] dark:text-[#E3E3E3]">
-                {isRefreshing ? "…" : trashedItems.length}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap gap-2 pt-2">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={isRefreshing}
-            onClick={handleRecalculate}
-            className="rounded-full text-xs font-medium gap-2 h-9 px-4 border border-slate-300 dark:border-white/[0.08] hover:bg-[#F0F4F9] dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-200 cursor-pointer"
-          >
-            {isRefreshing ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0B57D0] dark:text-[#8ab4f8]" />
-            ) : (
-              <RefreshCw className="h-3.5 w-3.5 text-[#444746] dark:text-[#C4C7C5]" />
-            )}
-            {isRefreshing ? t("storage.recalculating") : t("storage.recalculate")}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleOpenRecovery}
-            className="rounded-full text-xs font-medium gap-2 h-9 px-4 border border-amber-500/40 text-amber-800 dark:text-amber-200 hover:bg-amber-50 dark:hover:bg-amber-950/30 cursor-pointer"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            {t("storage.recovery.button")}
-          </Button>
-        </div>
-
-        {(indexQueueState === "saving" ||
-          (indexQueueState === "retrying" && indexQueueRetryInSec > 0)) && (
-          <p
-            role="status"
-            aria-live="polite"
-            className="text-xs text-slate-500 dark:text-slate-400"
-          >
-            {indexQueueState === "retrying"
-              ? t("storage.indexSave.retrying", {
-                  seconds: indexQueueRetryInSec,
-                })
-              : t("storage.indexSave.saving")}
-          </p>
+        <Button variant="outline" size="sm" disabled={busy} onClick={handleOpenRecovery} className="w-full rounded-xl min-h-10 gap-2"><RotateCcw className="size-4"/>{t("storage.compact.recover")}</Button>
+        {(indexQueueState === "saving" || (indexQueueState === "retrying" && indexQueueRetryInSec > 0)) && (
+          <p role="status" aria-live="polite" className="text-xs text-muted-foreground">{indexQueueState === "retrying" ? t("storage.indexSave.retrying", {seconds:indexQueueRetryInSec}) : t("storage.indexSave.saving")}</p>
         )}
-      </div>
-
-      {/* Multi-Device Sync Interval Card */}
-      <div className="p-5 border border-slate-200/90 dark:border-white/[0.06] rounded-2xl bg-white dark:bg-[#0c0d0f] shadow-xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="h-9 w-9 rounded-full bg-blue-500/10 dark:bg-blue-500/20 text-[#0B57D0] dark:text-[#8ab4f8] flex items-center justify-center shrink-0">
-              <Radio className="h-4.5 w-4.5" />
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
-                {t("storage.sync.title")}
-              </h3>
-              <p className="text-xs text-[#747775] dark:text-[#8E918F]">
-                {t("storage.sync.description")}
-              </p>
-            </div>
+      </section>
+      <section className="rounded-2xl border border-border bg-card p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="size-9 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0"><Radio className="size-4"/></div>
+            <h3 className="font-semibold text-sm">{t("storage.compact.sync")}</h3>
           </div>
-
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={isSyncingNow}
-            onClick={handleSyncNow}
-            className="rounded-full text-xs font-medium gap-1.5 h-8 px-3.5 border border-slate-300 dark:border-white/[0.08] hover:bg-[#F0F4F9] dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-200 cursor-pointer self-start sm:self-auto shrink-0"
-          >
-            {isSyncingNow ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0B57D0] dark:text-[#8ab4f8]" />
-            ) : (
-              <RefreshCw className="h-3.5 w-3.5" />
-            )}
-            {t("storage.sync.syncNow")}
+          <Button variant="outline" size="sm" disabled={busy} onClick={handleSyncNow} className="rounded-xl min-h-9 gap-1.5 shrink-0">
+            <RefreshCw className={isSyncingNow?"size-4 animate-spin":"size-4"}/>{t("storage.sync.syncNow")}
           </Button>
         </div>
-
-        <div
-          role="radiogroup"
-          aria-label={t("storage.sync.title")}
-          className="flex flex-wrap gap-2"
-        >
-          {(
-            [
-              { value: 15000 as SyncIntervalMs, label: t("storage.sync.every15s") },
-              { value: 30000 as SyncIntervalMs, label: t("storage.sync.every30s") },
-              { value: 60000 as SyncIntervalMs, label: t("storage.sync.every60s") },
-              { value: 300000 as SyncIntervalMs, label: t("storage.sync.every5m") },
-              { value: 0 as SyncIntervalMs, label: t("storage.sync.manual") },
-            ]
-          ).map((option) => {
-            const selected = syncIntervalMs === option.value;
-            return (
-              <button
-                key={option.value}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                onClick={() => setSyncIntervalMs(option.value)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
-                  selected
-                    ? "bg-[#C2E7FF] dark:bg-[#004A77] text-[#001D35] dark:text-[#C2E7FF] border-transparent font-semibold"
-                    : "bg-[#F0F4F9] dark:bg-[#060709] text-[#444746] dark:text-[#C4C7C5] border-slate-200/70 dark:border-white/[0.06] hover:bg-slate-200/70 dark:hover:bg-white/[0.08]"
-                }`}
-              >
-                {option.label}
-              </button>
-            );
-          })}
+        <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
+          <span className="text-sm text-muted-foreground">{t("storage.compact.interval")}</span>
+          <OptionMenu label={t("storage.sync.title")} value={String(syncIntervalMs)} options={intervals.map(o=>({value:String(o.value),label:o.label}))} onChange={v=>{const option=intervals.find(o=>String(o.value)===v);if(option)setSyncIntervalMs(option.value);}} className="max-w-[60%]"/>
         </div>
-      </div>
-
-      {/* Storage Guidelines Info Box */}
-      <div className="p-4 rounded-2xl border border-slate-200/60 dark:border-white/[0.06] bg-[#F0F4F9] dark:bg-[#060709] text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed flex items-start gap-3">
-        <Info className="h-4.5 w-4.5 text-[#0B57D0] dark:text-[#8ab4f8] shrink-0 mt-0.5" />
-        <div className="space-y-1">
-          <p>
-            {t("storage.info.noLimit")}
-          </p>
-          <p>
-            <Trans t={t} i18nKey="storage.info.fileLimits" components={{ strong: <strong /> }} />
-          </p>
-        </div>
-      </div>
+      </section>
+      <p className="px-2 text-xs text-muted-foreground text-center">{t("storage.compact.limit")}</p>
     </div>
   );
 }
