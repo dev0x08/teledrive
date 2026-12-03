@@ -260,7 +260,9 @@
       "failed": "Không thể khôi phục tệp",
       "cancel": "Hủy",
       "scanningHint": "Đang tìm tệp chưa được lập chỉ mục và bản chụp danh mục cũ trong kênh lưu trữ…",
-      "rateLimited": "Đã đạt giới hạn tốc độ Telegram — thử lại sau {{seconds}} giây…"
+      "rateLimited": "Đã đạt giới hạn tốc độ Telegram — thử lại sau {{seconds}} giây…",
+      "scan": "Quét tệp từ Telegram",
+      "scanSummary": "Đã quét {{count}} tin nhắn trong kênh."
     }
   },
   "about": {
