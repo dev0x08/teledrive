@@ -372,7 +372,7 @@
       "biometricDesc": "Unlock using Touch ID, Face ID, Windows Hello, or your computer login password. No new password to memorize.",
       "biometricRecommended": "Recommended",
       "customTitle": "Custom TeleDrive Passcode",
-      "customDesc": "Set a dedicated 4–6 digit numeric PIN or alphanumeric password specifically for TeleDrive.",
+      "customDesc": "Set a dedicated 6- or 8-digit PIN or alphanumeric password for TeleDrive.",
       "changePasscode": "Change Passcode"
     },
     "cadenceHeader": "Locking Cadence",
@@ -407,17 +407,18 @@
     "dialog": {
       "setTitle": "Set App Lock Passcode",
       "changeTitle": "Change Passcode",
-      "pinHint": "Enter a 4-to-6 digit numeric PIN.",
+      "pinHint": "Choose a 6- or 8-digit PIN.",
       "passphraseHint": "Enter a master passphrase.",
       "currentPass": "Current Passcode",
       "newPass": "New Passcode",
       "confirmPass": "Confirm New Passcode",
       "cancel": "Cancel",
-      "save": "Save Passcode"
+      "save": "Save Passcode",
+      "pinDigits": "{{count}} digits"
     },
     "errors": {
       "wrongCurrentPass": "Current passcode is incorrect.",
-      "pinFormat": "PIN must be between 4 and 6 digits.",
+      "pinFormat": "PIN must match the selected length (6 or 8 digits).",
       "passphraseLength": "Passphrase must be at least 6 characters.",
       "mismatch": "Passcodes do not match.",
       "saveFailed": "Failed to save new passcode."
