@@ -11,6 +11,7 @@ use biometrics::{authenticate_device_owner, check_biometrics_available};
 mod desktop_settings;
 mod proxy;
 mod media_stream;
+mod media_cache;
 mod background_audio;
 
 #[cfg(target_os = "ios")]
@@ -1726,6 +1727,10 @@ pub fn run() {
             media_stream::start_media_stream,
             media_stream::stop_media_stream,
             media_stream::respond_media_part,
+            media_cache::read_media_cache,
+            media_cache::write_media_cache,
+            media_cache::media_cache_size,
+            media_cache::clear_media_cache,
             background_audio::native_audio_action,
         ])
         .setup(|app| {

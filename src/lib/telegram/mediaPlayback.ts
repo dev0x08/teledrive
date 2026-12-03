@@ -1,3 +1,4 @@
+import { diskCacheAllowed, mediaContentKey, readMediaBlock, writeMediaBlock } from "./mediaDiskCache";
 import { getPlatform } from "@/lib/platform";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
@@ -55,6 +56,7 @@ export function playMedia(file:TeleFile){
    const total=segments.reduce((n,s)=>n+s.size,0);
    if(!valid())return;
    if(!Number.isSafeInteger(total)||total<=0||segments.some(s=>s.size<=0))throw Error("Invalid media length");
+   const diskKey=mediaContentKey(file,segments);
    const blocks=new Map<number,Uint8Array>();
    const inflight=new Map<number,Promise<Uint8Array>>();
    async function loadBlock(index:number):Promise<Uint8Array>{
@@ -64,6 +66,11 @@ export function playMedia(file:TeleFile){
     const existing=inflight.get(index);if(existing)return existing;
     const task=(async()=>{
      const start=index*BLOCK,end=Math.min(start+BLOCK,total);
+     if(diskKey&&diskCacheAllowed(file)){
+      const saved=await readMediaBlock(state.account,diskKey,index,end-start);
+      if(!valid())throw Error("Playback closed");
+      if(saved)return saved;
+     }
      const out=new Uint8Array(end-start);let base=0,written=0;
      for(const seg of segments){
       const a=Math.max(start,base),b=Math.min(end,base+seg.size);
@@ -76,6 +83,8 @@ export function playMedia(file:TeleFile){
       base+=seg.size;if(base>=end)break;
      }
      if(written!==out.length||!valid())throw Error("Incomplete media block");
+     if(diskKey&&diskCacheAllowed(file))await writeMediaBlock(state.account,diskKey,index,out);
+     if(!valid())throw Error("Playback closed");
      blocks.set(index,out);while(blocks.size>16){const first=blocks.keys().next().value;if(first===undefined)break;blocks.delete(first);}
      return out;
     })();
