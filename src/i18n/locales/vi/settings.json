@@ -239,10 +239,10 @@
     "recovery": {
       "button": "Khôi phục tệp bị thiếu",
       "title": "Khôi phục tệp",
-      "description": "Tìm các tệp bị thiếu trong Drive bằng cách kiểm tra bản chụp chỉ mục cũ và tệp đã tải lên trong kênh. Các tệp hiện tại được giữ nguyên; tệp khôi phục sẽ được thêm vào cùng chúng.",
-      "warning": "Tệp khôi phục được thêm vào Drive hiện tại — không xóa bất kỳ nội dung nào. Bản chụp cũ có thể chứa các tệp bạn đã xóa hoặc đổi tên sau đó. Tệp bị thiếu tin nhắn Telegram sẽ được bỏ qua.",
+      "description": "Quét lịch sử kênh lưu trữ để tìm tệp bị thiếu trong Drive.",
+      "warning": "Không xóa tệp hiện tại. Tệp từng xóa hoặc đổi tên có thể xuất hiện lại; tin nhắn gốc bị thiếu sẽ được bỏ qua.",
       "scanning": "Đang quét lịch sử kênh…",
-      "empty": "Không tìm thấy tệp có thể khôi phục.",
+      "empty": "Không tìm thấy tệp có thể khôi phục trong kênh này.",
       "epochUnknown": "Không rõ ngày",
       "channelFiles": "Tệp tìm thấy trong lịch sử kênh",
       "selectAll": "Chọn tất cả",
@@ -250,7 +250,7 @@
       "selectedCount": "Đã chọn {{selected}} / {{total}}",
       "filesCount_one": "{{count}} tệp",
       "filesCount_other": "{{count}} tệp",
-      "restore": "Thêm mục đã chọn ({{count}})",
+      "restore": "Thêm ({{count}})",
       "restoring": "Đang thêm tệp…",
       "restored_one": "Đã thêm {{count}} tệp vào Drive",
       "restored_other": "Đã thêm {{count}} tệp vào Drive",
@@ -262,8 +262,7 @@
       "scanningHint": "Đang tìm tệp chưa được lập chỉ mục và bản chụp danh mục cũ trong kênh lưu trữ…",
       "rateLimited": "Đã đạt giới hạn tốc độ Telegram — thử lại sau {{seconds}} giây…",
       "scan": "Quét tệp từ Telegram",
-      "scanSummary": "Đã quét {{count}} tin nhắn trong kênh.",
-      "browseSaved": "Mở Tin nhắn đã lưu"
+      "scanSummary": "Đã quét {{count}} tin nhắn trong kênh."
     },
     "sync": {
       "title": "Tần suất đồng bộ đa thiết bị",
@@ -293,7 +292,12 @@
       "mediaCache": "Cache nhạc và video",
       "clearMedia": "Xóa cache",
       "clearMediaConfirm": "Xóa dữ liệu media đã tải đệm trên thiết bị? Tệp gốc Telegram không bị xóa.",
-      "clearMediaFailed": "Không thể xóa cache."
+      "clearMediaFailed": "Không thể xóa cache.",
+      "cacheAllSources": "Tất cả nguồn đã quét",
+      "cacheSource": "Nguồn media",
+      "cacheResume": "Tiếp tục",
+      "cacheEstimate": "{{count}} tệp · {{size}}",
+      "cacheNoSource": "Mở tab Kênh để đồng bộ danh sách tệp trước."
     }
   },
   "about": {

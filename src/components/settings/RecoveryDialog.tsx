@@ -1,8 +1,7 @@
-import { useNavigate } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
 import { logger } from "@/lib/logger";
 import { useTranslation } from "react-i18next";
-import { Loader2, RotateCcw, TriangleAlert } from "lucide-react";
+import { Loader2, RotateCcw, TriangleAlert, FolderSearch } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -29,7 +28,6 @@ interface Group {
 
 export default function RecoveryDialog() {
   const { t } = useTranslation("settings");
-  const navigate=useNavigate();
   const open = useRecoveryStore((s) => s.open);
   const channelId = useRecoveryStore((s) => s.channelId);
   const close = useRecoveryStore((s) => s.close);
@@ -159,16 +157,16 @@ export default function RecoveryDialog() {
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => (next ? undefined : close())}>
-      <DialogContent className="sm:max-w-2xl">
-        <DialogHeader>
+    <Dialog open={open} onOpenChange={(next) => { if (!next && !restoring) close(); }}>
+      <DialogContent className="sm:max-w-xl rounded-3xl gap-4 p-4 sm:p-5" showCloseButton={!restoring}>
+        <DialogHeader className="pr-8 gap-1.5">
           <DialogTitle>{t("storage.recovery.title")}</DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="text-xs leading-relaxed">
             {t("storage.recovery.description")}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-50 dark:bg-amber-950/30 p-3 text-xs text-amber-800 dark:text-amber-200">
+        <div className="flex items-start gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 p-3 text-xs leading-relaxed text-amber-800 dark:text-amber-200">
           <TriangleAlert className="h-4 w-4 shrink-0 mt-0.5" />
           <span>{t("storage.recovery.warning")}</span>
         </div>
@@ -177,7 +175,7 @@ export default function RecoveryDialog() {
           <div
             role="status"
             aria-live="polite"
-            className="flex flex-col items-center justify-center gap-2 py-10 text-sm text-slate-500 dark:text-slate-400"
+            className="flex flex-col items-center justify-center gap-2 py-5 text-sm text-slate-500 dark:text-slate-400"
           >
             <span className="flex items-center gap-2">
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -194,18 +192,15 @@ export default function RecoveryDialog() {
             <Button variant="outline" onClick={() => setAttempt(n => n + 1)}>{t("messages:indexLoad.retry")}</Button>
           </div>
         ) : groups.length === 0 ? (
-          <p
-            role="status"
-            aria-live="polite"
-            className="py-8 text-center text-sm text-slate-500 dark:text-slate-400"
-          >
-            {t("storage.recovery.empty")}
-          </p>
+          <div role="status" aria-live="polite" className="flex flex-col items-center gap-3 py-5 text-center">
+            <div className="size-14 rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center"><FolderSearch className="size-7"/></div>
+            <p className="text-sm font-medium">{t("storage.recovery.empty")}</p>
+          </div>
         ) : (
           <div
             role="status"
             aria-live="polite"
-            className="max-h-[55vh] space-y-4 overflow-y-auto pr-1"
+            className="max-h-[38dvh] space-y-4 overflow-y-auto pr-1"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200/70 dark:border-white/[0.08] px-3 py-2">
               <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
@@ -265,7 +260,7 @@ export default function RecoveryDialog() {
                       >
                         <input
                           type="checkbox"
-                          className="h-3.5 w-3.5 accent-[#0B57D0]"
+                          className="size-4 shrink-0 accent-[#0B57D0]"
                           checked={selected.has(entry.file.id)}
                           onChange={() => toggleFile(entry.file.id)}
                         />
@@ -295,16 +290,15 @@ export default function RecoveryDialog() {
           </p>
         )}
 
-        <Button type="button" variant="outline" disabled={restoring} className="w-full" onClick={()=>{close();navigate("/drive/channels?source=me");}}>{t("storage.recovery.browseSaved")}</Button>
-        <DialogFooter className="!flex-row !justify-end gap-2">
-          <Button variant="outline" size="sm" onClick={close}>
+        <DialogFooter className="!grid grid-cols-[1fr_1.5fr] gap-2">
+          <Button variant="outline" className="min-h-11 rounded-xl" disabled={restoring} onClick={close}>
             {t("storage.recovery.cancel")}
           </Button>
           <Button
             size="sm"
             onClick={restore}
             disabled={loading || restoring || !!scanError || selected.size === 0}
-            className="gap-2"
+            className="min-h-11 rounded-xl gap-1.5 text-xs sm:text-sm whitespace-normal"
           >
             {restoring ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />

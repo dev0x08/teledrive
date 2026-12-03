@@ -21,8 +21,8 @@ function read(account:string):Queue{
 }
 function save(account:string,q:Queue){localStorage.setItem(storage(account),JSON.stringify(q));}
 const id=(f:TeleFile)=>JSON.stringify([f.channelId,f.messageId,f.size,f.uploadedAt,f.hash??""]);
-type Status={running:boolean;files:number;finished:number;cached:number;planned:number;blocked:boolean};
-const initial:Status={running:false,files:0,finished:0,cached:0,planned:0,blocked:false};
+type Status={running:boolean;files:number;finished:number;cached:number;planned:number;blocked:boolean;paused:boolean};
+const initial:Status={running:false,files:0,finished:0,cached:0,planned:0,blocked:false,paused:false};
 export const useMediaPrefetch=create<Status>(()=>initial);
 let paused=false;
 let activeJob:Promise<void>|null=null;
@@ -36,20 +36,20 @@ export function enqueueMedia(account:string,source:string,files:TeleFile[],full=
  if(useAuthStore.getState().phoneNumber!==account||!source)return;
  const q=read(account);
  if(full){enableFullMediaCache(account);if(!q.fullSources.includes(source))q.fullSources.push(source);}
- const all=q.fullSources.includes(source);
+ const all=q.fullSources.includes(source)||q.fullSources.includes("*");
  // Auto warm the ten newest items only; full channel downloads require consent.
  const eligible=files.filter(f=>f.size>0&&f.size<=16*1024**3&&canStreamMedia(f)&&diskCacheAllowed(f)).sort((a,b)=>b.uploadedAt-a.uploadedAt);
- for(const file of (all?eligible:eligible.slice(0,10))){
-  const k=id(file),limit=all?file.size:Math.min(file.size,PREFIX),old=q.jobs[k];
+ for(const file of eligible.filter((f,i)=>all||q.fullSources.includes(f.channelId)||i<10)){
+  const k=id(file),limit=all||q.fullSources.includes(file.channelId)?file.size:Math.min(file.size,PREFIX),old=q.jobs[k];
   if(!old||old.limit<limit)q.jobs[k]={file,limit,next:old?.next??0,done:false,key:old?.key};
  }
  // Completed prefixes are retained to prevent a new warm-up on every tab visit.
  const entries=Object.entries(q.jobs);
  if(entries.length>1000){for(const [k,j] of entries){if(Object.keys(q.jobs).length<=1000)break;if(j.done&&j.limit<=PREFIX)delete q.jobs[k];}}
- save(account,q);update(account,q);if(full){paused=false;useMediaPrefetch.setState({blocked:false});}void tick();
+ save(account,q);update(account,q);if(full){paused=false;useMediaPrefetch.setState({blocked:false,paused:false});}void tick();
 }
-export function pauseMediaPrefetch(){paused=true;running?.abort();}
-export function resumeMediaPrefetch(){paused=false;useMediaPrefetch.setState({blocked:false});void tick();}
+export function pauseMediaPrefetch(){paused=true;useMediaPrefetch.setState({paused:true});running?.abort();}
+export function resumeMediaPrefetch(){paused=false;useMediaPrefetch.setState({blocked:false,paused:false});void tick();}
 export async function resetMediaPrefetch(account:string){pauseMediaPrefetch();await activeJob?.catch(()=>{});localStorage.removeItem("td-media-full:"+cacheAccount(account));save(account,empty());update(account);useMediaPrefetch.setState({blocked:false});}
 function tick(){
  if(activeJob)return activeJob;
