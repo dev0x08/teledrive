@@ -240,6 +240,12 @@
     "expand": "Expand player",
     "fullscreen": "Fullscreen",
     "error": "Unable to stream this file.",
-    "retry": "Retry"
+    "retry": "Retry",
+    "cacheTitle": "Media cache",
+    "prefetchAll": "Cache all media",
+    "prefetchConfirm": "Cache media in the displayed list (about {{size}} GB)? Cache limit: 64 GB. This may consume substantial network data and device storage.",
+    "prefetchBlocked": "Prefetch paused (network or storage).",
+    "prefetchRunning": "Caching · {{done}}/{{total}} · {{size}} GB",
+    "prefetchProgress": "Cached {{done}}/{{total}} · {{size}} GB"
   }
 }

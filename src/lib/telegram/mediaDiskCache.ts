@@ -27,7 +27,7 @@ export function mediaContentKey(file:TeleFile,segments:ReadonlyArray<{messageId:
  return hash(JSON.stringify([canonicalChannelId(file.channelId),file.messageId,docs]));
 }
 export async function readMediaBlock(account:string,key:string,index:number,expected:number){
- try{const raw=await invoke<ArrayBuffer|number[]>("read_media_cache",{account:cacheAccount(account),key,index,expected});const data=new Uint8Array(raw instanceof ArrayBuffer?raw:raw);return data.length===expected?data:null;}catch{return null;}
+ try{const raw=await invoke<ArrayBuffer|number[]>("read_media_cache",{account:cacheAccount(account),key,index,expected});const data=raw instanceof ArrayBuffer?new Uint8Array(raw):Uint8Array.from(raw);return data.length===expected?data:null;}catch{return null;}
 }
 export async function writeMediaBlock(account:string,key:string,index:number,data:Uint8Array){
  try{return await invoke<boolean>("write_media_cache",data,{headers:{"x-cache-account":cacheAccount(account),"x-cache-key":key,"x-cache-index":String(index),"x-cache-budget":String(mediaBudget(account))}});}catch{return false;}

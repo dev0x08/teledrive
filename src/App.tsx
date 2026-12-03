@@ -1,3 +1,4 @@
+import { useMediaPrefetchWorker } from "@/lib/telegram/mediaPrefetch";
 import TelegramMediaPlayer from "@/components/preview/TelegramMediaPlayer";
 import { getPlatform } from "@/lib/platform";
 import { isTauriRuntime } from "@/lib/runtime/bridge";
@@ -115,6 +116,7 @@ import { useTheme } from "./hooks/useTheme";
 
 function App() {
   useHistoryRecorder();
+  useMediaPrefetchWorker();
   useEffect(()=>{const stop=initializeFolderPrivacy();const unsub=useAppLockStore.subscribe((n,p)=>{if(n.isLocked&&!p.isLocked)useFolderPrivacy.setState(s=>({unlocked:[],revision:s.revision+1}));});return()=>{unsub();stop();};},[]);
   useTheme(); // Initialize theme logic
   useAppLockWatcher(); // Inactivity, blur, and Cmd+L hotkey watcher

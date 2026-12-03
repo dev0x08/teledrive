@@ -1,3 +1,5 @@
+import { enqueueMedia, useMediaPrefetch, pauseMediaPrefetch, resumeMediaPrefetch } from "@/lib/telegram/mediaPrefetch";
+import { isTauriRuntime } from "@/lib/runtime/bridge";
 import TelegramThumbnail, { clearTelegramThumbnails } from "@/components/preview/TelegramThumbnail";
 import { useMediaPlayback } from "@/lib/telegram/mediaPlayback";
 import { canStreamMedia, playMedia } from "@/lib/telegram/mediaPlayback";
@@ -277,6 +279,22 @@ function ChannelBrowserContent({account}:{account:string}) {
     (managedFiles.get(entryKey(e))?.name??e.name).toLowerCase().includes(query.trim().toLowerCase())
   ), [entries, filter, query, tagFilter, tags, duplicates, duplicateKeys, exactDuplicateKeys,blockedMessages,privacy.error,privacy.roots,storageChannel,indexReady,knownMessages,managedFiles]);
   const navigatePhoto=(direction:-1|1)=>{if(!preview)return;const photos=visible.filter(e=>category(e)==="images");const index=photos.findIndex(e=>canonicalChannelId(preview.channelId)===e.channelId&&preview.messageId===e.id);if(index>=0&&photos[index+direction])previewEntry(photos[index+direction]);};
+  const prefetch=useMediaPrefetch();
+  const mediaFiles=useMemo(()=>visible.flatMap(e=>{
+    const f=managedFiles.get(entryKey(e));
+    if(e.managed&&!f)return [];
+    if(category(e)!=="audio"&&category(e)!=="video")return [];
+    return [f??{id:"channel-preview-"+accountHash+"-"+e.channelId.replace(/[^\w-]/g,"_")+"-"+e.id,channelId:e.channelId,messageId:e.id,name:e.name,mime:e.kind,size:e.size,folderPath:"/",uploadedAt:e.date*1000}];
+  }),[visible,managedFiles,accountHash]);
+  useEffect(()=>{
+    if(!hydrated||!channel||!done||appLocked||!isTauriRuntime()||!mediaFiles.length)return;
+    try{enqueueMedia(account,channel,mediaFiles);}catch{/* Cache unavailable */}
+  },[hydrated,channel,done,appLocked,mediaFiles,account]);
+  const prefetchAll=()=>{
+    const total=mediaFiles.reduce((n,f)=>n+f.size,0);
+    if(!window.confirm(t("media.prefetchConfirm",{size:(total/1024**3).toFixed(2)})))return;
+    try{enqueueMedia(account,channel,mediaFiles,true);}catch{toast.error(t("media.prefetchBlocked"));}
+  };
   const channelTitle=(id:string)=>id==="me"?t("channels.savedMessages"):channels.find(c=>c.id===id)?.title??id;
   const tagOptions=["personal","work","important"].map(v=>({value:v,label:t("smart."+v),className:v==="important"?"text-red-600 dark:text-red-300":v==="work"?"text-green-600 dark:text-green-300":"text-blue-600 dark:text-blue-300"}));
   if(!hydrated)return <div className="p-6 flex justify-center"><Loader2 className="animate-spin size-6"/></div>;
@@ -289,6 +307,7 @@ function ChannelBrowserContent({account}:{account:string}) {
       {busy && <Button variant="outline" onClick={() => { generation.current++; running.current = false; setBusy(false); }}>{t("channels.stop")}</Button>}
       {!busy && !done && channel && Boolean(cache.current.scans[channel]) && <Button onClick={() => void scan(channel, false)}>{t("channels.resume")}</Button>}
     </div>
+    {channel&&isTauriRuntime()&&<div className="rounded-xl border border-border bg-card p-3 space-y-2"><div className="flex items-center justify-between gap-2"><span className="text-xs font-medium">{t("media.cacheTitle")}</span><Button size="sm" variant="outline" disabled={!mediaFiles.length||busy} onClick={prefetchAll}>{t("media.prefetchAll")}</Button></div>{prefetch.files>0&&<><div className="h-1.5 bg-muted rounded-full overflow-hidden"><div className="h-full bg-blue-500" style={{width:Math.min(100,prefetch.planned?prefetch.cached/prefetch.planned*100:0)+"%"}}/></div><div className="flex justify-between items-center gap-2"><span className="text-xs text-muted-foreground">{t(prefetch.blocked?"media.prefetchBlocked":prefetch.running?"media.prefetchRunning":"media.prefetchProgress",{done:prefetch.finished,total:prefetch.files,size:(prefetch.cached/1024**3).toFixed(2)})}</span><Button size="sm" variant="ghost" onClick={prefetch.running?pauseMediaPrefetch:resumeMediaPrefetch}>{t(prefetch.running?"media.pause":"media.retry")}</Button></div></>}</div>}
     <input className="w-full min-h-11 border border-border rounded-xl px-3 bg-card" placeholder={t("channels.search")} value={query} onChange={e => setQuery(e.target.value)}/>
     {channel && <div role="group" aria-label={t("channels.filterLabel")} className="flex w-full min-w-0 flex-nowrap gap-2 overflow-x-auto overscroll-x-contain no-scrollbar py-1">
       {filters.map(f => <Button key={f} type="button" variant={filter === f ? "default" : "outline"} aria-pressed={filter === f} onClick={() => setFilter(f)} className="shrink-0 min-h-11 rounded-full whitespace-nowrap px-4">
