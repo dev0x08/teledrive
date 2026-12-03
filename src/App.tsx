@@ -21,6 +21,7 @@ import BackupsFolderPage from "./pages/BackupsFolderPage";
 
 // Lazy pages
 const DriveLayout = lazy(() => import("./components/layout/DriveLayout"));
+const ChannelBrowserPage = lazy(() => import("./pages/ChannelBrowserPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const AuthPage = lazy(() => import("./pages/AuthPage"));
 const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
@@ -237,6 +238,7 @@ function App() {
           >
             <Route index element={<Navigate to="my-drive" replace />} />
             <Route path="my-drive" element={<DriveBrowserPage root />} />
+            <Route path="channels" element={<ChannelBrowserPage />} />
             <Route path="recent" element={<RecentPage />} />
             <Route path="starred" element={<StarredPage />} />
             <Route path="trash" element={<TrashPage />} />
