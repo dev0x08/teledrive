@@ -220,6 +220,8 @@ export async function processQueue(): Promise<void> {
   try {
     const { uploadQueue, updateQueueItem, bootstrapComplete } =
       useFileStore.getState();
+    const authSnapshot=useAuthStore.getState();
+    if (!authSnapshot.isAuthenticated || !authSnapshot.phoneNumber) return;
 
     const pendingItems = uploadQueue.filter((item) => item.status === "pending" && !item.paused && !folderBlocked(item.folderPath ?? "/"));
     if (typeof navigator !== "undefined" && !navigator.onLine) { if(pendingItems.length) scheduleQueueRetry(5000); return; }
@@ -283,7 +285,8 @@ export async function processQueue(): Promise<void> {
     // Determine how many parallel uploads we can start (max 2 concurrent)
     const openSlots = MAX_CONCURRENT_UPLOADS - uploadingItems.length;
     const itemsToStart = pendingItems.filter(item=>useFileStore.getState().uploadQueue.some(current=>current.id===item.id && current.status==="pending" && !current.paused && !folderBlocked(current.folderPath??"/"))).slice(0, openSlots);
-    const uploadOwner = useAuthStore.getState().phoneNumber;
+    const uploadOwner = authSnapshot.phoneNumber;
+    if (useAuthStore.getState().sessionString !== authSnapshot.sessionString || useAuthStore.getState().phoneNumber !== uploadOwner) return;
 
     await invoke("log_vault_state", {
       state: `PROCESS_QUEUE: Starting ${itemsToStart.length} uploads`
@@ -496,7 +499,7 @@ export async function processQueue(): Promise<void> {
                 waitUntilReady: async () => {
                   while(true){
                     const current=useFileStore.getState().uploadQueue.find(row=>row.id===item.id);
-                    if(!current || useAuthStore.getState().phoneNumber!==uploadOwner) throw new Error("Upload session ended");
+                    if(!current || useAuthStore.getState().sessionString!==authSnapshot.sessionString || useAuthStore.getState().phoneNumber!==uploadOwner) throw new Error("Upload session ended");
                     if(!current.paused && !folderBlocked(current.folderPath??"/") && (typeof navigator==="undefined"||navigator.onLine))return;
                     await new Promise<void>(resolve=>setTimeout(resolve,350));
                   }
@@ -522,6 +525,7 @@ export async function processQueue(): Promise<void> {
             void seedThumbnailCache(activeChannelId, Number(message.id), thumbBytes).catch(() => {});
           }
 
+          if (useAuthStore.getState().sessionString !== authSnapshot.sessionString || useAuthStore.getState().phoneNumber !== uploadOwner) return;
           const newFile: TeleFile = {
             id: item.id,
             name: item.name,

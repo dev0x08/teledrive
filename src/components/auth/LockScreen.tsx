@@ -178,7 +178,7 @@ export function LockScreen() {
   );
 
   const handlePinSubmit = useCallback(async () => {
-    if (pinDigits.length < 4 || isSubmitting || lockoutRemainingSec > 0) return;
+    if (pinDigits.length !== (pinLength || 4) || isSubmitting || lockoutRemainingSec > 0) return;
     setIsSubmitting(true);
     setErrorMessage(null);
     const pinStr = pinDigits.join("");
@@ -207,7 +207,7 @@ export function LockScreen() {
       setPinDigits([]);
       setIsSubmitting(false);
     }
-  }, [pinDigits, isSubmitting, lockoutRemainingSec, unlockWithPasscode, triggerShake, t]);
+  }, [pinDigits, isSubmitting, lockoutRemainingSec, pinLength, unlockWithPasscode, triggerShake, t]);
 
   const handleBackspace = useCallback(() => {
     if (isSubmitting || pinDigits.length === 0) return;
@@ -357,7 +357,7 @@ export function LockScreen() {
         {mode === "custom_passcode" && passcodeFormat === "pin" && (
           <div className="w-full flex flex-col items-center">
             {/* Dynamic Dot Indicators */}
-            <div className="flex items-center gap-4 mb-8">
+            <div className="flex items-center gap-2 sm:gap-4 mb-8">
               {Array.from({ length: pinLength || 4 }).map((_, idx) => {
                 const filled = pinDigits.length > idx;
                 return (

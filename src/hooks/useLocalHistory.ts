@@ -28,7 +28,11 @@ export function useHistoryRecorder(){
  const security=(status:string)=>{const a=account();if(a)record(a,"security",{id:crypto.randomUUID(),kind:"security",status,at:Date.now()});};
  const unsubAuth=useAuthStore.subscribe((next,prev)=>{
  if(next.isAuthenticated&&!prev.isAuthenticated)security("login");
- if(!next.isAuthenticated&&prev.isAuthenticated&&prev.phoneNumber)record(prev.phoneNumber,"security",{id:crypto.randomUUID(),kind:"security",status:"logout",at:Date.now()});
+ if(!next.isAuthenticated&&prev.isAuthenticated&&prev.phoneNumber){
+ record(prev.phoneNumber,"security",{id:crypto.randomUUID(),kind:"security",status:"logout",at:Date.now()});
+ useFileStore.getState().clearQueue();
+ for(const item of useTransferStore.getState().downloads){ if(["downloading","saving","paused"].includes(item.status)) void import("@/lib/telegram/downloader").then(m=>m.cancelDownload(item.id)).catch(()=>{}); }
+ }
  });
  const unsubLock=useAppLockStore.subscribe((next,prev)=>{
  if(next.isLocked!==prev.isLocked)security(next.isLocked?"locked":"unlocked");

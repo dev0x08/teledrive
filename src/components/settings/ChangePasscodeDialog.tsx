@@ -82,15 +82,6 @@ export function ChangePasscodeDialog({
     if (isSubmitting) return;
     setErrorMsg(null);
 
-    if (hasExistingCustom) {
-      const { verifyPasscode } = await import("@/lib/secure/appLock");
-      const ok = await verifyPasscode(currentPass, storedConfig);
-      if (!ok) {
-        setErrorMsg(t("security.errors.wrongCurrentPass", "Current passcode is incorrect."));
-        return;
-      }
-    }
-
     if (format === "pin") {
       if (!/^\d+$/.test(newPass) || newPass.length !== pinLength) {
         setErrorMsg(t("security.errors.pinFormat"));
@@ -112,6 +103,14 @@ export function ChangePasscodeDialog({
 
     setIsSubmitting(true);
     try {
+      if (hasExistingCustom && storedConfig) {
+        const { verifyPasscode } = await import("@/lib/secure/appLock");
+        if (!await verifyPasscode(currentPass, storedConfig)) {
+          setErrorMsg(t("security.errors.wrongCurrentPass", "Current passcode is incorrect."));
+          return;
+        }
+        if (useAppLockStore.getState().storedConfig !== storedConfig || useAppLockStore.getState().isLocked) return;
+      }
       const ok = await setCustomPasscode(newPass, format);
       if (ok) {
         toast.success(t("security.toasts.passcodeSaved", "App lock passcode updated successfully!"));
@@ -119,7 +118,7 @@ export function ChangePasscodeDialog({
       } else {
         setErrorMsg(t("security.errors.saveFailed", "Failed to save new passcode."));
       }
-    } catch (err: any) {
+    } catch {
       setErrorMsg(t("security.errors.saveFailed"));
     } finally {
       setIsSubmitting(false);
