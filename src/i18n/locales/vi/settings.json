@@ -507,7 +507,26 @@
       "folderProtect": "Bảo vệ thư mục",
       "folderHint": "Chỉ khóa truy cập trong TeleDrive trên thiết bị này, không mã hóa tệp Telegram. Đổi tên, di chuyển hoặc xóa thư mục được bảo vệ yêu cầu bỏ bảo vệ trước.",
       "vaultAdd": "Thêm tệp",
-      "vaultLoading": "Đang tải két sắt…"
+      "vaultLoading": "Đang tải két sắt…",
+      "vaultLockedTitle": "Két sắt đã khóa",
+      "vaultUnlockSubtitle": "Nhập mật khẩu riêng để tiếp tục",
+      "vaultCreateSubtitle": "Bảo vệ tệp bằng mật khẩu riêng",
+      "vaultPasswordLabel": "Mật khẩu",
+      "vaultPasswordPlaceholder": "Tối thiểu 12 ký tự",
+      "vaultHidePassword": "Ẩn mật khẩu",
+      "vaultShowPassword": "Hiện mật khẩu",
+      "vaultMismatch": "Mật khẩu xác nhận không khớp",
+      "vaultEncrypted": "Mã hóa AES-256-GCM",
+      "vaultWarningShort": "Không thể khôi phục mật khẩu đã quên. Hãy sao lưu tệp quan trọng.",
+      "vaultUnlockedTitle": "Két sắt đã mở",
+      "vaultFileCount_one": "{{count}} tệp",
+      "vaultFileCount_other": "{{count}} tệp",
+      "vaultFiles": "Tệp riêng tư",
+      "vaultLimitShort": "Tối đa 64 MB/tệp",
+      "vaultEncryptedFile": "Đã mã hóa",
+      "vaultEmpty": "Két sắt đang trống",
+      "vaultEmptyHint": "Thêm tệp để lưu trữ riêng tư",
+      "vaultDetails": "Thông tin bảo mật"
     }
   },
   "general": {

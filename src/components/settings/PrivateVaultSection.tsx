@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { ShieldCheck, LockKeyhole, UnlockKeyhole, Eye, EyeOff, Plus, File, Image, Film, Music, Download, Trash2, Loader2, Info, FolderLock } from "lucide-react";
 import { useAuthStore } from "@/stores/authStore";
 import { useAppLockStore } from "@/stores/appLockStore";
 import { derivePasscodeKey, createCanary, verifyCanary, bytesToBase64, base64ToBytes } from "@/lib/secure/appLock";
@@ -31,11 +32,14 @@ export default function PrivateVaultSection(){
  const [key,setKey]=useState<CryptoKey|null>(null);
  const [password,setPassword]=useState("");
  const [confirm,setConfirm]=useState("");
+ const [showPassword,setShowPassword]=useState(false);
+ const [showInfo,setShowInfo]=useState(false);
+ const picker=useRef<HTMLInputElement>(null);
  const [busy,setBusy]=useState(false);
  const [broken,setBroken]=useState(false);
  const [names,setNames]=useState<Record<string,string>>({});
  const generation=useRef(0);
- const lock=()=>{generation.current++;setKey(null);setPassword("");setConfirm("");setNames({});};
+ const lock=()=>{generation.current++;setKey(null);setPassword("");setConfirm("");setShowPassword(false);setShowInfo(false);setNames({});};
  useEffect(()=>{
   lock();setLoadedAccount(null);setVault(null);setBroken(false);setBusy(false);
   let alive=true;
@@ -106,15 +110,63 @@ export default function PrivateVaultSection(){
   try{const next={...vault,revision:vault.revision+1,items:vault.items.filter(x=>x.id!==f.id)};await savePrivateVault(account,next,vault.revision,[],[f.id]);if(useAuthStore.getState().phoneNumber===account)setVault(next);}
   catch{toast.error(t("security.advanced.vaultError"));}finally{setBusy(false);}
  };
- return <section className="space-y-4 max-w-lg">
-  <p className="text-sm text-muted-foreground">{t("security.advanced.vaultHint")}</p>
-  {loadedAccount!==account||!account?<p className="text-sm text-muted-foreground">{t("security.advanced.vaultLoading")}</p>:broken?<p role="alert">{t("security.advanced.vaultError")}</p>:!key||locked?<div className="space-y-3">
-   <input type="password" autoComplete="off" className="w-full border rounded-xl p-3 bg-card" value={password} onChange={e=>setPassword(e.target.value)} placeholder={t("security.advanced.vaultPassword")}/>
-   {!vault&&<input type="password" autoComplete="off" className="w-full border rounded-xl p-3 bg-card" value={confirm} onChange={e=>setConfirm(e.target.value)} placeholder={t("security.advanced.vaultConfirm")}/>}
-   <Button disabled={locked||busy||password.length<12||(!vault&&password!==confirm)} onClick={()=>void open()}>{t(vault?"security.advanced.vaultUnlock":"security.advanced.vaultCreate")}</Button>
-  </div>:<div className="space-y-3">
-   <div className="flex gap-2 flex-wrap"><Button variant="outline" onClick={lock}>{t("security.advanced.vaultLock")}</Button><label className="inline-flex items-center justify-center min-h-10 rounded-full px-4 bg-primary text-primary-foreground cursor-pointer text-sm font-medium">{t("security.advanced.vaultAdd")}<input className="sr-only" type="file" disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f){if(f.size>LIMIT)toast.error(t("security.advanced.vaultLimit"));else void add(f);}}}/></label></div>
-   {vault?.items.map(f=><div key={f.id} className="border rounded-xl p-3 flex flex-wrap items-center gap-2"><span className="flex-1 min-w-0 break-all text-sm">{names[f.id]}</span><Button size="sm" disabled={busy} variant="outline" onClick={()=>void exportFile(f)}>{t("security.advanced.vaultExport")}</Button><Button size="sm" disabled={busy} variant="outline" onClick={()=>void remove(f)}>{t("security.advanced.vaultDelete")}</Button></div>)}
-  </div>}
+ const tr=(key:string)=>t("security.advanced."+key);
+ const ready=loadedAccount===account&&Boolean(account)&&!broken;
+ const unlocked=ready&&Boolean(key)&&!locked;
+ const canSubmit=ready&&!locked&&!busy&&password.length>=12&&(Boolean(vault)||password===confirm);
+ const info=<div className="flex items-start gap-2 rounded-xl bg-muted/60 p-3 text-xs text-muted-foreground"><Info className="size-4 shrink-0 mt-0.5"/><span>{tr("vaultHint")}</span></div>;
+ const fileIcon=(name:string)=>{
+  const ext=name.split(".").pop()?.toLowerCase()??"";
+  if(["png","jpg","jpeg","webp","heic","heif","gif","avif","bmp"].includes(ext))return Image;
+  if(["mp4","mov","mkv","webm","m4v"].includes(ext))return Film;
+  if(["mp3","m4a","aac","wav","flac","ogg"].includes(ext))return Music;
+  return File;
+ };
+ return <section className="mx-auto max-w-lg space-y-3">
+  {loadedAccount!==account||!account?<div role="status" className="rounded-2xl border border-border bg-card p-6 flex items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin"/>{tr("vaultLoading")}</div>
+  :broken?<div role="alert" className="rounded-2xl border border-border bg-card p-4 text-sm text-destructive">{tr("vaultError")}</div>
+  :!unlocked?<div className="rounded-2xl border border-border bg-card p-4 sm:p-6 space-y-5">
+   <div className="flex flex-col items-center gap-2 text-center pt-2">
+    <div className="size-16 rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center"><LockKeyhole className="size-8"/></div>
+    <h2 className="text-lg font-semibold">{tr(vault?"vaultLockedTitle":"vaultCreate")}</h2>
+    <p className="text-xs text-muted-foreground">{tr(vault?"vaultUnlockSubtitle":"vaultCreateSubtitle")}</p>
+   </div>
+   <form className="space-y-3" onSubmit={e=>{e.preventDefault();if(canSubmit)void open();}}>
+    <div className="space-y-1.5">
+     <label htmlFor="vault-password" className="text-sm font-medium">{tr("vaultPasswordLabel")}</label>
+     <div className="relative">
+      <input id="vault-password" type={showPassword?"text":"password"} autoComplete={vault?"current-password":"new-password"} spellCheck={false} autoCapitalize="none" className="w-full min-h-12 border border-border rounded-xl px-3 pr-12 bg-background text-base focus:outline-none focus:ring-2 focus:ring-primary/30" value={password} onChange={e=>setPassword(e.target.value)} placeholder={tr("vaultPasswordPlaceholder")} disabled={busy||locked}/>
+      <Button type="button" variant="ghost" size="icon" aria-label={tr(showPassword?"vaultHidePassword":"vaultShowPassword")} aria-pressed={showPassword} className="absolute right-1 top-1/2 -translate-y-1/2" onClick={()=>setShowPassword(v=>!v)}>{showPassword?<EyeOff className="size-5"/>:<Eye className="size-5"/>}</Button>
+     </div>
+    </div>
+    {!vault&&<div className="space-y-1.5"><label htmlFor="vault-confirm" className="text-sm font-medium">{tr("vaultConfirm")}</label><input id="vault-confirm" type={showPassword?"text":"password"} autoComplete="new-password" spellCheck={false} autoCapitalize="none" className="w-full min-h-12 border border-border rounded-xl px-3 bg-background text-base focus:outline-none focus:ring-2 focus:ring-primary/30" value={confirm} onChange={e=>setConfirm(e.target.value)} placeholder={tr("vaultConfirm")} disabled={busy||locked}/>{confirm&&password!==confirm&&<p role="status" className="text-xs text-destructive">{tr("vaultMismatch")}</p>}</div>}
+    <Button type="submit" disabled={!canSubmit} className="w-full min-h-12 rounded-xl gap-2">{busy?<Loader2 className="size-4 animate-spin"/>:<UnlockKeyhole className="size-4"/>}{tr(vault?"vaultUnlock":"vaultCreate")}</Button>
+   </form>
+   <div className="flex justify-center items-center gap-1.5 text-xs text-muted-foreground"><ShieldCheck className="size-4 text-emerald-600 dark:text-emerald-400"/>{tr("vaultEncrypted")}</div>
+   {!vault&&<p className="text-xs text-muted-foreground text-center">{tr("vaultWarningShort")}</p>}
+  </div>:<>
+   <div className="rounded-2xl border border-border bg-card p-3 space-y-3">
+    <div className="flex items-center gap-3">
+     <div className="size-11 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0"><ShieldCheck className="size-6"/></div>
+     <div className="min-w-0 flex-1"><p className="font-semibold text-sm">{tr("vaultUnlockedTitle")}</p><p className="text-xs text-muted-foreground">{t("security.advanced.vaultFileCount",{count:vault?.items.length??0})} · AES-256-GCM</p></div>
+     <Button variant="outline" size="icon" className="rounded-xl size-10 shrink-0" aria-label={tr("vaultLock")} title={tr("vaultLock")} onClick={lock}><LockKeyhole className="size-5"/></Button>
+    </div>
+    <input ref={picker} className="sr-only" tabIndex={-1} type="file" disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f){if(f.size>LIMIT)toast.error(tr("vaultLimit"));else void add(f);}}}/>
+    <Button className="w-full min-h-11 rounded-xl gap-2" disabled={busy} onClick={()=>picker.current?.click()}>{busy?<Loader2 className="size-4 animate-spin"/>:<Plus className="size-5"/>}{tr("vaultAdd")}</Button>
+   </div>
+   <div className="flex items-center justify-between px-1"><h3 className="text-sm font-semibold">{tr("vaultFiles")}</h3><span className="text-xs text-muted-foreground">{tr("vaultLimitShort")}</span></div>
+   {vault?.items.length?<div className="rounded-2xl border border-border bg-card divide-y divide-border overflow-hidden">{vault.items.map(f=>{
+    const name=names[f.id]??"";
+    const Icon=fileIcon(name);
+    return <div key={f.id} className="flex items-center gap-2.5 p-3">
+     <div className="size-10 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0"><Icon className="size-5"/></div>
+     <div className="min-w-0 flex-1"><p className="text-sm font-medium break-words [overflow-wrap:anywhere]">{name}</p><p className="text-xs text-muted-foreground">{tr("vaultEncryptedFile")}</p></div>
+     <Button size="icon" disabled={busy} variant="ghost" className="size-10 shrink-0" aria-label={tr("vaultExport")} title={tr("vaultExport")} onClick={()=>void exportFile(f)}><Download className="size-5"/></Button>
+     <Button size="icon" disabled={busy} variant="ghost" className="size-10 shrink-0 text-destructive hover:text-destructive" aria-label={tr("vaultDelete")} title={tr("vaultDelete")} onClick={()=>void remove(f)}><Trash2 className="size-5"/></Button>
+    </div>;
+   })}</div>:<div className="rounded-2xl border border-dashed border-border p-8 flex flex-col items-center gap-2 text-center"><FolderLock className="size-9 text-muted-foreground"/><p className="text-sm font-medium">{tr("vaultEmpty")}</p><p className="text-xs text-muted-foreground">{tr("vaultEmptyHint")}</p></div>}
+  </>}
+  <Button type="button" variant="ghost" size="sm" className="w-full gap-1.5 text-muted-foreground" aria-expanded={showInfo} onClick={()=>setShowInfo(v=>!v)}><Info className="size-4"/>{tr("vaultDetails")}</Button>
+  {showInfo&&info}
  </section>;
 }

@@ -507,7 +507,26 @@
       "folderProtect": "Protect folder",
       "folderHint": "Restricts access in TeleDrive on this device only; does not encrypt Telegram files. Remove protection before renaming, moving or deleting protected folders.",
       "vaultAdd": "Add file",
-      "vaultLoading": "Loading vault…"
+      "vaultLoading": "Loading vault…",
+      "vaultLockedTitle": "Vault locked",
+      "vaultUnlockSubtitle": "Enter your private password to continue",
+      "vaultCreateSubtitle": "Protect files with a separate password",
+      "vaultPasswordLabel": "Password",
+      "vaultPasswordPlaceholder": "At least 12 characters",
+      "vaultHidePassword": "Hide password",
+      "vaultShowPassword": "Show password",
+      "vaultMismatch": "Passwords do not match",
+      "vaultEncrypted": "AES-256-GCM encryption",
+      "vaultWarningShort": "Forgotten passwords cannot be recovered. Back up important files.",
+      "vaultUnlockedTitle": "Vault unlocked",
+      "vaultFileCount_one": "{{count}} file",
+      "vaultFileCount_other": "{{count}} files",
+      "vaultFiles": "Private files",
+      "vaultLimitShort": "Up to 64 MB/file",
+      "vaultEncryptedFile": "Encrypted",
+      "vaultEmpty": "Your vault is empty",
+      "vaultEmptyHint": "Add files to store them privately",
+      "vaultDetails": "Security information"
     }
   },
   "general": {
