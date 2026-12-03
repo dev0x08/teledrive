@@ -1,3 +1,4 @@
+import { OptionMenu } from "@/components/ui/option-menu";
 import { useFolderPrivacy, fileBlocked, assertMessageAllowed } from "@/lib/secure/folderPrivacy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -161,13 +162,10 @@ export default function ChannelBrowserPage() {
     (!duplicates || duplicateKeys.has(entryKey(e)) || exactDuplicateKeys.has(entryKey(e))) &&
     e.name.toLowerCase().includes(query.trim().toLowerCase())
   ), [entries, filter, query, tagFilter, tags, duplicates, duplicateKeys, exactDuplicateKeys,blockedMessages,privacy.error]);
+  const tagOptions=["personal","work","important"].map(v=>({value:v,label:t("smart."+v),className:v==="important"?"text-red-600 dark:text-red-300":v==="work"?"text-green-600 dark:text-green-300":"text-blue-600 dark:text-blue-300"}));
   return <section className="p-4 space-y-4">
     <h1 className="text-xl font-bold flex items-center gap-2"><Radio className="size-5"/>{t("channels.title")}</h1>
-    <select aria-label={t("channels.choose")} className="w-full min-h-12 rounded-xl border border-border bg-card px-3" value={channel} onChange={e => select(e.target.value)}>
-      <option value="">{t("channels.choose")}</option>
-      <option value="*" disabled={!channels.length}>{t("smart.allChannels")}</option>
-      {channels.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
-    </select>
+    <OptionMenu label={t("channels.choose")} value={channel} onChange={select} className="w-full" options={[{value:"",label:t("channels.choose")},{value:"*",label:t("smart.allChannels"),disabled:!channels.length},...channels.map(c=>({value:c.id,label:c.title}))]}/>
     <div className="flex flex-wrap gap-2">
       <Button variant="outline" disabled={loadingChannels} onClick={() => void loadChannels()}><RefreshCw className="size-4"/>{t("channels.reload")}</Button>
       <Button variant="outline" disabled={!channel || busy} onClick={() => void scan(channel, true)}>{t("channels.scan")}</Button>
@@ -181,10 +179,7 @@ export default function ChannelBrowserPage() {
       </Button>)}
     </div>}
     {channel && <div className="flex flex-wrap gap-2 items-center">
-      <select className="min-h-11 rounded-xl border bg-card px-3 text-sm" aria-label={t("smart.tags")} value={tagFilter} onChange={e=>setTagFilter(e.target.value)}>
-        <option value="">{t("smart.allTags")}</option>
-        {["personal","work","important"].map(v=><option key={v} value={v}>{t("smart."+v)}</option>)}
-      </select>
+      <OptionMenu label={t("smart.tags")} value={tagFilter} onChange={setTagFilter} options={[{value:"",label:t("smart.allTags")},...tagOptions]}/>
       <Button variant={duplicates?"default":"outline"} aria-pressed={duplicates} onClick={()=>setDuplicates(v=>!v)}>{t("smart.duplicates")}</Button>
     </div>}
     {loadingChannels && <Loader2 className="animate-spin size-5"/>}
@@ -199,10 +194,7 @@ export default function ChannelBrowserPage() {
       <div className="basis-full flex flex-wrap gap-2 items-center">
         <span className="text-xs text-muted-foreground">{channels.find(c=>c.id===e.channelId)?.title}</span>
         {exactDuplicateKeys.has(entryKey(e)) ? <span className="text-xs text-amber-700 dark:text-amber-300">{t("smart.exact")}</span> : duplicateKeys.has(entryKey(e)) ? <span className="text-xs text-amber-700 dark:text-amber-300">{t("smart.suspected")}</span> : null}
-        <select aria-label={t("smart.tags")} value={tags[entryKey(e)]||""} onChange={ev=>changeTag(e,ev.target.value)} className={"min-h-9 rounded-lg border bg-card px-2 text-xs "+(tags[entryKey(e)]==="important"?"text-red-600":tags[entryKey(e)]==="work"?"text-green-600":"text-blue-600")}>
-          <option value="">{t("smart.noTag")}</option>
-          {["personal","work","important"].map(v=><option key={v} value={v}>{t("smart."+v)}</option>)}
-        </select>
+        <OptionMenu label={t("smart.tags")} value={tags[entryKey(e)]||""} onChange={v=>changeTag(e,v)} options={[{value:"",label:t("smart.noTag")},...tagOptions]}/>
         <Button size="sm" variant="outline" onClick={()=>{setCopyEntry(e);setDestination("");}}>{t("smart.copy")}</Button>
       </div>
     </div>)}
@@ -211,10 +203,7 @@ export default function ChannelBrowserPage() {
       <DialogContent>
         <DialogTitle>{t("smart.copy")}</DialogTitle>
         <DialogDescription>{t("smart.copyHint")}</DialogDescription>
-        <select aria-label={t("smart.destination")} disabled={copying} value={destination} onChange={e=>setDestination(e.target.value)} className="min-h-11 rounded-xl border bg-card px-3">
-          <option value="">{t("smart.destination")}</option>
-          {channels.filter(c=>c.id!==copyEntry?.channelId).map(c=><option key={c.id} value={c.id}>{c.title}</option>)}
-        </select>
+        <OptionMenu label={t("smart.destination")} value={destination} disabled={copying} onChange={setDestination} className="w-full" options={[{value:"",label:t("smart.destination")},...channels.filter(c=>c.id!==copyEntry?.channelId).map(c=>({value:c.id,label:c.title}))]}/>
         <Button disabled={!destination||copying} onClick={()=>void copyFile()}>{t("smart.copy")}</Button>
       </DialogContent>
     </Dialog>
