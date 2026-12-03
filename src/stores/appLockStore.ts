@@ -234,14 +234,14 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
     const state = get();
     if (!state.enabled || !state.isLocked) return true;
 
-    if (state.lockoutRemainingSec > 0) return false;
+    if (state.mode !== "device_biometric" || state.lockoutRemainingSec > 0) return false;
 
     if (isTauriRuntime()) {
       try {
         const ok = await invoke<boolean>("authenticate_device_owner", {
           reason: "Unlock TeleDrive",
         });
-        if (ok) {
+        if (ok && get().storedConfig === state.storedConfig && get().enabled && get().isLocked) {
           if (state.storedConfig && state.storedConfig.failedAttempts > 0) {
             const updated = { ...state.storedConfig, failedAttempts: 0, lockoutUntilMs: 0 };
             await saveAppLockConfig(updated);
@@ -269,9 +269,8 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
       return { success: false, error: "cooldown", lockoutSec: remaining };
     }
 
-    if (!state.storedConfig) {
-      set({ isLocked: false });
-      return { success: true };
+    if (!state.storedConfig || state.mode !== "custom_passcode") {
+      return { success: false, error: "invalid_passcode" };
     }
 
     const isValid = await verifyPasscode(passcode, state.storedConfig);
