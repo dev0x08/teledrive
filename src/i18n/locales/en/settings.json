@@ -530,7 +530,7 @@
       "vaultLimit": "File exceeds 64 MB.",
       "vaultExport": "Export",
       "vaultDelete": "Delete",
-      "vaultDeleteConfirm": "Permanently delete this vault file?",
+      "vaultDeleteConfirm": "This file will be permanently deleted from the vault and cannot be recovered.",
       "securityHistory": "Security history",
       "transferHistory": "Transfer history",
       "clearHistory": "Clear history",
@@ -577,7 +577,11 @@
       "vaultEncryptedFile": "Encrypted",
       "vaultEmpty": "Your vault is empty",
       "vaultEmptyHint": "Add files to store them privately",
-      "vaultDetails": "Security information"
+      "vaultDetails": "Security information",
+      "vaultDeleteTitle": "Delete private file?",
+      "vaultDeleteCancel": "Cancel",
+      "vaultDeletePermanent": "Delete permanently",
+      "vaultDeleted": "File deleted from the vault."
     }
   },
   "general": {

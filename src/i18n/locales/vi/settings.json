@@ -530,7 +530,7 @@
       "vaultLimit": "Tệp vượt quá 64 MB.",
       "vaultExport": "Xuất",
       "vaultDelete": "Xóa",
-      "vaultDeleteConfirm": "Xóa vĩnh viễn tệp khỏi két sắt?",
+      "vaultDeleteConfirm": "Tệp sẽ bị xóa vĩnh viễn khỏi két sắt và không thể khôi phục.",
       "securityHistory": "Nhật ký bảo mật",
       "transferHistory": "Lịch sử truyền tệp",
       "clearHistory": "Xóa lịch sử",
@@ -577,7 +577,11 @@
       "vaultEncryptedFile": "Đã mã hóa",
       "vaultEmpty": "Két sắt đang trống",
       "vaultEmptyHint": "Thêm tệp để lưu trữ riêng tư",
-      "vaultDetails": "Thông tin bảo mật"
+      "vaultDetails": "Thông tin bảo mật",
+      "vaultDeleteTitle": "Xóa tệp riêng tư?",
+      "vaultDeleteCancel": "Hủy",
+      "vaultDeletePermanent": "Xóa vĩnh viễn",
+      "vaultDeleted": "Đã xóa tệp khỏi két sắt."
     }
   },
   "general": {
