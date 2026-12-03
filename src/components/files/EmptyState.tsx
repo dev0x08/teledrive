@@ -10,7 +10,12 @@ import {
   Shield,
   Upload,
   FolderPlus,
+  RefreshCw,
 } from "lucide-react";
+import { useAuthStore } from "@/stores/authStore";
+import { useRecoveryStore } from "@/stores/recoveryStore";
+import { getSecret, channelIdKey, VAULT_KEY_CHANNEL_ID } from "@/lib/secure/vault";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 
 export interface EmptyStateProps {
@@ -28,7 +33,19 @@ export const EmptyState = React.memo(function EmptyState({
   onUploadFiles,
   onCreateFolder,
 }: EmptyStateProps) {
-  const { t } = useTranslation("files");
+  const { t } = useTranslation(["files", "settings"]);
+  const [scanning, setScanning] = React.useState(false);
+  const scan = async () => {
+    if (scanning) return;
+    setScanning(true);
+    try {
+      const phone = useAuthStore.getState().phoneNumber;
+      const channel = (phone ? await getSecret(channelIdKey(phone)) : null) || await getSecret(VAULT_KEY_CHANNEL_ID);
+      if (!channel) throw new Error(t("settings:storage.recovery.failed"));
+      useRecoveryStore.getState().openFor(channel);
+    } catch (err) { toast.error(err instanceof Error ? err.message : t("settings:storage.recovery.failed")); }
+    finally { setScanning(false); }
+  };
 
   let title = t("browser.emptyState.drive.title");
   let subtitle = t("browser.emptyState.drive.subtitle");
@@ -80,6 +97,9 @@ export const EmptyState = React.memo(function EmptyState({
       <p className="text-xs sm:text-sm text-[#444746] dark:text-[#8e918f] mb-6 leading-relaxed max-w-xs">
         {subtitle}
       </p>
+      {mode === "drive" && folderPath === "/" && (
+        <Button variant="outline" disabled={scanning} onClick={scan} className="mb-3 min-h-11 gap-2"><RefreshCw className="h-4 w-4" />{t("settings:storage.recovery.scan")}</Button>
+      )}
 
       {mode === "drive" && (onUploadFiles || onCreateFolder) && (
         <div className="flex flex-wrap gap-2.5 sm:gap-3 justify-center">
