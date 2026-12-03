@@ -149,8 +149,8 @@ export default function TelegramAccountSection() {
       </div>
 
       {!isAuthenticated ? (
-        <div className="p-8 border border-slate-200/90 dark:border-white/[0.06] rounded-2xl bg-white dark:bg-[#0c0d0f] text-center shadow-xs">
-          <div className="h-12 w-12 rounded-full bg-[#EDF2FC] dark:bg-[#060709] border border-slate-200/60 dark:border-white/[0.06] flex items-center justify-center text-[#0B57D0] dark:text-[#8ab4f8] mx-auto mb-3">
+        <div className="p-8 border border-slate-200/90 dark:border-white/[0.06] rounded-2xl bg-white dark:bg-card text-center shadow-xs">
+          <div className="h-12 w-12 rounded-full bg-accent dark:bg-card border border-slate-200/60 dark:border-white/[0.06] flex items-center justify-center text-[#0B57D0] dark:text-[#8ab4f8] mx-auto mb-3">
             <Smartphone className="h-6 w-6 stroke-[1.75]" />
           </div>
           <h4 className="font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] text-sm">
@@ -160,7 +160,7 @@ export default function TelegramAccountSection() {
             {t("account.notConnected.description")}
           </p>
           <Button
-            className="rounded-full bg-[#0B57D0] hover:bg-[#0842A0] text-white dark:bg-[#1a73e8] dark:hover:bg-[#1558b0] font-medium px-6 h-10 text-xs shadow-xs cursor-pointer border-0"
+            className="rounded-full bg-primary hover:bg-primary/85 text-primary-foreground dark:bg-[#1a73e8] dark:hover:bg-[#1558b0] font-medium px-6 h-10 text-xs shadow-xs cursor-pointer border-0"
             onClick={() => navigate("/auth")}
           >
             {t("account.notConnected.connect")}
@@ -169,9 +169,9 @@ export default function TelegramAccountSection() {
       ) : (
         <div className="space-y-4 animate-fade-in">
           {/* Card 1: User Profile & Session */}
-          <div className="p-5 border border-slate-200/90 dark:border-white/[0.06] rounded-2xl bg-white dark:bg-[#0c0d0f] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="p-5 border border-slate-200/90 dark:border-white/[0.06] rounded-2xl bg-white dark:bg-card shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5 min-w-0">
-              <div className="h-11 w-11 rounded-full bg-[#C2E7FF]/60 dark:bg-[#004A77]/40 border border-[#0B57D0]/20 dark:border-[#1a73e8]/20 flex items-center justify-center text-[#0B57D0] dark:text-[#8ab4f8] shrink-0">
+              <div className="h-11 w-11 rounded-full bg-accent/60 dark:bg-accent/40 border border-[#0B57D0]/20 dark:border-[#1a73e8]/20 flex items-center justify-center text-[#0B57D0] dark:text-[#8ab4f8] shrink-0">
                 <Smartphone className="h-5 w-5" />
               </div>
               <div className="space-y-1 min-w-0">
@@ -202,9 +202,9 @@ export default function TelegramAccountSection() {
           </div>
 
           {/* Card 2: Active Storage Channel */}
-          <div className="p-5 border border-slate-200/90 dark:border-white/[0.06] rounded-2xl bg-white dark:bg-[#0c0d0f] shadow-xs space-y-4">
+          <div className="p-5 border border-slate-200/90 dark:border-white/[0.06] rounded-2xl bg-white dark:bg-card shadow-xs space-y-4">
             <div className="flex items-start gap-3.5">
-              <div className="h-11 w-11 rounded-full bg-[#C2E7FF]/60 dark:bg-[#004A77]/40 border border-[#0B57D0]/20 dark:border-[#1a73e8]/20 flex items-center justify-center text-[#0B57D0] dark:text-[#8ab4f8] shrink-0 mt-0.5">
+              <div className="h-11 w-11 rounded-full bg-accent/60 dark:bg-accent/40 border border-[#0B57D0]/20 dark:border-[#1a73e8]/20 flex items-center justify-center text-[#0B57D0] dark:text-[#8ab4f8] shrink-0 mt-0.5">
                 <Database className="h-5 w-5" />
               </div>
               <div className="space-y-2 flex-1 min-w-0">
@@ -219,7 +219,7 @@ export default function TelegramAccountSection() {
 
                 {/* Structured Channel Details */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                  <div className="p-3 rounded-xl bg-[#F0F4F9] dark:bg-[#060709] border border-slate-200/60 dark:border-white/[0.06] space-y-1">
+                  <div className="p-3 rounded-xl bg-accent dark:bg-card border border-slate-200/60 dark:border-white/[0.06] space-y-1">
                     <span className="text-[11px] font-medium text-[#747775] dark:text-[#8E918F] block">
                       {t("account.channel.name")}
                     </span>
@@ -229,7 +229,7 @@ export default function TelegramAccountSection() {
                     </div>
                   </div>
 
-                  <div className="p-3 rounded-xl bg-[#F0F4F9] dark:bg-[#060709] border border-slate-200/60 dark:border-white/[0.06] space-y-1">
+                  <div className="p-3 rounded-xl bg-accent dark:bg-card border border-slate-200/60 dark:border-white/[0.06] space-y-1">
                     <span className="text-[11px] font-medium text-[#747775] dark:text-[#8E918F] block">
                       {t("account.channel.id")}
                     </span>
@@ -261,7 +261,7 @@ export default function TelegramAccountSection() {
               <Button
                 variant="outline"
                 size="sm"
-                className="rounded-full text-xs font-medium border border-slate-300 dark:border-white/[0.08] hover:bg-[#F0F4F9] dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-200 cursor-pointer flex items-center gap-1.5 h-9 px-4"
+                className="rounded-full text-xs font-medium border border-slate-300 dark:border-white/[0.08] hover:bg-accent dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-200 cursor-pointer flex items-center gap-1.5 h-9 px-4"
                 disabled={isSyncing}
                 onClick={handleSyncNow}
               >
@@ -271,7 +271,7 @@ export default function TelegramAccountSection() {
               <Button
                 variant="outline"
                 size="sm"
-                className="rounded-full text-xs font-medium border border-slate-300 dark:border-white/[0.08] hover:bg-[#F0F4F9] dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-200 cursor-pointer h-9 px-4"
+                className="rounded-full text-xs font-medium border border-slate-300 dark:border-white/[0.08] hover:bg-accent dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-200 cursor-pointer h-9 px-4"
                 onClick={() => setIsDialogOpen(true)}
               >
                 {t("account.switchChannel")}
@@ -280,7 +280,7 @@ export default function TelegramAccountSection() {
           </div>
 
           {/* Architecture Callout */}
-          <div className="p-4 rounded-2xl bg-[#F0F4F9] dark:bg-[#060709] border border-slate-200/60 dark:border-white/[0.06] flex items-start gap-3 text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
+          <div className="p-4 rounded-2xl bg-accent dark:bg-card border border-slate-200/60 dark:border-white/[0.06] flex items-start gap-3 text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
             <Info className="h-4.5 w-4.5 text-[#0B57D0] dark:text-[#8ab4f8] shrink-0 mt-0.5" />
             <div>
               <Trans
@@ -330,7 +330,7 @@ export default function TelegramAccountSection() {
               {t("account.switchDialog.cancel")}
             </Button>
             <Button
-              className="rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white dark:bg-blue-600 dark:hover:bg-blue-500 font-medium text-xs cursor-pointer border-0 shadow-sm"
+              className="rounded-xl bg-primary hover:bg-primary/85 text-primary-foreground dark:bg-blue-600 dark:hover:bg-blue-500 font-medium text-xs cursor-pointer border-0 shadow-sm"
               onClick={async () => {
                 setIsDialogOpen(false);
                 try {
