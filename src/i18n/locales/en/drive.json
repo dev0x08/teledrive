@@ -178,5 +178,26 @@
     },
     "filteredCount": "Showing {{shown}} / {{total}} files",
     "noMatches": "No matching files"
+  },
+  "smart": {
+    "allChannels": "All channels",
+    "tags": "Color tags",
+    "allTags": "All tags",
+    "personal": "Personal",
+    "work": "Work",
+    "important": "Important",
+    "duplicates": "Duplicates",
+    "exact": "SHA-256 match",
+    "suspected": "Possible name and size match",
+    "noTag": "No tag",
+    "copy": "Copy",
+    "copyHint": "Forward the file to the destination channel. The original will not be deleted.",
+    "destination": "Choose destination channel",
+    "copied": "File copied",
+    "copyFailed": "Copy failed. Check channel permissions.",
+    "saveFailed": "Unable to save tag",
+    "transfers": "Transfers",
+    "noTransfers": "No transfers yet",
+    "remaining": "{{time}} remaining"
   }
 }
