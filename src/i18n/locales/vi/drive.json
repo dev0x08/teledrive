@@ -13,7 +13,8 @@
     "archived": "Đã lưu trữ",
     "trash": "Thùng rác",
     "backups": "Bản sao lưu",
-    "settings": "Cài đặt"
+    "settings": "Cài đặt",
+    "channels": "Kênh"
   },
   "header": {
     "searchPlaceholder": "Tìm kiếm trong Drive",
@@ -151,5 +152,18 @@
     "cancelled": "Đã hủy",
     "failedStatus": "Thất bại",
     "retry": "Thử tải xuống lại"
+  },
+  "channels": {
+    "title": "Kênh Telegram",
+    "choose": "Chọn kênh",
+    "reload": "Tải lại kênh",
+    "scan": "Quét lại",
+    "stop": "Dừng",
+    "resume": "Tiếp tục",
+    "search": "Tìm tên tệp",
+    "summary": "Đã quét {{scanned}} tin nhắn · {{count}} tệp",
+    "scanning": "Đang quét…",
+    "done": "Đã hết lịch sử",
+    "download": "Tải xuống"
   }
 }
