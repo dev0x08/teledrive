@@ -87,6 +87,16 @@
     }
   },
   "backup": {
+    "compact": {
+      "intro": "Keep a copy of device files in Telegram.",
+      "iosNotice": "iPhone does not yet support selecting external folders for automatic backup. You can still upload files and photos manually or view backups from other devices.",
+      "webNotice": "Folder backup requires the device app.",
+      "foldersHint": "Select up to five folders to back up.",
+      "emptyFolders": "No source folders.",
+      "excludes": "File exclusions (advanced)",
+      "cadenceHint": "Uploads only new or changed files.",
+      "scheduleNote": "Scheduled backups run when the app can execute; they are not guaranteed while the app is suspended or closed."
+    },
     "title": "Device Backup",
     "description": "Pick folders on this computer to automatically mirror to your private Telegram storage channel.",
     "folders": {

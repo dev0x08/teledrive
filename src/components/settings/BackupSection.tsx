@@ -184,6 +184,8 @@ export default function BackupSection() {
   const [folderDialogOpen, setFolderDialogOpen] = useState(false);
   const [manualFolderInput, setManualFolderInput] = useState("");
   const isAndroid = getPlatform() === "android";
+  const isIOS = getPlatform() === "ios";
+  const [excludesOpen, setExcludesOpen] = useState(false);
   const [androidStorageGranted, setAndroidStorageGranted] = useState<boolean>(() =>
     hasAndroidBackupStoragePermission(),
   );
@@ -237,8 +239,12 @@ export default function BackupSection() {
   }
 
   async function handleAddFolder() {
+    if (isIOS) {
+      toast.info(t("backup.compact.iosNotice"));
+      return;
+    }
     if (isWebRuntime()) {
-      toast.info("Local folder backups require the desktop or mobile app.");
+      toast.info(t("backup.compact.webNotice"));
       return;
     }
     if (paths.length >= MAX_FOLDERS) {
@@ -267,6 +273,7 @@ export default function BackupSection() {
   }
 
   function handleConfirmManualFolder(folderPathToUse?: string) {
+    if (isIOS || isWebRuntime() || paths.length >= MAX_FOLDERS) return;
     const target = (folderPathToUse ?? manualFolderInput).trim();
     if (!target) {
       toast.error(t("backup.folders.dialog.invalidPath"));
@@ -338,25 +345,24 @@ export default function BackupSection() {
     INTERVAL_PRESETS.find((p) => p.value === currentPreset)?.labelKey ?? "backup.cadence.off";
 
   return (
-    <div className="space-y-6 select-none">
-      <div>
-        <h3 className="text-base font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
-          {t("backup.title")}
-        </h3>
-        <p className="text-sm text-[#444746] dark:text-[#C4C7C5] mt-1">
-          {t("backup.description")}
-        </p>
-      </div>
+    <div className="space-y-3 select-none max-w-xl mx-auto">
+      <p className="px-1 text-xs leading-relaxed text-muted-foreground">{t("backup.compact.intro")}</p>
+      {isIOS && (
+        <div className="rounded-xl border border-sky-500/15 bg-sky-500/5 p-3 flex items-start gap-2">
+          <Shield className="size-4 text-sky-600 dark:text-sky-300 shrink-0 mt-0.5"/>
+          <p className="text-xs leading-relaxed text-muted-foreground">{t("backup.compact.iosNotice")}</p>
+        </div>
+      )}
 
       {/* Source folders Card */}
       <div
         id="backup-folders"
-        className="p-6 bg-white dark:bg-[#0c0d0f] border border-slate-200/90 dark:border-white/[0.06] rounded-2xl space-y-4 shadow-xs">
-        <div className="flex items-start gap-3.5">
-          <div className="h-10 w-10 rounded-full bg-[#C2E7FF]/60 dark:bg-[#004A77]/40 border border-[#0B57D0]/20 dark:border-[#1a73e8]/20 flex items-center justify-center text-[#0B57D0] dark:text-[#8ab4f8] shrink-0 mt-0.5">
+        className="p-3.5 bg-card border border-border/60 rounded-2xl space-y-3">
+        <div className="flex items-start gap-2.5">
+          <div className="size-8 rounded-xl bg-sky-500/10 flex items-center justify-center text-[#1677ed] dark:text-sky-300 shrink-0">
             <Folder className="h-5 w-5" />
           </div>
-          <div className="flex-1 min-w-0 space-y-3">
+          <div className="flex-1 min-w-0 space-y-2">
             <div className="flex items-center gap-2 flex-wrap">
               <h4 className="text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
                 {t("backup.folders.title")}
@@ -371,11 +377,11 @@ export default function BackupSection() {
               )}
             </div>
             <p className="text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
-              {t("backup.folders.description")}
+              {t("backup.compact.foldersHint")}
             </p>
             {paths.length === 0 ? (
               <p className="text-xs text-[#747775] italic py-1">
-                {t("backup.folders.empty")}
+                {t("backup.compact.emptyFolders")}
               </p>
             ) : (
               <ul className="space-y-2">
@@ -435,13 +441,13 @@ export default function BackupSection() {
                 size="sm"
                 variant="outline"
                 onClick={handleAddFolder}
-                disabled={paths.length >= MAX_FOLDERS}
-                className="rounded-full text-xs font-medium border-slate-300 dark:border-white/[0.08] hover:bg-slate-100 dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-200 cursor-pointer h-9 px-4"
+                disabled={paths.length >= MAX_FOLDERS || isIOS || isWebRuntime()}
+                className="rounded-xl text-sm font-medium min-h-11 px-3"
               >
                 <FolderPlus className="h-3.5 w-3.5 mr-1.5 text-[#0B57D0] dark:text-[#8ab4f8]" />
                 {t("backup.folders.add")}
               </Button>
-              {!isMobilePlatform() && (
+              {!isMobilePlatform() && !isWebRuntime() && (
                 <button
                   type="button"
                   onClick={() => setFolderDialogOpen(true)}
@@ -464,7 +470,7 @@ export default function BackupSection() {
                   </DialogDescription>
                 </DialogHeader>
 
-                {isMobilePlatform() && (
+                {isAndroid && (
                   <div className="space-y-2 mt-2">
                     <span className="text-xs font-medium text-[#444746] dark:text-[#C4C7C5]">
                       {t("backup.folders.dialog.presets")}
@@ -547,21 +553,21 @@ export default function BackupSection() {
         </div>
       </div>
 
-      {/* Exclude patterns Card */}
-      <div className="p-6 bg-white dark:bg-[#0c0d0f] border border-slate-200/90 dark:border-white/[0.06] rounded-2xl space-y-4 shadow-xs">
-        <div className="flex items-start gap-3.5">
-          <div className="h-10 w-10 rounded-full bg-[#C2E7FF]/60 dark:bg-[#004A77]/40 border border-[#0B57D0]/20 dark:border-[#1a73e8]/20 flex items-center justify-center text-[#0B57D0] dark:text-[#8ab4f8] shrink-0 mt-0.5">
+      {/* Exclude patterns: optional advanced settings */}
+      <div className="p-3.5 bg-card border border-border/60 rounded-2xl space-y-3">
+        <div className="flex items-start gap-2.5">
+          <div className="size-8 rounded-xl bg-sky-500/10 flex items-center justify-center text-[#1677ed] dark:text-sky-300 shrink-0">
             <FileX2 className="h-5 w-5" />
           </div>
-          <div className="flex-1 min-w-0 space-y-3">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h4 className="text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
-                {t("backup.excludes.title")}
-              </h4>
+          <div className="flex-1 min-w-0 space-y-2">
+            <button type="button" aria-expanded={excludesOpen} onClick={() => setExcludesOpen(v => !v)} className="flex w-full min-h-9 items-center gap-2 text-left">
+              <span className="flex-1 text-sm font-semibold text-foreground">{t("backup.compact.excludes")}</span>
               <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#060709] border border-transparent dark:border-white/[0.06] text-[#444746] dark:text-[#C4C7C5]">
                 {excludes.length}/{MAX_EXCLUDES}
               </span>
-            </div>
+              <ChevronDown className={cn("size-4 text-muted-foreground transition-transform shrink-0", excludesOpen && "rotate-180")}/>
+            </button>
+            {excludesOpen && <div className="space-y-2">
             <p className="text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
               <Trans
                 t={t}
@@ -631,14 +637,15 @@ export default function BackupSection() {
                 {t("backup.excludes.add")}
               </Button>
             </div>
+            </div>}
           </div>
         </div>
       </div>
 
       {/* Delete-after-backup Card (desktop only) */}
       {!isWebRuntime() && !isMobilePlatform() && (
-        <div className="p-6 bg-white dark:bg-[#0c0d0f] border border-slate-200/90 dark:border-white/[0.06] rounded-2xl space-y-4 shadow-xs">
-          <div className="flex items-start gap-3.5">
+        <div className="p-3.5 bg-card border border-border/60 rounded-2xl space-y-3">
+          <div className="flex items-start gap-2.5">
             <div
               className={cn(
                 "h-10 w-10 rounded-full border flex items-center justify-center shrink-0 mt-0.5",
@@ -731,9 +738,9 @@ export default function BackupSection() {
       )}
 
       {/* Cadence Card */}
-      <div className="p-6 bg-white dark:bg-[#0c0d0f] border border-slate-200/90 dark:border-white/[0.06] rounded-2xl space-y-5 shadow-xs">
-        <div className="flex items-start gap-3.5">
-          <div className="h-10 w-10 rounded-full bg-[#C2E7FF]/60 dark:bg-[#004A77]/40 border border-[#0B57D0]/20 dark:border-[#1a73e8]/20 flex items-center justify-center text-[#0B57D0] dark:text-[#8ab4f8] shrink-0 mt-0.5">
+      <div className="p-3.5 bg-card border border-border/60 rounded-2xl space-y-3">
+        <div className="flex items-start gap-2.5">
+          <div className="size-8 rounded-xl bg-sky-500/10 flex items-center justify-center text-[#1677ed] dark:text-sky-300 shrink-0">
             <Clock className="h-5 w-5" />
           </div>
           <div className="flex-1 min-w-0 space-y-2">
@@ -748,15 +755,15 @@ export default function BackupSection() {
               )}
             </div>
             <p className="text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
-              {t("backup.cadence.description")}
+              {t("backup.compact.cadenceHint")}
             </p>
             <div className="pt-1">
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
                     variant="outline"
-                    disabled={pendingInterval !== null}
-                    className="w-full sm:w-56 rounded-full h-10 text-xs font-medium justify-between border-slate-300 dark:border-white/[0.08] hover:bg-slate-100 dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-200 cursor-pointer"
+                    disabled={pendingInterval !== null || (paths.length === 0 && intervalMinutes === null)}
+                    className="w-full sm:w-56 rounded-xl min-h-11 text-sm font-medium justify-between border-slate-300 dark:border-white/[0.08] hover:bg-slate-100 dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-200 cursor-pointer"
                   >
                     <span className="flex items-center gap-2">
                       <Clock className="h-4 w-4 text-[#747775] dark:text-[#9aa0a6]" />
@@ -792,7 +799,7 @@ export default function BackupSection() {
         </div>
 
         {/* Last run + Run now / Cancel */}
-        <div className="flex items-center justify-between flex-wrap gap-3 pt-4 border-t border-slate-200/80 dark:border-white/[0.06]">
+        <div className="flex flex-col gap-2 pt-3 border-t border-slate-200/80 dark:border-white/[0.06]">
           <div className="flex flex-col gap-0.5 text-xs text-[#747775] dark:text-[#9aa0a6] min-w-0">
             <div className="flex items-center gap-2">
               <History className="h-3.5 w-3.5 shrink-0" />
@@ -915,7 +922,7 @@ export default function BackupSection() {
               </div>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 w-full">
             {isRunning && (
               <Button
                 size="sm"
@@ -929,9 +936,9 @@ export default function BackupSection() {
             <Button
               size="sm"
               variant="outline"
-              className="rounded-full text-xs font-medium border-slate-300 dark:border-white/[0.08] hover:bg-slate-100 dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-200 cursor-pointer h-9 px-4 disabled:opacity-50"
+              className="flex-1 rounded-xl min-h-11 text-sm font-semibold bg-[#1677ed] hover:bg-[#1066d4] text-white hover:text-white border-0 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
               onClick={handleRunNow}
-              disabled={isRunning || paths.length === 0}
+              disabled={isRunning || paths.length === 0 || isWebRuntime()}
             >
               {isRunning ? (
                 <>
@@ -949,25 +956,12 @@ export default function BackupSection() {
         </div>
       </div>
 
-      {/* Footer explainer callout */}
-      <div className="flex items-start sm:items-center gap-3.5 justify-between flex-wrap p-4 rounded-2xl bg-[#F0F4F9] dark:bg-[#060709] border border-slate-200/60 dark:border-white/[0.06] text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
-        <div className="flex items-start gap-2.5 flex-1 min-w-[220px]">
-          <span className="text-base select-none mt-0.5">💡</span>
-          <span>
-            <Trans t={t} i18nKey="backup.howItWorks" components={{ strong: <strong /> }} />
-          </span>
-        </div>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => navigate("/drive/backups")}
-          className="rounded-full text-xs font-medium border-slate-300 dark:border-white/[0.08] hover:bg-slate-100 dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-200 cursor-pointer h-9 px-4 shrink-0"
-        >
-          <Shield className="h-3.5 w-3.5 mr-1.5 text-[#0B57D0] dark:text-[#8ab4f8]" />
-          {t("backup.viewBackups")}
-          <ArrowRight className="h-3.5 w-3.5 ml-1.5" />
-        </Button>
-      </div>
+      <button type="button" onClick={() => navigate("/drive/backups")} className="flex w-full items-center gap-2.5 rounded-2xl border border-border/60 bg-card px-3.5 min-h-12 text-left">
+        <Shield className="size-5 text-[#1677ed] dark:text-sky-300"/>
+        <span className="flex-1 text-sm font-medium text-foreground">{t("backup.viewBackups")}</span>
+        <ArrowRight className="size-4 text-muted-foreground"/>
+      </button>
+      <p className="px-1 text-xs leading-relaxed text-muted-foreground">{t("backup.compact.scheduleNote")}</p>
     </div>
   );
 }
