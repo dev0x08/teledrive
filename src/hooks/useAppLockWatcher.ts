@@ -65,6 +65,7 @@ export function useAppLockWatcher() {
   useEffect(() => {
     if (!enabled || isLocked) return;
 
+    lastActivityRef.current = Date.now();
     let throttled = false;
     const handleActivity = () => {
       if (throttled) return;
@@ -118,12 +119,16 @@ export function useAppLockWatcher() {
       document.documentElement.classList.remove("teledrive-privacy-shield");
     };
 
+    const onVisibility = () => { if (document.hidden) handleBlur(); else handleFocus(); };
+    document.addEventListener("visibilitychange", onVisibility);
+    onVisibility();
     window.addEventListener("blur", handleBlur);
     window.addEventListener("focus", handleFocus);
 
     return () => {
       window.removeEventListener("blur", handleBlur);
       window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
       document.documentElement.classList.remove("teledrive-privacy-shield");
     };
   }, [privacyShield]);
