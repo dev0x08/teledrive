@@ -3,7 +3,7 @@ options:
   bundleIdPrefix: com.teledrive.app
   projectFormat: xcode14_0
   deploymentTarget:
-    iOS: 14.0
+    iOS: 15.0
 fileGroups: [../../src]
 configs:
   debug: debug
