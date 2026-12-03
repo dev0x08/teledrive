@@ -27,11 +27,11 @@ export function useAppLockWatcher() {
     const onVisibility = () => {
       if (document.hidden) {
         backgroundAt.current ??= Date.now();
-        if (autoLockMinutes === 0) lockNow();
+        if (autoLockMinutes === 0) lockNow("background");
       } else {
         const since = backgroundAt.current;
         backgroundAt.current = null;
-        if (since !== null && autoLockMinutes >= 0 && Date.now() - since >= autoLockMinutes * 60_000) lockNow();
+        if (since !== null && autoLockMinutes >= 0 && Date.now() - since >= autoLockMinutes * 60_000) lockNow("background");
       }
     };
     document.addEventListener("visibilitychange", onVisibility);

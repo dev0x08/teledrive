@@ -1,3 +1,4 @@
+import { getPlatform } from "@/lib/platform";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
 import { getClient } from "./client";
@@ -12,11 +13,11 @@ import type { TeleFile } from "@/lib/types";
 
 const BLOCK=512*1024;
 type Request={requestId:string;offset:number;length:number};
-type State={file:TeleFile|null;kind:"audio"|"video";url:string|null;loading:boolean;error:boolean;expanded:boolean;playing:boolean;time:number;duration:number;rate:number;toggleRequest:number};
-const initial:State={file:null,kind:"audio",url:null,loading:false,error:false,expanded:false,playing:false,time:0,duration:0,rate:1,toggleRequest:0};
+type State={file:TeleFile|null;kind:"audio"|"video";url:string|null;loading:boolean;error:boolean;expanded:boolean;playing:boolean;time:number;duration:number;rate:number;toggleRequest:number;nativeToken:string|null};
+const initial:State={file:null,kind:"audio",url:null,loading:false,error:false,expanded:false,playing:false,time:0,duration:0,rate:1,toggleRequest:0,nativeToken:null};
 export const useMediaPlayback=create<State>(()=>initial);
 let generation=0;
-let active:{token:string;abort:AbortController;account:string;session:string|null;file:TeleFile}|null=null;
+let active:{token:string;abort:AbortController;account:string;session:string|null;file:TeleFile;native:boolean}|null=null;
 let queue:Promise<void>=Promise.resolve();
 export function streamMime(file:TeleFile):string|null{
  const ext=file.name.split(".").pop()?.toLowerCase();
@@ -26,21 +27,23 @@ export function streamMime(file:TeleFile):string|null{
 export function canStreamMedia(file:TeleFile){return isTauriRuntime()&&!file.enc&&Boolean(streamMime(file));}
 function allowed(s:NonNullable<typeof active>){
  const auth=useAuthStore.getState();
- if(!auth.isAuthenticated||auth.phoneNumber!==s.account||auth.sessionString!==s.session||useAppLockStore.getState().isLocked||fileBlocked(s.file))return false;
+ if(!auth.isAuthenticated||auth.phoneNumber!==s.account||auth.sessionString!==s.session||fileBlocked(s.file))return false;
+ const lock=useAppLockStore.getState();
+ if(lock.isLocked&&!(s.native&&lock.lockReason==="background"))return false;
  try{const files=useFileStore.getState().files;assertMessageAllowed(files,s.file.channelId,s.file.messageId);const current=files.find(f=>f.id===s.file.id);if(current?.enc||current?.trashed)return false;return true;}catch{return false;}
 }
-function dispose(){const s=active;active=null;if(s){s.abort.abort();void invoke("stop_media_stream",{token:s.token}).catch(()=>{});}}
+function dispose(){const s=active;active=null;if(s){s.abort.abort();if(s.native)void invoke("native_audio_action",{token:s.token,action:"stop"}).catch(()=>{});void invoke("stop_media_stream",{token:s.token}).catch(()=>{});}}
 export function closeMedia(){generation++;dispose();useMediaPlayback.setState(initial);}
 export function playMedia(file:TeleFile){
  const mime=streamMime(file);
- if(!mime||!canStreamMedia(file))return false;
+ if(!mime||!canStreamMedia(file)||useAppLockStore.getState().isLocked)return false;
  const previous=useMediaPlayback.getState();
  if(active&&allowed(active)&&previous.file?.channelId===file.channelId&&previous.file.messageId===file.messageId&&!previous.error){useMediaPlayback.setState({toggleRequest:previous.toggleRequest+1});return true;}
  closeMedia();
  const auth=useAuthStore.getState();
  if(!auth.phoneNumber||!auth.isAuthenticated)return false;
  const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,"0")).join("");
- const state={token,abort:new AbortController(),account:auth.phoneNumber,session:auth.sessionString,file};
+ const state={token,abort:new AbortController(),account:auth.phoneNumber,session:auth.sessionString,file,native:getPlatform()==="ios"&&mime.startsWith("audio/")};
  if(!allowed(state))return false;
  active=state;const version=++generation;
  useMediaPlayback.setState({...initial,file,kind:mime.startsWith("video/")?"video":"audio",loading:true,expanded:mime.startsWith("video/")});
@@ -97,10 +100,24 @@ export function playMedia(file:TeleFile){
    };
    const url=await invoke<string>("start_media_stream",{token,size:total,mime,onPart:channel});
    if(!valid()){void invoke("stop_media_stream",{token}).catch(()=>{});return;}
-   useMediaPlayback.setState({url,loading:false});
+   if(state.native){
+    const status=await invoke<NativeAudioStatus>("native_audio_action",{token,action:"start",url,title:file.name});
+    if(!valid()){void invoke("native_audio_action",{token,action:"stop"}).catch(()=>{});void invoke("stop_media_stream",{token}).catch(()=>{});return;}
+    useMediaPlayback.setState({...status,nativeToken:token,url});
+   }else useMediaPlayback.setState({url,loading:false});
   }catch{if(valid()){dispose();useMediaPlayback.setState({loading:false,error:true});}}
  });
  return true;
+}
+type NativeAudioStatus=Pick<State,"time"|"duration"|"rate"|"playing"|"loading"|"error">;
+export async function nativeAudioAction(token:string,action:"toggle"|"seek"|"rate"|"status",value?:number){
+ if(active?.token!==token||!allowed(active))return;
+ try{
+  const status=await invoke<NativeAudioStatus>("native_audio_action",{token,action,value});
+  if(active?.token===token&&useMediaPlayback.getState().nativeToken===token)useMediaPlayback.setState(status);
+ }catch{
+  if(active?.token===token&&action!=="status")useMediaPlayback.setState({error:true,loading:false});
+ }
 }
 export function watchMediaPrivacy(){
  const check=()=>{if(active&&!allowed(active))closeMedia();};

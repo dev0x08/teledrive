@@ -27,6 +27,7 @@ export interface AppLockStoreState {
   isConfigured: boolean;
   enabled: boolean;
   isLocked: boolean;
+  lockReason: "manual" | "background";
   mode: AppLockMode;
   passcodeFormat: PasscodeFormat;
   pinLength: number;
@@ -53,7 +54,7 @@ export interface AppLockStoreState {
   unlockWithPasscode: (
     passcode: string
   ) => Promise<{ success: boolean; error?: "cooldown" | "invalid_passcode"; lockoutSec?: number }>;
-  lockNow: () => void;
+  lockNow: (reason?: "manual" | "background") => void;
   resetAppLockOnLogout: () => Promise<void>;
 }
 
@@ -64,6 +65,7 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
   isConfigured: false,
   enabled: false,
   isLocked: false,
+  lockReason: "manual",
   mode: "device_biometric",
   passcodeFormat: "pin",
   pinLength: 4,
@@ -115,6 +117,7 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
       isConfigured: true,
       enabled: true,
       isLocked: true, // Lock immediately on fresh launch
+      lockReason: "manual",
       mode: config.mode,
       passcodeFormat: config.passcodeFormat ?? "pin",
       pinLength: config.pinLength ?? 4,
@@ -329,9 +332,9 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
     };
   },
 
-  lockNow: () => {
+  lockNow: (reason = "manual") => {
     if (get().enabled) {
-      set({ isLocked: true });
+      set({ isLocked: true, lockReason: reason });
     }
   },
 
