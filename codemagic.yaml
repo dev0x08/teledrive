@@ -1,0 +1,52 @@
+workflows:
+  ios-esign:
+    name: TeleDrive iOS - Unsigned IPA for ESign
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    environment:
+      xcode: latest
+      node: 22
+      vars:
+        CI: "true"
+    cache:
+      cache_paths:
+        - $HOME/.npm
+        - $HOME/.cargo/registry
+        - $HOME/.cargo/git
+        - src-tauri/target
+    scripts:
+      - name: Prepare iOS toolchain
+        script: |
+          set -euo pipefail
+          xcodebuild -version
+          node --version
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          fi
+          export PATH="$HOME/.cargo/bin:$PATH"
+          echo "PATH=$PATH" >> "$CM_ENV"
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-apple-ios
+          command -v xcodegen >/dev/null || brew install xcodegen
+      - name: Install frontend dependencies and build
+        script: |
+          set -euo pipefail
+          npm ci
+          npm run build
+      - name: Prepare Tauri iOS project
+        script: |
+          set -euo pipefail
+          npm run tauri ios init -- --ci --skip-targets-install
+          xcodegen generate --spec src-tauri/gen/apple/project.yml
+          xcodebuild -list -project src-tauri/gen/apple/teledrive.xcodeproj
+      - name: Compile physical iPhone ARM64 without signing
+        script: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          mkdir -p release-dist/ios
+          bash scripts/build-ios-esign.sh
+    artifacts:
+      - release-dist/ios/*.ipa
+      - release-dist/ios/*.zip
+      - release-dist/ios/*.log
