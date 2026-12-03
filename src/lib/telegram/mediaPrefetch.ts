@@ -10,13 +10,13 @@ import { getClient } from "./client";
 import { resolveDownloadSegments } from "./downloader";
 import { iteratePipelinedDownloadParts } from "./pipelinedDownload";
 import { canStreamMedia, useMediaPlayback } from "./mediaPlayback";
-import { cacheAccount, mediaCacheKind, mediaCacheSource, diskCacheAllowed, enableFullMediaCache, mediaContentKey, MEDIA_BLOCK, readMediaBlock, writeMediaBlock } from "./mediaDiskCache";
+import { cacheAccount, mediaCacheKind, mediaCacheSource, diskCacheAllowed, enableFullMediaCache, mediaBudget, mediaContentKey, MEDIA_BLOCK, readMediaBlock, writeMediaBlock } from "./mediaDiskCache";
 import { assertMessageAllowed, useFolderPrivacy } from "@/lib/secure/folderPrivacy";
 import type { TeleFile } from "@/lib/types";
 
 const PREFIX=8*1024*1024;
 const kind=(f:TeleFile):MediaKind=>streamMime(f)?.startsWith('video/')?'video':'audio';
-type Job={file:TeleFile;limit:number;next:number;done:boolean;key?:string;manualFull?:boolean};
+type Job={file:TeleFile;limit:number;next:number;done:boolean;key?:string;manualFull?:boolean;evicted?:boolean};
 type Queue={jobs:Record<string,Job>;fullSources:string[]};
 const empty=():Queue=>({jobs:{},fullSources:[]});
 const storage=(account:string)=>"td-prefetch-v1:"+cacheAccount(account);
@@ -41,7 +41,7 @@ let activeJob:Promise<void>|null=null;
 let running:AbortController|null=null;
 function update(account:string,q=read(account)){
  if(useAuthStore.getState().phoneNumber!==account)return;
- const jobs=Object.values(reconcile(account,q).jobs).filter(j=>j.limit>0);
+ const jobs=Object.values(reconcile(account,q).jobs).filter(j=>j.limit>0&&!j.evicted);
  useMediaPrefetch.setState({files:jobs.length,finished:jobs.filter(j=>j.done).length,cached:jobs.reduce((n,j)=>n+Math.min(j.next,j.limit),0),planned:jobs.reduce((n,j)=>n+j.limit,0)});
 }
 export function enqueueMedia(account:string,source:string,files:TeleFile[],full=false){
@@ -54,7 +54,7 @@ export function enqueueMedia(account:string,source:string,files:TeleFile[],full=
  for(const file of eligible.filter((f,i)=>all||q.fullSources.includes(f.channelId)||i<10)){
   const k=id(file),old=q.jobs[k],manualFull=Boolean(old?.manualFull||all||q.fullSources.includes(file.channelId));
   const limit=plannedBytes(readPolicy(account),kind(file),file.size,manualFull);
-  q.jobs[k]={file,limit,next:old?.next??0,done:(old?.next??0)>=limit,key:old?.key,manualFull};
+  q.jobs[k]={file,limit,next:old?.next??0,done:(old?.next??0)>=limit,key:old?.key,manualFull,evicted:full?false:old?.evicted};
  }
  // Completed prefixes are retained to prevent a new warm-up on every tab visit.
  const entries=Object.entries(q.jobs);
@@ -105,7 +105,7 @@ async function pruneIfDue(){
 type Checkpoint={key:string;total:number;limit:number};
 async function verifyCheckpoints(account:string,session:string|null){
  const q=read(account);
- const jobs=Object.entries(q.jobs).filter(([,j])=>j.key&&j.next>0&&diskCacheAllowed(j.file));
+ const jobs=Object.entries(q.jobs).filter(([,j])=>j.key&&j.next>0&&!j.evicted&&diskCacheAllowed(j.file));
  for(let i=0;i<jobs.length;i+=100){
   const batch=jobs.slice(i,i+100);
   const checkpoints:Checkpoint[]=batch.map(([,j])=>({key:j.key!,total:j.file.size,limit:Math.min(j.next,j.file.size)}));
@@ -114,7 +114,7 @@ async function verifyCheckpoints(account:string,session:string|null){
   const latest=read(account);let changed=false;
   for(const [id,j] of batch){
    const current=latest.jobs[id],n=verified[j.key!];
-   if(current&&current.key===j.key&&current.next===j.next&&Number.isSafeInteger(n)&&n>=0&&n<current.next){current.next=n;current.done=n>=current.limit;changed=true;}
+   if(current&&current.key===j.key&&current.next===j.next&&Number.isSafeInteger(n)&&n<current.next){current.evicted=n===-1;current.next=Math.max(0,n);current.done=current.next>=current.limit;changed=true;}
   }
   if(changed){save(account,latest);update(account,latest);}
  }
@@ -140,8 +140,9 @@ async function runTick(){
  if(maintaining||paused||document.hidden||useAppLockStore.getState().isLocked||useAuthStore.getState().phoneNumber!==account||useAuthStore.getState().sessionString!==session||useMediaPlayback.getState().playing||useMediaPlayback.getState().loading)return;
  const q=reconcile(account,read(account));
  const cap=(j:Job)=>Math.min(j.limit,allowedBytes(readPolicy(account),useAutoDownload.getState().network,kind(j.file),j.file.size,j.manualFull));
- const job=Object.values(q.jobs).find(j=>j.next<cap(j)&&diskCacheAllowed(j.file));if(!job)return;
+ const job=Object.values(q.jobs).find(j=>!j.evicted&&j.next<cap(j)&&diskCacheAllowed(j.file));if(!job)return;
  const controller=new AbortController();running=controller;useMediaPrefetch.setState({running:true,blocked:false});
+ let pinnedKey:string|null=null;
  const valid=()=>!maintaining&&!controller.signal.aborted&&useAuthStore.getState().phoneNumber===account&&useAuthStore.getState().sessionString===session&&useAuthStore.getState().isAuthenticated&&!useAppLockStore.getState().isLocked&&!document.hidden&&navigator.onLine&&useAutoDownload.getState().network===network&&cap(job)>0&&diskCacheAllowed(job.file)&&!useMediaPlayback.getState().playing&&!useMediaPlayback.getState().loading;
  try{
   assertMessageAllowed(useFileStore.getState().files,job.file.channelId,job.file.messageId);
@@ -151,9 +152,12 @@ async function runTick(){
   if(!key||total<=0||total!==job.file.size||segments.some(s=>s.size<=0))throw Error("Media identity changed");
   // Reuse already cached blocks (including blocks written just before interruption).
   const end=Math.min(cap(job),total);
+  if(end>mediaBudget(account)){paused=true;useMediaPrefetch.setState({blocked:true});return;}
+  await invoke("pin_media_prefetch",{account:cacheAccount(account),key,active:true});pinnedKey=key;
+  if(!valid())return;
   const checked=await invoke<Record<string,number>>("verify_media_cache",{account:cacheAccount(account),checkpoints:[{key,total,limit:end}]});
   if(!valid())return;
-  let start=checked[key]??0;
+  let start=Math.max(0,checked[key]??0);
   const checkpoint=()=>{const latest=read(account),current=latest.jobs[id(job.file)];if(!current)return false;latest.jobs[id(job.file)]={...current,key,next:start,done:start>=current.limit};save(account,latest);update(account,latest);return true;};
   if(!checkpoint())return;
   while(start<end&&valid()){
@@ -179,7 +183,7 @@ async function runTick(){
    if((start% (4*1024*1024)===0||start===end)&&!checkpoint())return;
   }
  }catch{if(valid()){paused=true;useMediaPrefetch.setState({blocked:true});}}
- finally{if(running===controller)running=null;if(useAuthStore.getState().phoneNumber===account)useMediaPrefetch.setState({running:false});}
+ finally{if(pinnedKey)await invoke("pin_media_prefetch",{account:cacheAccount(account),key:pinnedKey,active:false}).catch(()=>{});if(running===controller)running=null;if(useAuthStore.getState().phoneNumber===account)useMediaPrefetch.setState({running:false});}
 }
 export function useMediaPrefetchWorker(){
  useEffect(()=>{

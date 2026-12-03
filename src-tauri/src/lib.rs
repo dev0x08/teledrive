@@ -1733,6 +1733,7 @@ pub fn run() {
             media_cache::media_cache_size,
             media_cache::media_cache_breakdown,
             media_cache::verify_media_cache,
+            media_cache::pin_media_prefetch,
             media_cache::label_media_cache,
             media_cache::remove_media_cache,
             media_cache::clear_media_cache,

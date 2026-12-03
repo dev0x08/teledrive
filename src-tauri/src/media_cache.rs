@@ -76,9 +76,38 @@ pub async fn label_media_cache(app:AppHandle,account:String,labels:Vec<CacheLabe
   Ok(())
  }).await.map_err(|e|e.to_string())?
 }
+fn last_access(dir:&Path)->SystemTime{
+ fs::metadata(dir.join("access")).and_then(|m|m.modified()).or_else(|_|fs::metadata(dir).and_then(|m|m.modified())).unwrap_or(SystemTime::UNIX_EPOCH)
+}
+fn eviction_marker(base:&Path,key:&str)->PathBuf{base.join(".evicted").join(key)}
+fn evict_lru(base:&Path,mut candidates:Vec<(String,PathBuf)>,protected:&[&str],mut used:u64,needed:u64,budget:u64)->Result<u64,String>{
+ candidates.retain(|(key,_)|!protected.contains(&key.as_str()));
+ candidates.sort_by_key(|(_,dir)|last_access(dir));
+ for (key,dir) in candidates{
+  if used.saturating_add(needed)<=budget{break;}
+  let bytes=size(&dir);
+  if bytes==0{continue;}
+  let marker=eviction_marker(base,&key);
+  fs::create_dir_all(marker.parent().ok_or("Invalid eviction path")?).map_err(|e|e.to_string())?;
+  fs::write(&marker,b"").map_err(|e|e.to_string())?;
+  if let Err(e)=fs::remove_dir_all(&dir){let _=fs::remove_file(marker);return Err(e.to_string());}
+  used=used.saturating_sub(bytes);
+ }
+ Ok(used)
+}
+static PREFETCH_PIN:OnceLock<Mutex<Option<(String,String)>>>=OnceLock::new();
+fn prefetch_pin()->&'static Mutex<Option<(String,String)>>{PREFETCH_PIN.get_or_init(||Mutex::new(None))}
+#[tauri::command]
+pub fn pin_media_prefetch(account:String,key:String,active:bool)->Result<(),String>{
+ if !valid(&account)||!valid(&key){return Err("Invalid cache identity".into());}
+ let _lock=guard().lock().map_err(|_|"Cache lock")?;
+ let mut pin=prefetch_pin().lock().map_err(|_|"Cache pin")?;
+ if active{*pin=Some((account,key));}else if pin.as_ref().map(|(a,k)|a==&account&&k==&key).unwrap_or(false){*pin=None;}
+ Ok(())
+}
 fn expired(dir:&Path,days:u32)->bool{
  if days==0{return false;}
- let stamp=fs::metadata(dir.join("access")).and_then(|m|m.modified()).or_else(|_|fs::metadata(dir).and_then(|m|m.modified())).unwrap_or_else(|_|SystemTime::now());
+ let stamp=last_access(dir);
  stamp.elapsed().map(|d|d>=Duration::from_secs(u64::from(days)*86400)).unwrap_or(false)
 }
 #[tauri::command]
@@ -112,17 +141,26 @@ fn contiguous_prefix(dir:&Path,total:u64,limit:u64)->u64{
 #[derive(serde::Deserialize)]
 pub struct CacheCheckpoint{key:String,total:u64,limit:u64}
 #[tauri::command]
-pub async fn verify_media_cache(app:AppHandle,account:String,checkpoints:Vec<CacheCheckpoint>)->Result<HashMap<String,u64>,String>{
+pub async fn verify_media_cache(app:AppHandle,account:String,checkpoints:Vec<CacheCheckpoint>)->Result<HashMap<String,i64>,String>{
  if !valid(&account)||checkpoints.len()>500||checkpoints.iter().any(|c|!valid(&c.key)||c.total==0||c.total>BLOCK*32768||c.limit>c.total){return Err("Invalid cache checkpoints".into());}
  tauri::async_runtime::spawn_blocking(move||{
   let _lock=guard().lock().map_err(|_|"Cache lock")?;
   let base=root(&app)?.join(&account);
-  Ok(checkpoints.into_iter().map(|c|{let n=contiguous_prefix(&base.join(&c.key),c.total,c.limit);(c.key,n)}).collect())
+  Ok(checkpoints.into_iter().map(|c|{let n=if eviction_marker(&base,&c.key).is_file(){-1}else{contiguous_prefix(&base.join(&c.key),c.total,c.limit) as i64};(c.key,n)}).collect())
  }).await.map_err(|e|e.to_string())?
 }
 #[cfg(test)]
 mod checkpoint_tests{
  use super::*;
+ #[test]
+ fn lru_preserves_protected_keys_and_records_eviction(){
+  let base=std::env::temp_dir().join(format!("teledrive-lru-{}-{}",std::process::id(),SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos()));
+  let a="a".repeat(64);let b="b".repeat(64);
+  for k in [&a,&b]{fs::create_dir_all(base.join(k)).unwrap();fs::write(base.join(k).join("0.bin"),vec![0;10]).unwrap();}
+  let used=evict_lru(&base,vec![(a.clone(),base.join(&a)),(b.clone(),base.join(&b))],&[b.as_str()],20,10,20).unwrap();
+  assert_eq!(used,10);assert!(!base.join(&a).exists());assert!(base.join(&b).exists());assert!(eviction_marker(&base,&a).is_file());
+  fs::remove_dir_all(base).unwrap();
+ }
  #[test]
  fn stops_at_missing_or_incorrect_middle_block(){
   let dir=std::env::temp_dir().join(format!("teledrive-prefix-{}-{:?}",std::process::id(),SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos()));
@@ -173,24 +211,34 @@ pub fn write_media_cache(app:AppHandle,request:Request<'_>)->Result<bool,String>
  let account=h("x-cache-account");let key=h("x-cache-key");
  let kind=h("x-cache-kind");let source=h("x-cache-source");
  let index=h("x-cache-index").parse::<u64>().map_err(|_|"Invalid index")?;
- let budget=h("x-cache-budget").parse::<u64>().unwrap_or(2*1024*1024*1024).min(MAX);
+ let budget=h("x-cache-budget").parse::<u64>().unwrap_or(16*1024*1024*1024).min(MAX);
  let data=match request.body(){InvokeBody::Raw(b) if !b.is_empty()&&b.len() as u64<=BLOCK=>b.clone(),_=>return Err("Invalid media bytes".into())};
  {
   let _lock=guard().lock().map_err(|_|"Cache lock")?;
   let p=entry(&app,&account,&key,index)?;
   let old=fs::metadata(&p).map(|m|m.len()).unwrap_or(0);
-  if old==data.len() as u64{if let Some(dir)=p.parent(){mark(dir,&kind,&source);touch(dir);}return Ok(true);}
+  if old==data.len() as u64{if let Some(dir)=p.parent(){mark(dir,&kind,&source);touch(dir);}let _=fs::remove_file(eviction_marker(&root(&app)?.join(&account),&key));return Ok(true);}
   let mut u=usage().lock().map_err(|_|"Cache usage")?;
   let account_dir=root(&app)?.join(&account);
   let mut used=*u.entry(account.clone()).or_insert_with(||size(&account_dir));
   if used.saturating_sub(old).saturating_add(data.len() as u64)>budget{
    used=size(&account_dir);u.insert(account.clone(),used);
+   let needed=(data.len() as u64).saturating_sub(old);
+   let playback=crate::media_stream::active_cache_key(&account);
+   let prefetch=prefetch_pin().lock().map_err(|_|"Cache pin")?.as_ref().filter(|(a,_)|a==&account).map(|(_,k)|k.clone());
+   let mut protected=vec![key.as_str()];
+   if let Some(k)=playback.as_deref(){protected.push(k);}
+   if let Some(k)=prefetch.as_deref(){protected.push(k);}
+   u.remove(&account);
+   used=evict_lru(&account_dir,entries(&app,&account)?,&protected,used,needed,budget)?;
+   u.insert(account.clone(),used);
    if used.saturating_sub(old).saturating_add(data.len() as u64)>budget{return Ok(false);}
   }
   fs::create_dir_all(p.parent().ok_or("Invalid cache path")?).map_err(|e|e.to_string())?;
   let temp=p.with_extension("part");
   if let Err(e)=fs::write(&temp,&data).and_then(|_|fs::rename(&temp,&p)){let _=fs::remove_file(temp);return Err(e.to_string());}
   if let Some(dir)=p.parent(){mark(dir,&kind,&source);touch(dir);}
+  let _=fs::remove_file(eviction_marker(&account_dir,&key));
   u.insert(account,used.saturating_sub(old).saturating_add(data.len() as u64));Ok(true)
  }
 }
