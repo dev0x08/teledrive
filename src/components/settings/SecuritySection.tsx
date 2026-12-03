@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useEncryptionStore } from "@/lib/secure/e2ee";
 import { getPlatform } from "@/lib/platform";
 import { useTranslation } from "react-i18next";
 import {
@@ -24,6 +25,17 @@ import { toast } from "sonner";
 export default function SecuritySection() {
   const { t } = useTranslation("settings");
 
+  const encryptionReady = useEncryptionStore(s => s.configured && Boolean(s.activeChannelId));
+  const encryptUploads = useEncryptionStore(s => s.encryptNewUploads);
+  const encryptionUnlocked = useEncryptionStore(s => s.unlocked);
+  const [encryptionBusy,setEncryptionBusy] = useState(false);
+  const changeEncryption = async () => {
+    if (encryptionBusy || !encryptionReady) return;
+    setEncryptionBusy(true);
+    try { await useEncryptionStore.getState().setEncryptNewUploads(!encryptUploads); }
+    catch { toast.error(t("security.advanced.encryptionFailed")); }
+    finally { setEncryptionBusy(false); }
+  };
   const mobile = getPlatform() !== "desktop";
   const biometryType = useAppLockStore((s) => s.biometricsType);
   const biometricsAvailable = useAppLockStore((s) => s.biometricsAvailable);
@@ -373,6 +385,16 @@ export default function SecuritySection() {
         </div>
       )}
 
+      <section className="border border-border rounded-xl bg-card p-4 space-y-3">
+        <h3 className="font-semibold">{t("security.advanced.encryption")}</h3>
+        <p className="text-xs text-muted-foreground">{t("security.advanced.encryptionHint")}</p>
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-sm">{t("security.advanced.encryptUploads")}</span>
+          <button type="button" role="switch" aria-label={t("security.advanced.encryptUploads")} aria-checked={encryptUploads} disabled={!encryptionReady || encryptionBusy} onClick={()=>void changeEncryption()} className={cn("relative w-11 h-6 rounded-full shrink-0 disabled:opacity-50",encryptUploads?"bg-primary":"bg-muted-foreground/40")}><span className={cn("absolute top-1 left-1 size-4 rounded-full bg-white transition-transform",encryptUploads&&"translate-x-5")}/></button>
+        </div>
+        {!encryptionReady && <p className="text-xs text-muted-foreground">{t("security.advanced.encryptionUnavailable")}</p>}
+        {encryptionReady && encryptionUnlocked && <Button variant="outline" onClick={()=>void useEncryptionStore.getState().lock().catch(()=>toast.error(t("security.advanced.encryptionFailed")))}>{t("security.advanced.lockEncryption")}</Button>}
+      </section>
       {/* Change Passcode Modal */}
       <ChangePasscodeDialog
         open={dialogOpen}
