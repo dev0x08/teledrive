@@ -58,6 +58,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         CFBundleShortVersionString: 0.1.5
         CFBundleVersion: "0.1.5"
+        UIBackgroundModes: [audio]
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         NSFaceIDUsageDescription: "TeleDrive sử dụng Face ID để bảo vệ quyền truy cập ứng dụng."
@@ -91,6 +92,8 @@ targets:
       - sdk: QuartzCore.framework
       - sdk: LocalAuthentication.framework
       - sdk: UserNotifications.framework
+      - sdk: AVFoundation.framework
+      - sdk: MediaPlayer.framework
       - sdk: Security.framework
       - sdk: UIKit.framework
       - sdk: WebKit.framework

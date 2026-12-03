@@ -13,7 +13,7 @@ fn slot()->&'static Mutex<Option<Arc<Session>>>{SESSION.get_or_init(||Mutex::new
 #[serde(rename_all="camelCase")]
 pub struct PartRequest{request_id:String,offset:u64,length:u64}
 struct Session{
- token:String,size:u64,mime:String,closed:AtomicBool,
+ token:String,port:u16,size:u64,mime:String,closed:AtomicBool,
  pending:Mutex<HashMap<String,oneshot::Sender<Vec<u8>>>>,
  channel:Channel<PartRequest>, limit:Semaphore,
 }
@@ -75,7 +75,7 @@ pub async fn start_media_stream(token:String,size:u64,mime:String,on_part:Channe
  if token.len()!=64||!token.bytes().all(|b|b.is_ascii_hexdigit())||size==0||size>16*1024*1024*1024||!mime.starts_with("audio/")&&!mime.starts_with("video/")||mime.len()>100||!mime.bytes().all(|b|b.is_ascii_alphanumeric()||b"/-+.".contains(&b)){return Err("Invalid media session".into());}
  let listener=TcpListener::bind(("127.0.0.1",0)).await.map_err(|e|e.to_string())?;
  let port=listener.local_addr().map_err(|e|e.to_string())?.port();
- let s=Arc::new(Session{token:token.clone(),size,mime,closed:AtomicBool::new(false),pending:Mutex::new(HashMap::new()),channel:on_part,limit:Semaphore::new(4)});
+ let s=Arc::new(Session{token:token.clone(),port,size,mime,closed:AtomicBool::new(false),pending:Mutex::new(HashMap::new()),channel:on_part,limit:Semaphore::new(4)});
  {let mut current=slot().lock().map_err(|_|"Media lock".to_string())?;if let Some(old)=current.replace(s.clone()){close(&old);}}
  tauri::async_runtime::spawn(async move{
   while !s.closed.load(Ordering::Acquire){
@@ -85,6 +85,9 @@ pub async fn start_media_stream(token:String,size:u64,mime:String,on_part:Channe
   }
  });
  Ok(format!("http://127.0.0.1:{}/media/{}",port,token))
+}
+pub(crate) fn is_current_url(token:&str,url:&str)->bool{
+ slot().lock().ok().and_then(|s|s.as_ref().map(|s|s.token==token&&!s.closed.load(Ordering::Acquire)&&url==format!("http://127.0.0.1:{}/media/{}",s.port,s.token))).unwrap_or(false)
 }
 #[tauri::command]
 pub fn stop_media_stream(token:String)->Result<(),String>{

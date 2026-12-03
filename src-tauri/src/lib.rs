@@ -11,6 +11,7 @@ use biometrics::{authenticate_device_owner, check_biometrics_available};
 mod desktop_settings;
 mod proxy;
 mod media_stream;
+mod background_audio;
 
 #[cfg(target_os = "ios")]
 extern "C" {
@@ -1725,6 +1726,7 @@ pub fn run() {
             media_stream::start_media_stream,
             media_stream::stop_media_stream,
             media_stream::respond_media_part,
+            background_audio::native_audio_action,
         ])
         .setup(|app| {
             #[cfg(not(mobile))]

@@ -37,6 +37,10 @@
 	<string>TeleDrive needs access to save downloaded photos to your library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>TeleDrive needs access to your photo library to upload pictures and videos to your cloud storage.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>
