@@ -1,5 +1,5 @@
 //! Persistent, bounded media byte cache. Only opaque hashed identifiers are accepted.
-use std::{fs,path::PathBuf,sync::{Mutex,OnceLock}};
+use std::{fs,path::{Path,PathBuf},sync::{Mutex,OnceLock},time::{SystemTime,Duration}};
 use tauri::{AppHandle,Manager,ipc::{InvokeBody,Request,Response}};
 const BLOCK:u64=512*1024;
 const MAX:u64=64*1024*1024*1024;
@@ -19,6 +19,84 @@ fn size(path:&std::path::Path)->u64{
  if let Ok(rows)=fs::read_dir(path){for r in rows.flatten(){if let Ok(t)=r.file_type(){if t.is_dir(){total=total.saturating_add(size(&r.path()));}else if t.is_file(){total=total.saturating_add(r.metadata().map(|m|m.len()).unwrap_or(0));}}}}
  total
 }
+const KINDS:[&str;3]=["audio","video","other"];
+fn category(kind:&str)->&str{if KINDS.contains(&kind){kind}else{"other"}}
+fn source_kind(source:&str)->&str{if source=="saved"{"saved"}else if source=="channel"{"channel"}else{"other"}}
+fn meta(dir:&Path)->(String,String){
+ let raw=fs::read_to_string(dir.join("category")).unwrap_or_default();
+ let (k,s)=raw.trim().split_once('|').unwrap_or(("other","other"));
+ (category(k).to_string(),source_kind(s).to_string())
+}
+fn mark(dir:&Path,kind:&str,source:&str){
+ if dir.is_dir()&&kind!="other"{
+  let value=format!("{}|{}",category(kind),source_kind(source));
+  if fs::read_to_string(dir.join("category")).ok().as_deref()!=Some(value.as_str()){let _=fs::write(dir.join("category"),value);}
+ }
+}
+fn touch(dir:&Path){
+ let path=dir.join("access");
+ let recent=fs::metadata(&path).and_then(|m|m.modified()).ok().and_then(|t|t.elapsed().ok()).map(|d|d<Duration::from_secs(3600)).unwrap_or(false);
+ if !recent{let _=fs::write(path,b"1");}
+}
+fn block_bytes(dir:&Path)->u64{
+ fs::read_dir(dir).ok().into_iter().flatten().flatten().filter_map(|r|{
+  if r.path().extension().and_then(|e|e.to_str())==Some("bin")&&r.file_type().ok()?.is_file(){Some(r.metadata().ok()?.len())}else{None}
+ }).fold(0u64,|a,b|a.saturating_add(b))
+}
+fn entries(app:&AppHandle,account:&str)->Result<Vec<(String,PathBuf)>,String>{
+ if !valid(account){return Err("Invalid account".into());}
+ let dir=root(app)?.join(account);
+ if !dir.exists(){return Ok(Vec::new());}
+ let mut result=Vec::new();
+ for r in fs::read_dir(dir).map_err(|e|e.to_string())?{
+  let r=r.map_err(|e|e.to_string())?;let key=r.file_name().to_string_lossy().into_owned();
+  if valid(&key)&&r.file_type().map_err(|e|e.to_string())?.is_dir(){result.push((key,r.path()));}
+ }
+ Ok(result)
+}
+#[derive(serde::Serialize)]
+pub struct CacheBreakdown{audio:u64,video:u64,other:u64}
+#[tauri::command]
+pub async fn media_cache_breakdown(app:AppHandle,account:String)->Result<CacheBreakdown,String>{
+ tauri::async_runtime::spawn_blocking(move||{
+  let mut out=CacheBreakdown{audio:0,video:0,other:0};
+  for (_,dir) in entries(&app,&account)?{let n=block_bytes(&dir);match meta(&dir).0.as_str(){"audio"=>out.audio+=n,"video"=>out.video+=n,_=>out.other+=n}}
+  Ok(out)
+ }).await.map_err(|e|e.to_string())?
+}
+#[derive(serde::Deserialize)]
+pub struct CacheLabel{key:String,kind:String,source:String}
+#[tauri::command]
+pub async fn label_media_cache(app:AppHandle,account:String,labels:Vec<CacheLabel>)->Result<(),String>{
+ if !valid(&account)||labels.len()>5000{return Err("Invalid cache labels".into());}
+ tauri::async_runtime::spawn_blocking(move||{
+  let _lock=guard().lock().map_err(|_|"Cache lock")?;
+  let base=root(&app)?.join(account);
+  for l in labels{if valid(&l.key){mark(&base.join(l.key),&l.kind,&l.source);}}
+  Ok(())
+ }).await.map_err(|e|e.to_string())?
+}
+fn expired(dir:&Path,days:u32)->bool{
+ if days==0{return false;}
+ let stamp=fs::metadata(dir.join("access")).and_then(|m|m.modified()).or_else(|_|fs::metadata(dir).and_then(|m|m.modified())).unwrap_or_else(|_|SystemTime::now());
+ stamp.elapsed().map(|d|d>=Duration::from_secs(u64::from(days)*86400)).unwrap_or(false)
+}
+#[tauri::command]
+pub async fn remove_media_cache(app:AppHandle,account:String,kinds:Vec<String>,saved_days:Option<u32>,channel_days:Option<u32>)->Result<Vec<String>,String>{
+ if kinds.iter().any(|k|!KINDS.contains(&k.as_str()))||saved_days.unwrap_or(0)>3650||channel_days.unwrap_or(0)>3650{return Err("Invalid cache removal".into());}
+ tauri::async_runtime::spawn_blocking(move||{
+  let _lock=guard().lock().map_err(|_|"Cache lock")?;
+  let mut removed=Vec::new();
+  // Invalidate accounting even if a later directory removal fails.
+  *usage().lock().map_err(|_|"Cache usage")?=None;
+  for (key,dir) in entries(&app,&account)?{
+   let (kind,source)=meta(&dir);
+   let days=match source.as_str(){"saved"=>saved_days.unwrap_or(0),"channel"=>channel_days.unwrap_or(0),_=>0};
+   if kinds.contains(&kind)||expired(&dir,days){fs::remove_dir_all(&dir).map_err(|e|e.to_string())?;removed.push(key);}
+  }
+  Ok(removed)
+ }).await.map_err(|e|e.to_string())?
+}
 static USED:OnceLock<Mutex<Option<u64>>>=OnceLock::new();
 fn usage()->&'static Mutex<Option<u64>>{USED.get_or_init(||Mutex::new(None))}
 /// Read an arbitrary range only when every required block exists at its exact size.
@@ -32,11 +110,12 @@ pub(crate) fn read_cached_range(app:&AppHandle,account:&str,key:&str,total:u64,o
   let expected=BLOCK.min(total-start);
   let path=entry(app,account,key,index).ok()?;
   if fs::metadata(&path).ok()?.len()!=expected{return None;}
-  let bytes=fs::read(path).ok()?;
+  let bytes=fs::read(&path).ok()?;
   if bytes.len() as u64!=expected{return None;}
   let within=(at-start) as usize;
   let take=(offset+length-at).min(expected-(at-start)) as usize;
   result.extend_from_slice(&bytes[within..within+take]);at+=take as u64;
+  if let Some(dir)=path.parent(){touch(dir);}
  }
  Some(result)
 }
@@ -45,7 +124,8 @@ pub async fn read_media_cache(app:AppHandle,account:String,key:String,index:u64,
  if expected==0||expected>BLOCK{return Err("Invalid length".into());}
  tauri::async_runtime::spawn_blocking(move||{
   let p=entry(&app,&account,&key,index)?;
-  let data=if fs::metadata(&p).map(|m|m.len()==expected).unwrap_or(false){fs::read(p).unwrap_or_default()}else{Vec::new()};
+  let data=if fs::metadata(&p).map(|m|m.len()==expected).unwrap_or(false){fs::read(&p).unwrap_or_default()}else{Vec::new()};
+  if data.len() as u64==expected{if let Some(dir)=p.parent(){touch(dir);}}
   Ok(Response::new(if data.len() as u64==expected{data}else{Vec::new()}))
  }).await.map_err(|e|e.to_string())?
 }
@@ -53,6 +133,7 @@ pub async fn read_media_cache(app:AppHandle,account:String,key:String,index:u64,
 pub fn write_media_cache(app:AppHandle,request:Request<'_>)->Result<bool,String>{
  let h=|k:&str|request.headers().get(k).and_then(|v|v.to_str().ok()).unwrap_or("").to_string();
  let account=h("x-cache-account");let key=h("x-cache-key");
+ let kind=h("x-cache-kind");let source=h("x-cache-source");
  let index=h("x-cache-index").parse::<u64>().map_err(|_|"Invalid index")?;
  let budget=h("x-cache-budget").parse::<u64>().unwrap_or(2*1024*1024*1024).min(MAX);
  let data=match request.body(){InvokeBody::Raw(b) if !b.is_empty()&&b.len() as u64<=BLOCK=>b.clone(),_=>return Err("Invalid media bytes".into())};
@@ -60,7 +141,7 @@ pub fn write_media_cache(app:AppHandle,request:Request<'_>)->Result<bool,String>
   let _lock=guard().lock().map_err(|_|"Cache lock")?;
   let p=entry(&app,&account,&key,index)?;
   let old=fs::metadata(&p).map(|m|m.len()).unwrap_or(0);
-  if old==data.len() as u64{return Ok(true);}
+  if old==data.len() as u64{if let Some(dir)=p.parent(){mark(dir,&kind,&source);touch(dir);}return Ok(true);}
   let mut u=usage().lock().map_err(|_|"Cache usage")?;
   let mut used=*u.get_or_insert_with(||root(&app).map(|r|size(&r)).unwrap_or(MAX));
   if used.saturating_sub(old).saturating_add(data.len() as u64)>budget{
@@ -70,6 +151,7 @@ pub fn write_media_cache(app:AppHandle,request:Request<'_>)->Result<bool,String>
   fs::create_dir_all(p.parent().ok_or("Invalid cache path")?).map_err(|e|e.to_string())?;
   let temp=p.with_extension("part");
   if let Err(e)=fs::write(&temp,&data).and_then(|_|fs::rename(&temp,&p)){let _=fs::remove_file(temp);return Err(e.to_string());}
+  if let Some(dir)=p.parent(){mark(dir,&kind,&source);touch(dir);}
   *u=Some(used.saturating_sub(old).saturating_add(data.len() as u64));Ok(true)
  }
 }

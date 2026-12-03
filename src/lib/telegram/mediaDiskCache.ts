@@ -31,6 +31,13 @@ export function mediaContentKey(file:TeleFile,segments:ReadonlyArray<{messageId:
 export async function readMediaBlock(account:string,key:string,index:number,expected:number){
  try{const raw=await invoke<ArrayBuffer|number[]>("read_media_cache",{account:cacheAccount(account),key,index,expected});const data=raw instanceof ArrayBuffer?new Uint8Array(raw):Uint8Array.from(raw);return data.length===expected?data:null;}catch{return null;}
 }
-export async function writeMediaBlock(account:string,key:string,index:number,data:Uint8Array){
- try{return await invoke<boolean>("write_media_cache",data,{headers:{"x-cache-account":cacheAccount(account),"x-cache-key":key,"x-cache-index":String(index),"x-cache-budget":String(mediaBudget(account))}});}catch{return false;}
+export function mediaCacheKind(file:TeleFile):"audio"|"video"|"other"{
+ const mime=file.mime.toLowerCase(),ext=file.name.split('.').pop()?.toLowerCase()??'';
+ if(mime.startsWith('video/')||['mp4','mov','mkv','webm','m4v'].includes(ext))return 'video';
+ if(mime.startsWith('audio/')||['mp3','m4a','aac','wav','flac','ogg'].includes(ext))return 'audio';
+ return 'other';
+}
+export const mediaCacheSource=(file:TeleFile)=>file.channelId==='me'?'saved':'channel';
+export async function writeMediaBlock(account:string,key:string,index:number,data:Uint8Array,file:TeleFile){
+ try{return await invoke<boolean>("write_media_cache",data,{headers:{"x-cache-account":cacheAccount(account),"x-cache-key":key,"x-cache-index":String(index),"x-cache-budget":String(mediaBudget(account)),"x-cache-kind":mediaCacheKind(file),"x-cache-source":mediaCacheSource(file)}});}catch{return false;}
 }
