@@ -8,6 +8,7 @@ workflows:
       node: 22
       vars:
         CI: "true"
+        IPHONEOS_DEPLOYMENT_TARGET: "15.0"
     cache:
       cache_paths:
         - $HOME/.npm
@@ -40,6 +41,7 @@ workflows:
           npm run tauri ios init -- --ci --skip-targets-install
           xcodegen generate --spec src-tauri/gen/apple/project.yml
           xcodebuild -list -project src-tauri/gen/apple/teledrive.xcodeproj
+          xcodebuild -showBuildSettings -project src-tauri/gen/apple/teledrive.xcodeproj -scheme teledrive_iOS -sdk iphoneos -configuration release | grep IPHONEOS_DEPLOYMENT_TARGET
       - name: Compile physical iPhone ARM64 without signing
         script: |
           set -euo pipefail

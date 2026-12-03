@@ -49,7 +49,7 @@ if [ -z "$APP" ]; then
   xcodebuild -project src-tauri/gen/apple/teledrive.xcodeproj \
     -scheme teledrive_iOS -configuration release -sdk iphoneos \
     -destination 'generic/platform=iOS' -derivedDataPath "$STAGE/derived" \
-    ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+    ARCHS=arm64 IPHONEOS_DEPLOYMENT_TARGET=15.0 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
     CODE_SIGN_IDENTITY="" build 2>&1 | tee "$OUT/xcode-build.log"
   while IFS= read -r -d '' candidate; do
     if valid_app "$candidate"; then APP="$candidate"; break; fi
