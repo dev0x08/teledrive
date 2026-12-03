@@ -94,6 +94,7 @@ targets:
       - sdk: UserNotifications.framework
       - sdk: AVFoundation.framework
       - sdk: MediaPlayer.framework
+      - sdk: Network.framework
       - sdk: Security.framework
       - sdk: UIKit.framework
       - sdk: WebKit.framework
