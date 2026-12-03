@@ -198,6 +198,9 @@
     "saveFailed": "Không thể lưu thẻ",
     "transfers": "Truyền tệp",
     "noTransfers": "Chưa có lượt truyền tệp",
-    "remaining": "Còn {{time}}"
+    "remaining": "Còn {{time}}",
+    "notifyOn": "Bật thông báo hoàn tất",
+    "notifyOff": "Tắt thông báo hoàn tất",
+    "notifyUnavailable": "Thông báo native hiện chỉ hỗ trợ iOS."
   }
 }
