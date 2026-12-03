@@ -235,6 +235,21 @@
       "cancel": "取消",
       "scanningHint": "正在存储频道中查找未编入索引的文件和较早的目录快照…",
       "rateLimited": "已达到 Telegram 速率限制 — {{seconds}}秒后重试…"
+    },
+    "sync": {
+      "title": "多设备同步频率",
+      "description": "设置 TeleDrive 检查 Telegram 频道中其他设备更新的频率。",
+      "syncNow": "立即同步",
+      "every15s": "15 秒",
+      "every30s": "30 秒（默认）",
+      "every60s": "1 分钟",
+      "every5m": "5 分钟",
+      "manual": "仅手动同步",
+      "syncedChanges": "已同步远程更改",
+      "upToDate": "已是最新状态"
+    },
+    "units": {
+      "bytes": "字节"
     }
   },
   "about": {
