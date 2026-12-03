@@ -30,7 +30,7 @@ import { useFileActions } from "@/hooks/useFileActions";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import SearchBar from "./SearchBar";
 import { Button } from "@/components/ui/button";
-import { UserRound } from "lucide-react";
+import { UserRound, Radio } from "lucide-react";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useAppLockStore } from "@/stores/appLockStore";
 
@@ -621,6 +621,7 @@ export default function DriveLayout() {
       dropTarget: string | null;
     }> = [
       { label: t("nav.myDrive"),  icon: HardDrive, path: "/drive/my-drive",  badge: totalCount, dropTarget: "nav:/drive/my-drive" },
+      { label: t("nav.channels"), icon: Radio, path: "/drive/channels", badge: null, dropTarget: null },
       { label: t("nav.recent"),   icon: Clock,      path: "/drive/recent", dropTarget: null, badge: null },
       { label: t("nav.starred"),  icon: Star,       path: "/drive/starred",   badge: starredCount, dropTarget: "nav:/drive/starred" },
       { label: t("nav.archived"), icon: Archive,    path: "/drive/archived",  badge: archivedCount, dropTarget: "nav:/drive/archived" },
@@ -645,6 +646,7 @@ export default function DriveLayout() {
     { label: t("nav.myDrive"), icon: HardDrive, path: "/drive/my-drive" },
     { label: t("nav.starred"), icon: Star, path: "/drive/starred" },
     { label: t("nav.recent"), icon: Clock, path: "/drive/recent" },
+    { label: t("nav.channels"), icon: Radio, path: "/drive/channels" },
     { label: t("nav.settings"), icon: Settings, path: "/settings" },
   ], [t]);
 
@@ -657,6 +659,7 @@ export default function DriveLayout() {
     }
     if (path === "/drive/my-drive") return t("nav.myDrive");
     if (path === "/drive/starred") return t("nav.starred");
+    if (path === "/drive/channels") return t("nav.channels");
     if (path === "/drive/recent") return t("nav.recent");
     if (path === "/drive/archived") return t("nav.archived");
     if (path === "/drive/trash") return t("nav.trash");
