@@ -1,3 +1,5 @@
+import { getPlatform } from "@/lib/platform";
+import { isTauriRuntime } from "@/lib/runtime/bridge";
 import { useAppLockStore } from "@/stores/appLockStore";
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -10,10 +12,10 @@ export default function TelegramMediaPlayer(){
  const {t}=useTranslation("drive");const state=useMediaPlayback();const el=useRef<HTMLMediaElement|null>(null);
  const locked=useAppLockStore(s=>s.isLocked);
  useEffect(()=>watchMediaPrivacy(),[]);
- useEffect(()=>{if(!state.file||state.kind!=="audio"||state.nativeToken||!("mediaSession" in navigator))return;const session=navigator.mediaSession;try{session.metadata=new MediaMetadata({title:state.file.name,artist:"TeleDrive"});}catch{/* Optional platform API */}try{session.setActionHandler("play",()=>{void el.current?.play().catch(()=>{});});}catch{}try{session.setActionHandler("pause",()=>el.current?.pause());}catch{}return()=>{try{session.metadata=null;session.setActionHandler("play",null);session.setActionHandler("pause",null);}catch{/* Optional platform API */}};},[state.file,state.kind,state.nativeToken]);
+ useEffect(()=>{if(!state.file||state.kind!=="audio"||(getPlatform()==="ios"&&isTauriRuntime())||!("mediaSession" in navigator))return;const session=navigator.mediaSession;try{session.metadata=new MediaMetadata({title:state.file.name,artist:"TeleDrive"});}catch{/* Optional platform API */}try{session.setActionHandler("play",()=>{void el.current?.play().catch(()=>{});});}catch{}try{session.setActionHandler("pause",()=>el.current?.pause());}catch{}return()=>{try{session.metadata=null;session.setActionHandler("play",null);session.setActionHandler("pause",null);}catch{/* Optional platform API */}};},[state.file,state.kind,state.nativeToken]);
  useEffect(()=>{if(state.url&&!state.nativeToken&&el.current){el.current.playbackRate=state.rate;void el.current.play().catch(()=>{});}},[state.url,state.nativeToken]);
  useEffect(()=>{if(!state.toggleRequest)return;if(state.nativeToken){void nativeAudioAction(state.nativeToken,"toggle");return;}if(!el.current)return;const m=el.current;if(m.paused)void m.play().catch(()=>{});else m.pause();},[state.toggleRequest]);
- useEffect(()=>{const token=state.nativeToken;if(!token)return;const refresh=()=>{void nativeAudioAction(token,"status");};refresh();const timer=setInterval(refresh,700);document.addEventListener("visibilitychange",refresh);return()=>{clearInterval(timer);document.removeEventListener("visibilitychange",refresh);};},[state.nativeToken]);
+ useEffect(()=>{const token=state.nativeToken;if(!token)return;let pending=false;const refresh=()=>{if(document.hidden||pending)return;pending=true;void nativeAudioAction(token,"status").finally(()=>{pending=false;});};refresh();const timer=setInterval(refresh,700);document.addEventListener("visibilitychange",refresh);return()=>{clearInterval(timer);document.removeEventListener("visibilitychange",refresh);};},[state.nativeToken]);
  if(!state.file||locked)return null;
  const toggle=()=>{if(state.nativeToken){void nativeAudioAction(state.nativeToken,"toggle");return;}const m=el.current;if(!m)return;if(m.paused)void m.play().catch(()=>{});else m.pause();};
  const seek=(v:number)=>{if(state.nativeToken){void nativeAudioAction(state.nativeToken,"seek",v);return;}if(el.current&&Number.isFinite(v))el.current.currentTime=v;};

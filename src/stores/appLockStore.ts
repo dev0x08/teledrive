@@ -54,7 +54,8 @@ export interface AppLockStoreState {
   unlockWithPasscode: (
     passcode: string
   ) => Promise<{ success: boolean; error?: "cooldown" | "invalid_passcode"; lockoutSec?: number }>;
-  lockNow: (reason?: "manual" | "background") => void;
+  lockNow: () => void;
+  lockForBackground: () => void;
   resetAppLockOnLogout: () => Promise<void>;
 }
 
@@ -332,10 +333,11 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
     };
   },
 
-  lockNow: (reason = "manual") => {
-    if (get().enabled) {
-      set({ isLocked: true, lockReason: reason });
-    }
+  lockNow: () => {
+    if (get().enabled) set({ isLocked: true, lockReason: "manual" });
+  },
+  lockForBackground: () => {
+    if (get().enabled && !get().isLocked) set({ isLocked: true, lockReason: "background" });
   },
 
   resetAppLockOnLogout: async () => {

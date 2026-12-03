@@ -11,6 +11,7 @@ static NSString *trackTitle;
 static id timeObserver;
 static id endObserver;
 static id routeObserver;
+static id interruptionObserver;
 static BOOL wantsPlay;
 static float desiredRate = 1.0f;
 
@@ -51,7 +52,8 @@ static void stopAudio(void) {
     if(timeObserver&&player)[player removeTimeObserver:timeObserver];
     if(endObserver)[[NSNotificationCenter defaultCenter] removeObserver:endObserver];
     if(routeObserver)[[NSNotificationCenter defaultCenter] removeObserver:routeObserver];
-    timeObserver=nil;endObserver=nil;routeObserver=nil;
+    if(interruptionObserver)[[NSNotificationCenter defaultCenter] removeObserver:interruptionObserver];
+    timeObserver=nil;endObserver=nil;routeObserver=nil;interruptionObserver=nil;
     [player pause];[player replaceCurrentItemWithPlayerItem:nil];player=nil;
     currentToken=nil;trackTitle=nil;
     [MPNowPlayingInfoCenter defaultCenter].nowPlayingInfo=nil;
@@ -105,6 +107,9 @@ bool teledrive_audio_command(const char *tokenUTF8,const char *actionUTF8,const 
                 endObserver=[[NSNotificationCenter defaultCenter] addObserverForName:AVPlayerItemDidPlayToEndTimeNotification object:item queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n){pauseAudio();}];
                 routeObserver=[[NSNotificationCenter defaultCenter] addObserverForName:AVAudioSessionRouteChangeNotification object:session queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n){
                     if([n.userInfo[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue]==AVAudioSessionRouteChangeReasonOldDeviceUnavailable)pauseAudio();
+                }];
+                interruptionObserver=[[NSNotificationCenter defaultCenter] addObserverForName:AVAudioSessionInterruptionNotification object:session queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n){
+                    if([n.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue]==AVAudioSessionInterruptionTypeBegan)pauseAudio();
                 }];
                 if(!resumeAudio()){stopAudio();ok=NO;return;}
             }else if(!player||![currentToken isEqualToString:token]){

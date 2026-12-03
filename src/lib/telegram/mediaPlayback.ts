@@ -29,7 +29,7 @@ function allowed(s:NonNullable<typeof active>){
  const auth=useAuthStore.getState();
  if(!auth.isAuthenticated||auth.phoneNumber!==s.account||auth.sessionString!==s.session||fileBlocked(s.file))return false;
  const lock=useAppLockStore.getState();
- if(lock.isLocked&&!(s.native&&lock.lockReason==="background"))return false;
+ if(lock.isLocked&&!(s.native&&lock.lockReason==="background"&&useMediaPlayback.getState().nativeToken===s.token))return false;
  try{const files=useFileStore.getState().files;assertMessageAllowed(files,s.file.channelId,s.file.messageId);const current=files.find(f=>f.id===s.file.id);if(current?.enc||current?.trashed)return false;return true;}catch{return false;}
 }
 function dispose(){const s=active;active=null;if(s){s.abort.abort();if(s.native)void invoke("native_audio_action",{token:s.token,action:"stop"}).catch(()=>{});void invoke("stop_media_stream",{token:s.token}).catch(()=>{});}}
