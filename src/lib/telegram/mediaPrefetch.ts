@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { getPlatform } from "@/lib/platform";
 import { allowedBytes, plannedBytes, readPolicy, refreshNetwork, useAutoDownload, type MediaKind } from "./autoDownloadPolicy";
 import { streamMime } from "./mediaPlayback";
 import { create } from "zustand";
@@ -39,6 +40,9 @@ let verifyRequested=true;
 let lastVerified=0;
 let activeJob:Promise<void>|null=null;
 let running:AbortController|null=null;
+let backgroundPermit=false;
+const backgroundAllowed=()=>document.hidden&&backgroundPermit&&getPlatform()==="ios";
+function lockAllowsActive(){const lock=useAppLockStore.getState();return !lock.isLocked||(backgroundAllowed()&&lock.lockReason==="background");}
 function update(account:string,q=read(account)){
  if(useAuthStore.getState().phoneNumber!==account)return;
  const jobs=Object.values(reconcile(account,q).jobs).filter(j=>j.limit>0&&!j.evicted);
@@ -143,8 +147,11 @@ async function runTick(){
  const job=Object.values(q.jobs).find(j=>!j.evicted&&j.next<cap(j)&&diskCacheAllowed(j.file));if(!job)return;
  const controller=new AbortController();running=controller;useMediaPrefetch.setState({running:true,blocked:false});
  let pinnedKey:string|null=null;
- const valid=()=>!maintaining&&!controller.signal.aborted&&useAuthStore.getState().phoneNumber===account&&useAuthStore.getState().sessionString===session&&useAuthStore.getState().isAuthenticated&&!useAppLockStore.getState().isLocked&&!document.hidden&&navigator.onLine&&useAutoDownload.getState().network===network&&cap(job)>0&&diskCacheAllowed(job.file)&&!useMediaPlayback.getState().playing&&!useMediaPlayback.getState().loading;
+ let leaseStarted=false;
+ const valid=()=>!maintaining&&!controller.signal.aborted&&useAuthStore.getState().phoneNumber===account&&useAuthStore.getState().sessionString===session&&useAuthStore.getState().isAuthenticated&&lockAllowsActive()&&(!document.hidden||backgroundAllowed())&&navigator.onLine&&useAutoDownload.getState().network===network&&cap(job)>0&&diskCacheAllowed(job.file)&&!useMediaPlayback.getState().playing&&!useMediaPlayback.getState().loading;
  try{
+  if(getPlatform()==="ios"&&!document.hidden){leaseStarted=await invoke<boolean>("media_background_task",{action:"begin"}).catch(()=>false);backgroundPermit=leaseStarted;}
+  if(!valid())return;
   assertMessageAllowed(useFileStore.getState().files,job.file.channelId,job.file.messageId);
   const {peer,segments}=await resolveDownloadSegments(job.file.channelId,job.file.messageId,{segments:job.file.segments});
   const total=segments.reduce((n,s)=>n+s.size,0),key=mediaContentKey(job.file,segments);
@@ -160,7 +167,9 @@ async function runTick(){
   let start=Math.max(0,checked[key]??0);
   const checkpoint=()=>{const latest=read(account),current=latest.jobs[id(job.file)];if(!current)return false;latest.jobs[id(job.file)]={...current,key,next:start,done:start>=current.limit};save(account,latest);update(account,latest);return true;};
   if(!checkpoint())return;
+  const leaseValid=async()=>!document.hidden||(backgroundAllowed()&&await invoke<boolean>("media_background_task",{action:"status"}).catch(()=>false));
   while(start<end&&valid()){
+   if(!await leaseValid()){controller.abort();return;}
    await refreshNetwork();if(!valid()||start>=cap(job))return;
    const index=Math.floor(start/MEDIA_BLOCK),offset=index*MEDIA_BLOCK,length=Math.min(MEDIA_BLOCK,total-offset);
    if(offset+length>cap(job))return;
@@ -174,16 +183,16 @@ async function runTick(){
      }
      base+=seg.size;if(base>=offset+length)break;
     }
-    if(written!==length||!valid())return;
+    if(written!==length||!valid()||!await leaseValid()||!valid())return;
     if(!await writeMediaBlock(account,key,index,out,job.file)){paused=true;useMediaPrefetch.setState({blocked:true});return;}
    }
    if(!valid())return;
    start=Math.min(end,offset+length);
    // Avoid rewriting the whole queue for every 512 KiB block.
-   if((start% (4*1024*1024)===0||start===end)&&!checkpoint())return;
+   if((document.hidden||start% (4*1024*1024)===0||start===end)&&!checkpoint())return;
   }
  }catch{if(valid()){paused=true;useMediaPrefetch.setState({blocked:true});}}
- finally{if(pinnedKey)await invoke("pin_media_prefetch",{account:cacheAccount(account),key:pinnedKey,active:false}).catch(()=>{});if(running===controller)running=null;if(useAuthStore.getState().phoneNumber===account)useMediaPrefetch.setState({running:false});}
+ finally{backgroundPermit=false;if(leaseStarted)await invoke("media_background_task",{action:"end"}).catch(()=>{});if(pinnedKey)await invoke("pin_media_prefetch",{account:cacheAccount(account),key:pinnedKey,active:false}).catch(()=>{});if(running===controller)running=null;if(useAuthStore.getState().phoneNumber===account)useMediaPrefetch.setState({running:false});}
 }
 export function useMediaPrefetchWorker(){
  useEffect(()=>{
@@ -191,10 +200,10 @@ export function useMediaPrefetchWorker(){
   const timer=setInterval(()=>{void refreshNetwork();void tick();void pruneIfDue();},1500);
   const policyWatch=useAutoDownload.subscribe((n,p)=>{if(n.network!==p.network||n.revision!==p.revision){running?.abort();const account=useAuthStore.getState().phoneNumber;if(account)update(account);}});
   const a=useAuthStore.subscribe((n,p)=>{if(n.phoneNumber!==p.phoneNumber||n.sessionString!==p.sessionString){running?.abort();paused=false;verifyRequested=true;lastVerified=0;useMediaPrefetch.setState(initial);refresh();}});
-  const b=useAppLockStore.subscribe(n=>{if(n.isLocked)running?.abort();});
+  const b=useAppLockStore.subscribe(n=>{if(n.isLocked&&!(n.lockReason==="background"&&backgroundPermit))running?.abort();else if(!n.isLocked){verifyRequested=true;void tick();}});
   const c=useFolderPrivacy.subscribe(()=>running?.abort());
   const d=useMediaPlayback.subscribe(n=>{if(n.playing||n.loading)running?.abort();});
-  const visibility=()=>{if(document.hidden)running?.abort();else{verifyRequested=true;refresh();}};
+  const visibility=()=>{if(document.hidden){if(!backgroundPermit)running?.abort();}else{if(useAppLockStore.getState().isLocked)running?.abort();verifyRequested=true;refresh();}};
   document.addEventListener("visibilitychange",visibility);window.addEventListener("online",refresh);refresh();
   return()=>{clearInterval(timer);running?.abort();policyWatch();a();b();c();d();document.removeEventListener("visibilitychange",visibility);window.removeEventListener("online",refresh);};
  },[]);
