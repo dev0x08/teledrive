@@ -289,7 +289,11 @@
       "sync": "Telegram sync",
       "interval": "Frequency",
       "defaultInterval": "30 sec",
-      "limit": "Telegram per-file limit: 2 GB · Premium: 4 GB."
+      "limit": "Telegram per-file limit: 2 GB · Premium: 4 GB.",
+      "mediaCache": "Audio and video cache",
+      "clearMedia": "Clear cache",
+      "clearMediaConfirm": "Delete cached media on this device? Original Telegram files will remain.",
+      "clearMediaFailed": "Unable to clear cache."
     }
   },
   "about": {

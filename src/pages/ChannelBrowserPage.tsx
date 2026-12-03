@@ -219,14 +219,52 @@ function ChannelBrowserContent({account}:{account:string}) {
           const oldest=Math.min(...page.map(m=>Number(m.id)).filter(n=>n>0));
           if(!Number.isFinite(oldest)||(current.cursor&&oldest>=current.cursor))throw Error("History pagination did not advance");
           for(const m of page){const e=toEntry(m,target);if(e)map.set(entryKey(e),e);}
-          current={...current,entries:[...map.values()],cursor:oldest,scanned:current.scanned+page.length,scrollTop:cache.current.scans[id]?.scrollTop??0};
+          current={...current,entries:[...map.values()],heads:{...current.heads,[target]:Math.max(current.heads?.[target]??0,...page.map(m=>Number(m.id)||0))},cursor:oldest,scanned:current.scanned+page.length,scrollTop:cache.current.scans[id]?.scrollTop??0};
           storeScan(id,current);showScan(current);
         }
       }
-      if(valid()){current={...current,done:true,scrollTop:cache.current.scans[id]?.scrollTop??0};storeScan(id,current);showScan(current);}
+      if(valid()){current={...current,done:true,lastSync:Date.now(),scrollTop:cache.current.scans[id]?.scrollTop??0};storeScan(id,current);showScan(current);}
     }catch(e){if(generation.current===token&&alive.current)setError(String(e));}
     finally{if(generation.current===token&&alive.current){running.current=false;setBusy(false);flushBrowserCache(account);}}
   };
+  const syncNew=async(id:string)=>{
+    const old=cache.current.scans[id];
+    if(!old?.done||running.current||!navigator.onLine||Date.now()-(old.lastSync??0)<60_000)return;
+    const token=++generation.current;running.current=true;setBusy(true);setError("");
+    const valid=()=>alive.current&&generation.current===token&&useAuthStore.getState().phoneNumber===account;
+    try{
+      const client=getClient();if(!client.connected)await client.connect();
+      const map=new Map(old.entries.map(e=>[entryKey(e),e]));
+      const heads={...old.heads};let count=0;
+      for(const target of scanTargets(id,cache.current.channels)){
+        if(!valid())return;
+        const peer=await client.getInputEntity(target);
+        const minId=heads[target]??Math.max(0,...old.entries.filter(e=>e.channelId===target).map(e=>e.id));
+        let cursor=0,newest=minId;
+        while(valid()){
+          const page=await client.getMessages(peer,{limit:100,offsetId:cursor,minId});
+          if(!valid())return;if(!page.length)break;
+          const ids=page.map(m=>Number(m.id)).filter(n=>Number.isSafeInteger(n)&&n>minId);
+          if(!ids.length)break;
+          const oldest=Math.min(...ids);if(cursor&&oldest>=cursor)throw Error("History pagination did not advance");
+          newest=Math.max(newest,...ids);cursor=oldest;count+=ids.length;
+          for(const m of page){const e=toEntry(m,target);if(e&&e.id>minId)map.set(entryKey(e),e);}
+        }
+        heads[target]=newest;
+      }
+      if(valid()){
+        const current={...old,entries:[...map.values()].sort((a,b)=>b.date-a.date||b.id-a.id),heads,scanned:old.scanned+count,lastSync:Date.now(),scrollTop:cache.current.scans[id]?.scrollTop??0};
+        storeScan(id,current);showScan(current);
+      }
+    }catch(e){if(valid())setError(String(e));}
+    finally{if(valid()){running.current=false;setBusy(false);flushBrowserCache(account);}}
+  };
+  useEffect(()=>{
+    if(!hydrated||!channel||appLocked)return;
+    const run=()=>{if(!document.hidden){const saved=cache.current.scans[channel];if(saved&&!saved.done&&!running.current)void scan(channel,false);else void syncNew(channel);}};
+    run();window.addEventListener("online",run);document.addEventListener("visibilitychange",run);
+    return()=>{window.removeEventListener("online",run);document.removeEventListener("visibilitychange",run);};
+  },[hydrated,channel,appLocked]);
   const select=(id:string)=>{
     if(id===cache.current.selected)return;
     rememberScroll();generation.current++;running.current=false;setBusy(false);setError("");
@@ -280,12 +318,12 @@ function ChannelBrowserContent({account}:{account:string}) {
   ), [entries, filter, query, tagFilter, tags, duplicates, duplicateKeys, exactDuplicateKeys,blockedMessages,privacy.error,privacy.roots,storageChannel,indexReady,knownMessages,managedFiles]);
   const navigatePhoto=(direction:-1|1)=>{if(!preview)return;const photos=visible.filter(e=>category(e)==="images");const index=photos.findIndex(e=>canonicalChannelId(preview.channelId)===e.channelId&&preview.messageId===e.id);if(index>=0&&photos[index+direction])previewEntry(photos[index+direction]);};
   const prefetch=useMediaPrefetch();
-  const mediaFiles=useMemo(()=>visible.flatMap(e=>{
+  const mediaFiles=useMemo(()=>entries.filter(e=>!privacy.error&&!blockedMessages.has(entryKey(e))&&(!privacy.roots.length||(storageChannel&&(canonicalChannelId(storageChannel)!==e.channelId||(indexReady&&knownMessages.has(entryKey(e))))))).flatMap(e=>{
     const f=managedFiles.get(entryKey(e));
     if(e.managed&&!f)return [];
     if(category(e)!=="audio"&&category(e)!=="video")return [];
     return [f??{id:"channel-preview-"+accountHash+"-"+e.channelId.replace(/[^\w-]/g,"_")+"-"+e.id,channelId:e.channelId,messageId:e.id,name:e.name,mime:e.kind,size:e.size,folderPath:"/",uploadedAt:e.date*1000}];
-  }),[visible,managedFiles,accountHash]);
+  }),[entries,managedFiles,accountHash,privacy.error,privacy.roots,blockedMessages,storageChannel,indexReady,knownMessages]);
   useEffect(()=>{
     if(!hydrated||!channel||!done||appLocked||!isTauriRuntime()||!mediaFiles.length)return;
     try{enqueueMedia(account,channel,mediaFiles);}catch{/* Cache unavailable */}

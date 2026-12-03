@@ -289,7 +289,11 @@
       "sync": "Đồng bộ Telegram",
       "interval": "Tần suất",
       "defaultInterval": "30 giây",
-      "limit": "Giới hạn mỗi tệp Telegram: 2 GB · Premium: 4 GB."
+      "limit": "Giới hạn mỗi tệp Telegram: 2 GB · Premium: 4 GB.",
+      "mediaCache": "Cache nhạc và video",
+      "clearMedia": "Xóa cache",
+      "clearMediaConfirm": "Xóa dữ liệu media đã tải đệm trên thiết bị? Tệp gốc Telegram không bị xóa.",
+      "clearMediaFailed": "Không thể xóa cache."
     }
   },
   "about": {

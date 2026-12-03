@@ -243,7 +243,7 @@
     "retry": "Thử lại",
     "cacheTitle": "Bộ nhớ đệm media",
     "prefetchAll": "Tải đệm toàn bộ",
-    "prefetchConfirm": "Tải đệm media trong danh sách đang hiển thị (khoảng {{size}} GB)? Giới hạn cache 64 GB. Có thể dùng nhiều dữ liệu mạng và dung lượng máy.",
+    "prefetchConfirm": "Tải đệm media trong kênh/nguồn này (hiện khoảng {{size}} GB), gồm cả tệp mới khi đồng bộ? Giới hạn cache 64 GB. Có thể dùng nhiều dữ liệu mạng và dung lượng máy.",
     "prefetchBlocked": "Tải đệm tạm dừng (mạng hoặc dung lượng).",
     "prefetchRunning": "Đang tải đệm · {{done}}/{{total}} · {{size}} GB",
     "prefetchProgress": "Đã tải đệm {{done}}/{{total}} · {{size}} GB"

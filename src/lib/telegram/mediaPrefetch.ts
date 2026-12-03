@@ -49,7 +49,7 @@ export function enqueueMedia(account:string,source:string,files:TeleFile[],full=
 }
 export function pauseMediaPrefetch(){paused=true;running?.abort();}
 export function resumeMediaPrefetch(){paused=false;useMediaPrefetch.setState({blocked:false});void tick();}
-export function resetMediaPrefetch(account:string){pauseMediaPrefetch();save(account,empty());update(account);useMediaPrefetch.setState({blocked:false});}
+export function resetMediaPrefetch(account:string){pauseMediaPrefetch();localStorage.removeItem("td-media-full:"+cacheAccount(account));save(account,empty());update(account);useMediaPrefetch.setState({blocked:false});}
 async function tick(){
  const auth=useAuthStore.getState(),account=auth.phoneNumber,session=auth.sessionString;
  if(running||paused||!account||!auth.isAuthenticated||document.hidden||!navigator.onLine||useAppLockStore.getState().isLocked||!useFileStore.getState().bootstrapComplete)return;
