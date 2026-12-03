@@ -215,6 +215,8 @@ export interface UploadAdvancedOptions {
   encryptionSaltB64?: string | null;
   /** Optional anonymized Telegram document filename when encrypting (e.g., `<id>.tde`). */
   anonymizedFileName?: string;
+  /** Dedicated vault ciphertext record; never include original names or folders. */
+  privateVaultCaption?: string;
 }
 
 /**
@@ -326,6 +328,7 @@ export async function uploadFileToTelegram(
   }
 
   const plannedSegments = planFileSegments(fileSize, maxPlainSegmentBytes);
+  if(advanced?.privateVaultCaption && (plannedSegments.length!==1 || !/^tdv1:file:[0-9a-f-]{36}$/i.test(advanced.privateVaultCaption) || fileName!==advanced.privateVaultCaption.slice(10)+'.tdv'))throw Error('Invalid private vault upload');
   const totalSegs = plannedSegments.length;
   const isPathInput = typeof filePathOrFile === "string";
   const client = getClient();
@@ -622,7 +625,7 @@ export async function uploadFileToTelegram(
             md5Checksum: "",
           });
 
-      const caption =
+      const caption = advanced?.privateVaultCaption ?? (
         i === 0
           ? `teledrive_file:${JSON.stringify({
               folder: folderPath,
@@ -633,7 +636,7 @@ export async function uploadFileToTelegram(
               name: fileName,
               seg: i,
               totalSegs,
-            })}`;
+            })}`);
 
       const finalizeLabel = "client.sendFile";
       const thumbFile =
