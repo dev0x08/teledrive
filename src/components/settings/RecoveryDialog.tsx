@@ -1,3 +1,4 @@
+import { useNavigate } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
 import { logger } from "@/lib/logger";
 import { useTranslation } from "react-i18next";
@@ -28,6 +29,7 @@ interface Group {
 
 export default function RecoveryDialog() {
   const { t } = useTranslation("settings");
+  const navigate=useNavigate();
   const open = useRecoveryStore((s) => s.open);
   const channelId = useRecoveryStore((s) => s.channelId);
   const close = useRecoveryStore((s) => s.close);
@@ -293,7 +295,8 @@ export default function RecoveryDialog() {
           </p>
         )}
 
-        <DialogFooter>
+        <Button type="button" variant="outline" disabled={restoring} className="w-full" onClick={()=>{close();navigate("/drive/channels?source=me");}}>{t("storage.recovery.browseSaved")}</Button>
+        <DialogFooter className="!flex-row !justify-end gap-2">
           <Button variant="outline" size="sm" onClick={close}>
             {t("storage.recovery.cancel")}
           </Button>

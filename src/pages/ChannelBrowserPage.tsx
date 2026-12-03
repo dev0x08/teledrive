@@ -1,3 +1,6 @@
+import { createPortal } from "react-dom";
+import { useLocation, useNavigate } from "react-router-dom";
+import { useAppLockStore } from "@/stores/appLockStore";
 import { FilePreviewModal } from "@/components/preview/FilePreviewModal";
 import { emptyCache, emptyScan, peekBrowserCache, loadBrowserCache, saveBrowserCache, flushBrowserCache, type BrowserCache, type BrowserScan } from "@/lib/telegram/channelBrowserCache";
 import type { TeleFile } from "@/lib/types";
@@ -55,6 +58,9 @@ export default function ChannelBrowserPage() {
 }
 function ChannelBrowserContent({account}:{account:string}) {
   const { t } = useTranslation("drive");
+  const navigate=useNavigate();
+  const location=useLocation();
+  const appLocked=useAppLockStore(s=>s.isLocked);
   const accountHash=useMemo(()=>bytesToHex(sha256(new TextEncoder().encode(account))).slice(0,32),[account]);
   const cache=useRef<BrowserCache>(peekBrowserCache(account)??emptyCache());
   const initial=cache.current;
@@ -180,9 +186,10 @@ function ChannelBrowserContent({account}:{account:string}) {
   },[hydrated,channel,entries.length]);
   useEffect(()=>{
     if(!preview)return;
+    if(appLocked){setPreview(null);return;}
     try{assertMessageAllowed(driveFiles,preview.channelId,preview.messageId);}
     catch{setPreview(null);}
-  },[privacy,driveFiles,preview]);
+  },[privacy,driveFiles,preview,appLocked]);
   const scan=async(id:string,reset:boolean)=>{
     if(!id||(!reset&&running.current))return;
     const token=++generation.current;running.current=true;setBusy(true);setError("");
@@ -218,6 +225,12 @@ function ChannelBrowserContent({account}:{account:string}) {
     const previous=cache.current.scans[id];restoreScroll.current=true;showScan(previous??emptyScan());
     if(id&&!previous)void scan(id,true);
   };
+  useEffect(()=>{
+    if(!hydrated||new URLSearchParams(location.search).get("source")!=="me")return;
+    if(cache.current.selected!=="me")select("me");
+    else if(!cache.current.scans.me)void scan("me",true);
+    navigate("/drive/channels",{replace:true});
+  },[hydrated,location.search]);
   const previewEntry=(e:Entry)=>{
     try{
       const latest=useFileStore.getState().files;assertMessageAllowed(latest,e.channelId,e.id);
@@ -301,6 +314,6 @@ function ChannelBrowserContent({account}:{account:string}) {
         <Button disabled={!destination||copying} onClick={()=>void copyFile()}>{t("smart.copy")}</Button>
       </DialogContent>
     </Dialog>
-    {preview&&<FilePreviewModal key={preview.id} file={preview} readOnly onClose={()=>setPreview(null)}/>}
+    {preview&&!appLocked&&createPortal(<FilePreviewModal key={preview.id} file={preview} readOnly onClose={()=>setPreview(null)}/>,document.body)}
   </section>;
 }

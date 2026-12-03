@@ -1404,7 +1404,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
   }, [currentFile, isEditMode, handleCancelEdit, onClose]);
 
   const handleSave = useCallback(async () => {
-    if (!currentFile || isSaving) return;
+    if (readOnly || !currentFile || isSaving) return;
     setIsSaving(true); setSaveStatus("saving");
 
     let optimisticFiles: TeleFile[] | null = null;
@@ -1509,7 +1509,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
     } finally {
       setIsSaving(false);
     }
-  }, [currentFile, editContent, isSaving, t, onFileUpdate]);
+  }, [currentFile, editContent, isSaving, t, onFileUpdate, readOnly]);
 
   // ── O2 Code Editor integration ──────────────────────────────────────────
   const handleOpenInO2 = useCallback(async () => {
