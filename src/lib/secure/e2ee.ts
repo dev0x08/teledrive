@@ -784,7 +784,7 @@ export const useEncryptionStore = create<EncryptionState>((set, get) => ({
         canaryIvB64: remote.canaryIvB64,
         canaryCtB64: remote.canaryCtB64,
         mode: remote.mode,
-        encryptNewUploads: false,
+        encryptNewUploads: localCfg?.encryptNewUploads ?? false,
         rememberKey,
         updatedAt: remote.updatedAt,
       };
@@ -796,7 +796,8 @@ export const useEncryptionStore = create<EncryptionState>((set, get) => ({
         localCfg.canaryIvB64 !== nextCfg.canaryIvB64 ||
         localCfg.canaryCtB64 !== nextCfg.canaryCtB64 ||
         localCfg.mode !== nextCfg.mode ||
-        localCfg.rememberKey !== nextCfg.rememberKey;
+        localCfg.rememberKey !== nextCfg.rememberKey ||
+        localCfg.encryptNewUploads !== nextCfg.encryptNewUploads;
 
       if (cfgChanged) {
         await persistConfig(nextCfg, channelId);
@@ -818,7 +819,7 @@ export const useEncryptionStore = create<EncryptionState>((set, get) => ({
         initialized: true,
         configured: true,
         unlocked: Boolean(restoredKey),
-        encryptNewUploads: false,
+        encryptNewUploads: nextCfg.encryptNewUploads,
         rememberKey,
         activeChannelId: channelId,
         needsRemotePublish: false,
@@ -838,7 +839,7 @@ export const useEncryptionStore = create<EncryptionState>((set, get) => ({
         ...localCfg,
         vaultId,
         mode: "passphrase",
-        encryptNewUploads: false,
+        encryptNewUploads: localCfg.encryptNewUploads,
         updatedAt,
       };
       if (localCfg.vaultId !== vaultId || localCfg.mode !== "passphrase") {
@@ -860,7 +861,7 @@ export const useEncryptionStore = create<EncryptionState>((set, get) => ({
         initialized: true,
         configured: true,
         unlocked: Boolean(restoredKey),
-        encryptNewUploads: false,
+        encryptNewUploads: normalizedCfg.encryptNewUploads,
         rememberKey: normalizedCfg.rememberKey,
         activeChannelId: channelId,
         needsRemotePublish: true,
@@ -888,7 +889,7 @@ export const useEncryptionStore = create<EncryptionState>((set, get) => ({
           initialized: true,
           configured: true,
           unlocked: true,
-          encryptNewUploads: false,
+          encryptNewUploads: localCfg.encryptNewUploads,
           rememberKey: true,
           activeChannelId: channelId,
           needsRemotePublish: true,

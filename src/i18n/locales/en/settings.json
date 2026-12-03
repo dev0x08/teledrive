@@ -449,7 +449,7 @@
       "biometricFallback": "Biometric unlock",
       "biometricHint": "Allow device authentication as an alternative to your custom PIN.",
       "encryption": "File encryption",
-      "encryptionHint": "AES-256-GCM applies to new uploads; existing files are unchanged.",
+      "encryptionHint": "AES-256-GCM encrypts the contents of new uploads. Account keys may sync via Telegram; filenames and folder structure in the index are not encrypted. Existing files are unchanged.",
       "encryptUploads": "Encrypt new uploads",
       "encryptionUnavailable": "Encryption vault is not ready.",
       "lockEncryption": "Lock encryption vault",

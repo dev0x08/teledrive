@@ -449,7 +449,7 @@
       "biometricFallback": "Mở khóa bằng sinh trắc học",
       "biometricHint": "Cho phép dùng xác thực của thiết bị thay cho PIN riêng.",
       "encryption": "Mã hóa tệp",
-      "encryptionHint": "Mã hóa AES-256-GCM áp dụng cho tệp tải lên mới, không thay đổi tệp cũ.",
+      "encryptionHint": "Mã hóa nội dung AES-256-GCM cho tệp tải lên mới. Khóa tài khoản có thể đồng bộ qua Telegram; tên và cấu trúc thư mục trong chỉ mục không được mã hóa. Tệp cũ không thay đổi.",
       "encryptUploads": "Mã hóa tệp tải lên mới",
       "encryptionUnavailable": "Kho mã hóa chưa sẵn sàng.",
       "lockEncryption": "Khóa kho mã hóa",

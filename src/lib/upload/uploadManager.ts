@@ -1,4 +1,6 @@
-import { folderBlocked } from "@/lib/secure/folderPrivacy";
+import { folderBlocked, fileBlocked } from "@/lib/secure/folderPrivacy";
+import { useEncryptionStore, requireEncryptionKey } from "@/lib/secure/e2ee";
+import { canonicalChannelId } from "@/lib/telegram/peerId";
 import { invoke } from "@tauri-apps/api/core";
 import { logger } from "@/lib/logger";
 import { toast } from "sonner";
@@ -344,17 +346,18 @@ export async function processQueue(): Promise<void> {
             ? rawMime
             : getMimeFromExtension(item.name);
 
-          // Upload new files directly (account vault keys sync via metadata
-          // for seamless backward decryption of legacy E2EE files without
-          // disabling thumbnails or Telegram media streaming on new uploads).
-          const shouldEncrypt = false;
-          const encryptionKey: CryptoKey | null = null;
-          const encryptionSaltB64: string | null = null;
+          // Respect the explicit encryption switch; never silently fall back to plaintext.
+          const encryption = useEncryptionStore.getState();
+          const shouldEncrypt = encryption.encryptNewUploads;
+          const encryptionSaltB64 = shouldEncrypt ? encryption.config?.saltB64 ?? null : null;
+          if (shouldEncrypt && (!encryptionSaltB64 || !encryption.activeChannelId || canonicalChannelId(encryption.activeChannelId) !== canonicalChannelId(activeChannelId))) throw new Error(i18n.t("settings:security.advanced.encryptionUnavailable"));
+          const encryptionKey = shouldEncrypt ? await requireEncryptionKey(encryptionSaltB64!) : null;
+          if (useAuthStore.getState().phoneNumber !== uploadOwner) throw new Error("Upload session ended");
 
           // Only pay a pre-upload disk read when an active drive file actually
           // shares the exact byte size & encryption state; otherwise stream SHA-256
           // in a single pass during upload (0ms pre-flight overhead).
-          const candidateFiles = useFileStore.getState().files;
+          const candidateFiles = useFileStore.getState().files.filter(f=>!fileBlocked(f));
           const preHash = hasUploadDuplicateSizeCandidate(
             candidateFiles,
             item.size,
@@ -370,7 +373,7 @@ export async function processQueue(): Promise<void> {
 
           if (preHash) {
             const match = findUploadDuplicateMatch(
-              useFileStore.getState().files,
+              useFileStore.getState().files.filter(f=>!fileBlocked(f)),
               destinationFolder,
               item.name,
               item.size,
