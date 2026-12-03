@@ -1,0 +1,266 @@
+{
+  "menu": {
+    "preview": "Xem trước",
+    "openInSystemApp": "Mở bằng ứng dụng hệ thống",
+    "edit": "Chỉnh sửa",
+    "download": "Tải xuống",
+    "availableOffline": "Có sẵn ngoại tuyến",
+    "rename": "Đổi tên",
+    "moveTo": "Di chuyển đến",
+    "addStar": "Gắn sao",
+    "removeStar": "Bỏ sao",
+    "archive": "Lưu trữ",
+    "unarchive": "Bỏ lưu trữ",
+    "restore": "Khôi phục",
+    "deletePermanently": "Xóa vĩnh viễn",
+    "moveToTrash": "Chuyển vào thùng rác",
+    "downloadAsZip": "Tải xuống dưới dạng ZIP"
+  },
+  "browser": {
+    "fileType": {
+      "folder": "Thư mục",
+      "pdf": "Tài liệu PDF",
+      "image": "Hình ảnh",
+      "video": "Video",
+      "audio": "Âm thanh",
+      "text": "Tài liệu văn bản",
+      "archive": "Tệp nén",
+      "word": "Tài liệu Word",
+      "spreadsheet": "Bảng tính",
+      "presentation": "Bản trình chiếu",
+      "sourceCode": "Mã nguồn",
+      "generic": "Tệp {{ext}}",
+      "file": "Tệp"
+    },
+    "sort": {
+      "label": "Sắp xếp: {{sort}}",
+      "short": {
+        "nameAsc": "Tên (A-Z)",
+        "nameDesc": "Tên (Z-A)",
+        "newest": "Mới nhất",
+        "oldest": "Cũ nhất",
+        "largest": "Lớn nhất",
+        "smallest": "Nhỏ nhất"
+      },
+      "options": {
+        "nameAsc": "Tên (A đến Z)",
+        "nameDesc": "Tên (Z đến A)",
+        "dateDesc": "Sửa đổi gần nhất",
+        "dateAsc": "Sửa đổi sớm nhất",
+        "sizeDesc": "Kích thước (lớn nhất)",
+        "sizeAsc": "Kích thước (nhỏ nhất)"
+      }
+    },
+    "header": {
+      "starred": "Đã gắn sao",
+      "recent": "Gần đây",
+      "trash": "Thùng rác",
+      "archived": "Đã lưu trữ",
+      "backups": "Bản sao lưu",
+      "myDrive": "Drive của tôi",
+      "searchResults": "Kết quả tìm kiếm cho \"{{query}}\""
+    },
+    "systemApp": {
+      "preparing": "Đang chuẩn bị \"{{name}}\" cho ứng dụng hệ thống...",
+      "opened": "Đã mở \"{{name}}\" bằng trình xem hệ thống.",
+      "failed": "Không thể mở bằng trình xem hệ thống: {{error}}",
+      "unknownError": "Lỗi không xác định"
+    },
+    "emptyState": {
+      "drive": {
+        "title": "Drive của bạn đang trống",
+        "subtitle": "Tải tệp lên hoặc tạo thư mục để bắt đầu."
+      },
+      "starred": {
+        "title": "Không có tệp đã gắn sao",
+        "subtitle": "Gắn sao cho các tệp bạn muốn dễ dàng tìm lại sau này."
+      },
+      "recent": {
+        "title": "Không có tệp gần đây",
+        "subtitle": "Các tệp bạn đã xem hoặc tải lên gần đây sẽ xuất hiện tại đây."
+      },
+      "trash": {
+        "title": "Thùng rác đang trống",
+        "subtitle": "Các mục chuyển vào thùng rác sẽ xuất hiện tại đây."
+      },
+      "archived": {
+        "title": "Không có tệp đã lưu trữ",
+        "subtitle": "Lưu trữ các tệp bạn muốn giữ nhưng không cần xuất hiện trong Drive chính."
+      },
+      "search": {
+        "title": "Không có kết quả tìm kiếm",
+        "subtitle": "Không tìm thấy mục nào phù hợp với \"{{query}}\"."
+      },
+      "backups": {
+        "title": "Chưa có bản sao lưu",
+        "subtitle": "Chọn một thư mục trên máy Mac này trong Cài đặt → Sao lưu thiết bị, rồi chạy sao lưu. Các tệp được sao lưu sẽ xuất hiện tại đây."
+      },
+      "folder": {
+        "title": "Thư mục này đang trống",
+        "subtitle": "Tải tệp lên hoặc tạo thư mục tại đây."
+      },
+      "uploadFiles": "Tải tệp lên",
+      "newFolder": "Thư mục mới"
+    },
+    "emptyTrashButton": "Dọn sạch thùng rác",
+    "switchToListView": "Chuyển sang dạng danh sách",
+    "switchToGridView": "Chuyển sang dạng lưới",
+    "backupsBanner": {
+      "title": "Bản sao lưu chỉ có thể đọc.",
+      "description": "Để thay đổi các thư mục được sao lưu, mở <settingsPath>Cài đặt → Sao lưu thiết bị</settingsPath>."
+    },
+    "filters": {
+      "all": "Tất cả",
+      "documents": "Tài liệu",
+      "images": "Hình ảnh",
+      "videos": "Video",
+      "audio": "Âm thanh"
+    },
+    "sections": {
+      "folders": "Thư mục",
+      "foldersPartial": "Thư mục ({{shown}} / {{total}})",
+      "files": "Tệp",
+      "filesPartial": "Tệp ({{shown}} / {{total}})"
+    },
+    "columns": {
+      "name": "Tên",
+      "type": "Loại",
+      "fileSize": "Kích thước tệp",
+      "lastModified": "Sửa đổi lần cuối"
+    },
+    "dragPreview": {
+      "items_one": "{{count}} mục",
+      "items_other": "{{count}} mục"
+    },
+    "bulkBar": {
+      "selected_one": "đã chọn",
+      "selected_other": "đã chọn",
+      "restoreSelected": "Khôi phục mục đã chọn",
+      "deletePermanently": "Xóa vĩnh viễn",
+      "moveSelectedToTrash": "Chuyển mục đã chọn vào thùng rác",
+      "clearSelection": "Bỏ chọn",
+      "downloadSelected": "Tải xuống mục đã chọn"
+    },
+    "mobileMenu": {
+      "addToStarred": "Thêm vào mục gắn sao",
+      "removeFromStarred": "Xóa khỏi mục gắn sao"
+    },
+    "dialogs": {
+      "cancel": "Hủy",
+      "deleting": "Đang xóa…",
+      "deleteForever": "Xóa vĩnh viễn",
+      "createFolder": {
+        "title": "Thư mục mới",
+        "placeholder": "Thư mục chưa đặt tên",
+        "submit": "Tạo"
+      },
+      "rename": {
+        "title": "Đổi tên",
+        "placeholder": "Tên mới",
+        "submit": "OK"
+      },
+      "emptyTrash": {
+        "title": "Dọn sạch thùng rác?",
+        "description_one": "Thao tác này sẽ xóa vĩnh viễn <strong>{{count}} mục</strong> khỏi kênh lưu trữ Telegram. Không thể hoàn tác.",
+        "description_other": "Thao tác này sẽ xóa vĩnh viễn <strong>{{count}} mục</strong> khỏi kênh lưu trữ Telegram. Không thể hoàn tác.",
+        "confirm": "Dọn sạch thùng rác"
+      },
+      "deleteItem": {
+        "title": "Xóa vĩnh viễn?",
+        "descriptionFile": "Bạn có chắc muốn xóa vĩnh viễn <strong>{{name}}</strong>? Tệp thực tế sẽ bị xóa khỏi kênh lưu trữ Telegram. Không thể hoàn tác.",
+        "descriptionFolder": "Bạn có chắc muốn xóa vĩnh viễn <strong>{{name}}</strong>? Không thể hoàn tác."
+      },
+      "bulkDelete": {
+        "title": "Xóa vĩnh viễn?",
+        "description_one": "Thao tác này sẽ xóa vĩnh viễn <strong>{{count}} mục đã chọn</strong> khỏi kênh lưu trữ Telegram. Không thể hoàn tác.",
+        "description_other": "Thao tác này sẽ xóa vĩnh viễn <strong>{{count}} mục đã chọn</strong> khỏi kênh lưu trữ Telegram. Không thể hoàn tác."
+      }
+    }
+  },
+  "actions": {
+    "bootstrapPending": "Drive vẫn đang tải — vui lòng thử lại sau giây lát.",
+    "indexStuck": "Chưa thể lưu thay đổi. Các thay đổi được giữ cục bộ và sẽ tự động thử lại — hoặc nhấn Thử lại trên thông báo.",
+    "saveFailed": "Lưu thất bại và đã hoàn tác: {{error}}",
+    "unknownError": "Lỗi không xác định",
+    "channelNotInitialized": "Kênh lưu trữ Telegram chưa được khởi tạo",
+    "fileNotFound": "Không tìm thấy tệp",
+    "folder": {
+      "alreadyExists": "Thư mục \"{{name}}\" đã tồn tại",
+      "created": "Đã tạo thư mục \"{{name}}\" thành công",
+      "createFailed": "Không thể tạo thư mục"
+    },
+    "rename": {
+      "success": "Đã đổi tên thành công",
+      "failed": "Không thể đổi tên"
+    },
+    "star": {
+      "added": "Đã thêm vào mục gắn sao",
+      "removed": "Đã xóa khỏi mục gắn sao",
+      "failed": "Không thể cập nhật dấu sao"
+    },
+    "trash": {
+      "moved": "Đã chuyển \"{{name}}\" vào thùng rác",
+      "moveFailed": "Không thể chuyển vào thùng rác",
+      "restored": "Đã khôi phục \"{{name}}\"",
+      "restoreFailed": "Không thể khôi phục"
+    },
+    "archive": {
+      "archived": "Đã lưu trữ \"{{name}}\"",
+      "archiveFailed": "Không thể lưu trữ",
+      "unarchived": "Đã chuyển \"{{name}}\" về Drive của tôi",
+      "unarchiveFailed": "Không thể bỏ lưu trữ"
+    },
+    "delete": {
+      "success": "Đã xóa vĩnh viễn",
+      "failed": "Không thể xóa"
+    },
+    "emptyTrash": {
+      "alreadyEmpty": "Thùng rác đã trống",
+      "success_one": "Đã xóa vĩnh viễn {{count}} mục",
+      "success_other": "Đã xóa vĩnh viễn {{count}} mục",
+      "failed": "Không thể dọn sạch thùng rác"
+    },
+    "bulk": {
+      "trashed_one": "Đã chuyển {{count}} mục vào thùng rác",
+      "trashed_other": "Đã chuyển {{count}} mục vào thùng rác",
+      "trashFailed": "Không thể chuyển các mục vào thùng rác",
+      "restored_one": "Đã khôi phục {{count}} mục",
+      "restored_other": "Đã khôi phục {{count}} mục",
+      "restoreFailed": "Không thể khôi phục các mục",
+      "deleted_one": "Đã xóa vĩnh viễn {{count}} mục",
+      "deleted_other": "Đã xóa vĩnh viễn {{count}} mục",
+      "deleteFailed": "Không thể xóa các mục",
+      "archived_one": "Đã lưu trữ {{count}} mục",
+      "archived_other": "Đã lưu trữ {{count}} mục",
+      "archiveFailed": "Không thể lưu trữ các mục",
+      "starred_one": "Đã gắn sao {{count}} mục",
+      "starred_other": "Đã gắn sao {{count}} mục",
+      "starFailed": "Không thể gắn sao các mục",
+      "unarchived_one": "Đã chuyển {{count}} mục về Drive của tôi",
+      "unarchived_other": "Đã chuyển {{count}} mục về Drive của tôi",
+      "unarchiveFailed": "Không thể bỏ lưu trữ các mục"
+    },
+    "offline": {
+      "downloading": "Đang tải xuống \"{{name}}\" để sử dụng ngoại tuyến...",
+      "available": "\"{{name}}\" hiện có sẵn ngoại tuyến",
+      "unavailable": "\"{{name}}\" không còn có sẵn ngoại tuyến",
+      "failed": "Không thể cập nhật trạng thái ngoại tuyến"
+    },
+    "move": {
+      "nothingToMove": "Không có mục nào để di chuyển",
+      "destinationMissing": "Thư mục đích không còn tồn tại.",
+      "intoItself": "Không thể di chuyển thư mục \"{{name}}\" vào chính nó hoặc thư mục con.",
+      "alreadyInFolder": "Các mục đã nằm trong thư mục đó",
+      "success_one": "Đã di chuyển thành công {{count}} mục",
+      "success_other": "Đã di chuyển thành công {{count}} mục",
+      "failed": "Không thể di chuyển các mục"
+    }
+  },
+  "info": {
+    "versions": {
+      "title": "Các phiên bản trước",
+      "none": "Không lưu phiên bản cũ nào của tệp này.",
+      "download": "Tải xuống"
+    }
+  }
+}
