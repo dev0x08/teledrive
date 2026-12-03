@@ -13,7 +13,8 @@
     "archived": "Archived",
     "trash": "Trash",
     "backups": "Backups",
-    "settings": "Settings"
+    "settings": "Settings",
+    "channels": "Channels"
   },
   "header": {
     "searchPlaceholder": "Search in Drive",
@@ -88,7 +89,12 @@
   },
   "backup": {
     "scanning": "Scanning folders…",
-    "phase": { "connecting": "Connecting to Telegram…", "scanning": "Scanning folders…", "comparing": "Checking for changes…", "saving": "Saving the backup catalog…" },
+    "phase": {
+      "connecting": "Connecting to Telegram…",
+      "scanning": "Scanning folders…",
+      "comparing": "Checking for changes…",
+      "saving": "Saving the backup catalog…"
+    },
     "comparingProgress": "{{processed}} of {{total}} files checked",
     "catalogRetry": "Telegram asked to wait · {{remaining}} until the next catalog attempt",
     "fileTransfer": "Current file: {{percent}}% sent",
@@ -146,5 +152,18 @@
     "cancelled": "Cancelled",
     "failedStatus": "Failed",
     "retry": "Retry download"
+  },
+  "channels": {
+    "title": "Telegram channels",
+    "choose": "Choose channel",
+    "reload": "Reload channels",
+    "scan": "Rescan",
+    "stop": "Stop",
+    "resume": "Resume",
+    "search": "Search filenames",
+    "summary": "Scanned {{scanned}} messages · {{count}} files",
+    "scanning": "Scanning…",
+    "done": "End of history",
+    "download": "Download"
   }
 }
