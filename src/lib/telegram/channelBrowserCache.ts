@@ -2,6 +2,10 @@ export type BrowserChannel={id:string;title:string};
 export type BrowserEntry={managed:boolean;channelId:string;id:number;name:string;size:number;kind:string;date:number};
 export type BrowserScan={entries:BrowserEntry[];targets:string[];offset:number;cursor:number;scanned:number;done:boolean;scrollTop:number};
 export type BrowserCache={selected:string;channels:BrowserChannel[];scans:Record<string,BrowserScan>;filter:string;query:string;tagFilter:string;duplicates:boolean};
+export function scanTargets(source:string,channels:BrowserChannel[]):string[]{
+ if(!source)return [];
+ return source==="*"?[...new Set(["me",...channels.map(c=>c.id)])]:[source];
+}
 export const emptyScan=():BrowserScan=>({entries:[],targets:[],offset:0,cursor:0,scanned:0,done:false,scrollTop:0});
 export const emptyCache=():BrowserCache=>({selected:"",channels:[],scans:{},filter:"all",query:"",tagFilter:"",duplicates:false});
 const memory=new Map<string,BrowserCache>();

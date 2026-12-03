@@ -2,7 +2,7 @@ import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAppLockStore } from "@/stores/appLockStore";
 import { FilePreviewModal } from "@/components/preview/FilePreviewModal";
-import { emptyCache, emptyScan, peekBrowserCache, loadBrowserCache, saveBrowserCache, flushBrowserCache, type BrowserCache, type BrowserScan } from "@/lib/telegram/channelBrowserCache";
+import { emptyCache, emptyScan, scanTargets, peekBrowserCache, loadBrowserCache, saveBrowserCache, flushBrowserCache, type BrowserCache, type BrowserScan } from "@/lib/telegram/channelBrowserCache";
 import type { TeleFile } from "@/lib/types";
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex } from "@noble/hashes/utils";
@@ -119,6 +119,8 @@ function ChannelBrowserContent({account}:{account:string}) {
       const client = getClient();
       const fromPeer = await client.getInputEntity(copyEntry.channelId);
       const toPeer = await client.getInputEntity(destination);
+      if(useAuthStore.getState().phoneNumber!==account)throw Error("Account changed");
+      assertMessageAllowed(useFileStore.getState().files,copyEntry.channelId,copyEntry.id);
       await client.forwardMessages(toPeer, { messages: [copyEntry.id], fromPeer });
       toast.success(t("smart.copied")); setCopyEntry(null);
     } catch (e) { toast.error(t("smart.copyFailed")); }
@@ -193,8 +195,8 @@ function ChannelBrowserContent({account}:{account:string}) {
   const scan=async(id:string,reset:boolean)=>{
     if(!id||(!reset&&running.current))return;
     const token=++generation.current;running.current=true;setBusy(true);setError("");
-    let current:BrowserScan=reset?{...emptyScan(),targets:id==="*"?["me",...cache.current.channels.map(c=>c.id)]:[id]}:cache.current.scans[id]??emptyScan();
-    if(!current.targets.length)current={...current,targets:id==="*"?["me",...cache.current.channels.map(c=>c.id)]:[id]};
+    let current:BrowserScan=reset?{...emptyScan(),targets:scanTargets(id,cache.current.channels)}:cache.current.scans[id]??emptyScan();
+    if(!current.targets.length)current={...current,targets:scanTargets(id,cache.current.channels)};
     storeScan(id,current);showScan(current);
     try{
       const client=getClient();if(!client.connected)await client.connect();
@@ -232,6 +234,7 @@ function ChannelBrowserContent({account}:{account:string}) {
     navigate("/drive/channels",{replace:true});
   },[hydrated,location.search]);
   const previewEntry=(e:Entry)=>{
+    if(appLocked||useAuthStore.getState().phoneNumber!==account)return;
     try{
       const latest=useFileStore.getState().files;assertMessageAllowed(latest,e.channelId,e.id);
       const f=latest.find(f=>canonicalChannelId(f.channelId)===e.channelId&&f.messageId===e.id);
