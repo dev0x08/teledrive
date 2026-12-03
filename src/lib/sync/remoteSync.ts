@@ -121,8 +121,12 @@ async function runOneTick(
   channelId: string,
   generation = state.generation,
   requireCurrentLoop = false,
+  propagateErrors = false,
 ): Promise<boolean> {
-  if (!isIndexReady()) return false;
+  if (!isIndexReady()) {
+    if (propagateErrors) throw new Error("Drive index is not ready");
+    return false;
+  }
   const stillCurrent = () =>
     !requireCurrentLoop || isCurrent(channelId, generation);
   // A ready index with no chunks is valid (empty drive). Start from 0 so the
@@ -189,6 +193,7 @@ async function runOneTick(
     // loop alive. Hard errors (AUTH_KEY_UNREGISTERED, etc.) cause the
     // wrapper to throw after retries are exhausted.
     logger.warn("[remoteSync] tick failed (will retry next interval):", err);
+    if (propagateErrors) throw err;
     return false;
   }
 
@@ -339,7 +344,7 @@ export function stopRemoteSync(): void {
  * the background loop is stopped), so they run without the staleness guard.
  */
 export async function runSyncTickOnce(channelId: string): Promise<boolean> {
-  return runOneTick(channelId, state.generation, false);
+  return runOneTick(channelId, state.generation, false, true);
 }
 
 /** Read-only — returns the last successful tick timestamp (0 if never). */
