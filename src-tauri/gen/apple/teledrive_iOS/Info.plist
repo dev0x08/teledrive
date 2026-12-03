@@ -31,6 +31,8 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>NSFaceIDUsageDescription</key>
+	<string>TeleDrive sử dụng Face ID để bảo vệ quyền truy cập ứng dụng.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>TeleDrive needs access to save downloaded photos to your library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
