@@ -1,3 +1,4 @@
+import AutoDownloadSection from "./AutoDownloadSection";
 import { useState, useCallback } from "react";
 import { isTauriRuntime } from "@/lib/runtime/bridge";
 import MediaCacheSection from "./MediaCacheSection";
@@ -189,7 +190,7 @@ export default function StorageSection() {
           <OptionMenu label={t("storage.sync.title")} value={String(syncIntervalMs)} options={intervals.map(o=>({value:String(o.value),label:o.label}))} onChange={v=>{const option=intervals.find(o=>String(o.value)===v);if(option)setSyncIntervalMs(option.value);}} className="max-w-[60%]"/>
         </div>
       </section>
-      {isTauriRuntime()&&<MediaCacheSection/>}
+      {isTauriRuntime()&&<><MediaCacheSection/><AutoDownloadSection/></>}
       <p className="px-2 text-xs text-muted-foreground text-center">{t("storage.compact.limit")}</p>
     </div>
   );

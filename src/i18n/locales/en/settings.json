@@ -298,6 +298,27 @@
       "cacheResume": "Resume",
       "cacheEstimate": "{{count}} files · {{size}}",
       "cacheNoSource": "Open Channels to sync the file list first."
+    },
+    "autoDownload": {
+      "title": "Automatic media download",
+      "wifi": "Using Wi-Fi",
+      "cellular": "Using mobile data",
+      "offline": "Offline",
+      "unknown": "Unknown network",
+      "constrained": "Low Data Mode",
+      "enabled": "Automatic media download",
+      "level": "Data usage",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "audio": "Audio",
+      "video": "Video",
+      "off": "Off",
+      "back": "Back",
+      "reset": "Reset auto-download settings",
+      "summary": "Audio {{audio}} · Video {{video}}",
+      "limitHint": "Cached bytes per file, not full file size. Explicit full caching prioritizes Wi-Fi. Low Data Mode pauses prefetch.",
+      "saveFailed": "Could not save auto-download settings."
     }
   },
   "about": {
