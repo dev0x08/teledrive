@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { Api, TelegramClient } from "telegram";
 import { useAuthStore } from "@/stores/authStore";
+import { normalizeLoginPhone as sanitizePhone } from "@/lib/telegram/phoneNumber";
 import { initClient, getClient, disconnectClient } from "@/lib/telegram/client";
 import {
   saveSecret,
@@ -95,26 +96,6 @@ type Step = "phone" | "qr" | "otp" | "password" | "email" | "bootstrap";
 type EmailStage = "address" | "code";
 
 const DEFAULT_CODE_LENGTH = 5;
-
-function sanitizePhone(raw: string): string {
-  let clean = raw.trim().replace(/[^\d+]/g, "");
-  if (clean.startsWith("00")) {
-    clean = `+${clean.slice(2)}`;
-  }
-  if (clean.startsWith("+")) {
-    return clean;
-  }
-  if (clean.startsWith("0") && clean.length === 11) {
-    clean = clean.slice(1);
-  }
-  if (clean.length === 10 && /^[6-9]/.test(clean)) {
-    return `+91${clean}`;
-  }
-  if (clean.length === 12 && clean.startsWith("91")) {
-    return `+${clean}`;
-  }
-  return `+${clean}`;
-}
 
 function formatDuration(totalSeconds: number): string {
   if (totalSeconds <= 0) return "0s";
@@ -1644,8 +1625,8 @@ export default function AuthPage() {
                   <div className="space-y-1.5">
                     <FloatingInput
                       id="phone-number"
-                      label={t("phone.label")}
-                      placeholder={t("phone.placeholder")}
+                      label={`${t("phone.label")} · +84`}
+                      placeholder="0912 345 678"
                       type="tel"
                       inputMode="tel"
                       enterKeyHint="next"
@@ -1661,7 +1642,7 @@ export default function AuthPage() {
                         if (e.key === "Enter") e.currentTarget.form?.requestSubmit();
                       }}
                     />
-                    {phone.trim().length >= 5 && (
+                    {sanitizePhone(phone) && (
                       <div className="flex items-center gap-1.5 px-1 text-xs text-[#0B57D0] dark:text-[#A8C7FA] font-medium animate-in fade-in duration-150">
                         <span>{t("phone.willSendCode")}</span>
                         <span className="font-mono font-semibold">
@@ -1679,7 +1660,7 @@ export default function AuthPage() {
                     loading={loading}
                     loadingLabel={t("phone.sending")}
                     label={t("phone.next")}
-                    disabled={loading || !phone.trim()}
+                    disabled={loading || !sanitizePhone(phone)}
                   />
 
                   <p className="text-center text-[10px] text-muted-foreground/80 leading-relaxed pt-0.5">
