@@ -318,7 +318,9 @@
       "reset": "Reset auto-download settings",
       "summary": "Audio {{audio}} · Video {{video}}",
       "limitHint": "Cached bytes per file, not full file size. Explicit full caching prioritizes Wi-Fi. Low Data Mode pauses prefetch.",
-      "saveFailed": "Could not save auto-download settings."
+      "saveFailed": "Could not save auto-download settings.",
+      "cacheBudget": "Cache limit",
+      "budgetConfirm": "Set the cache limit to {{size}} GB? Lowering it does not delete existing data. Prefetch pauses when full."
     }
   },
   "about": {
