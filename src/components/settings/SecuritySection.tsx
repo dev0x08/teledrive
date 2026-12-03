@@ -8,7 +8,6 @@ import {
   KeyRound,
   ChevronDown,
   Check,
-  Info,
 } from "lucide-react";
 import { useAppLockStore } from "@/stores/appLockStore";
 import { ChangePasscodeDialog } from "./ChangePasscodeDialog";
@@ -227,7 +226,7 @@ export default function SecuritySection() {
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
                   {t(
                     "security.methods.customDesc",
-                    "Set a dedicated 4–6 digit numeric PIN or alphanumeric password specifically for TeleDrive."
+                    "Set a dedicated 6- or 8-digit numeric PIN or alphanumeric password specifically for TeleDrive."
                   )}
                 </p>
               </div>
@@ -258,7 +257,7 @@ export default function SecuritySection() {
             </h3>
 
             {/* Dropdown for auto-lock minutes */}
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <div className="text-sm font-medium text-slate-900 dark:text-white">
                   {t("security.cadence.title", "Auto-Lock Timeout")}
@@ -273,22 +272,22 @@ export default function SecuritySection() {
                   <Button
                     variant="outline"
                     size="sm"
-                    className="h-9 gap-1.5 rounded-xl text-xs font-medium cursor-pointer"
+                    className="w-full sm:w-auto min-h-11 justify-between gap-3 rounded-xl text-sm font-medium cursor-pointer"
                   >
                     <span>{currentCadenceLabel}</span>
                     <ChevronDown className="h-3.5 w-3.5 opacity-60" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-64 rounded-xl">
+                <DropdownMenuContent align="end" className="w-[var(--radix-dropdown-menu-trigger-width)] min-w-56">
                   {cadenceOptions.map((opt) => (
                     <DropdownMenuItem
                       key={opt.value}
-                      onClick={() => {
+                      onSelect={() => {
                         const updates: any = { autoLockMinutes: opt.value };
                         updates.lockOnMinimize = opt.value === 0;
                         void updateSettings(updates);
                       }}
-                      className="text-xs cursor-pointer flex items-center justify-between"
+                      className={cn("cursor-pointer flex items-center justify-between gap-3", autoLockMinutes === opt.value && "bg-accent font-semibold")}
                     >
                       <span>{opt.label}</span>
                       {autoLockMinutes === opt.value && <Check className="h-3.5 w-3.5" />}
@@ -365,16 +364,7 @@ export default function SecuritySection() {
             </div>
           </div>
 
-          {/* Quick Lock shortcut banner */}
-          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.06] flex items-center gap-2.5 text-xs text-slate-600 dark:text-slate-400">
-            <Info className="h-4 w-4 shrink-0 text-[#0B57D0] dark:text-[#8ab4f8]" />
-            <span>
-              {t(
-                "security.shortcutHint",
-                "Tip: You can quickly lock TeleDrive at any time by pressing Cmd+L (macOS) or Ctrl+L (Windows/Linux)."
-              )}
-            </span>
-          </div>
+
         </div>
       )}
 
