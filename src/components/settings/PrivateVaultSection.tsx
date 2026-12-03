@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { createVaultDeleteConfirmation, type VaultDeleteTicket } from "@/lib/secure/vaultDeleteConfirmation";
 import { ShieldCheck, LockKeyhole, UnlockKeyhole, Eye, EyeOff, Plus, File, Image, Film, Music, Download, Trash2, Loader2, Info, FolderLock } from "lucide-react";
 import { useAuthStore } from "@/stores/authStore";
 import { useAppLockStore } from "@/stores/appLockStore";
@@ -39,15 +41,20 @@ export default function PrivateVaultSection(){
  const [broken,setBroken]=useState(false);
  const [names,setNames]=useState<Record<string,string>>({});
  const generation=useRef(0);
- const lock=()=>{generation.current++;setKey(null);setPassword("");setConfirm("");setShowPassword(false);setShowInfo(false);setNames({});};
+ const confirmation=useRef(createVaultDeleteConfirmation());
+ const [pendingDelete,setPendingDelete]=useState<VaultDeleteTicket|null>(null);
+ const deleting=useRef(false);
+ const cancelButton=useRef<HTMLButtonElement>(null);
+ const cancelDelete=()=>{confirmation.current.cancel();setPendingDelete(null);};
+ const lock=()=>{cancelDelete();generation.current++;setKey(null);setPassword("");setConfirm("");setShowPassword(false);setShowInfo(false);setNames({});};
  useEffect(()=>{
   lock();setLoadedAccount(null);setVault(null);setBroken(false);setBusy(false);
   let alive=true;
   if(account)void loadPrivateVault(account).then(v=>{if(alive){setVault(v);setLoadedAccount(account);}}).catch(()=>{if(alive){setBroken(true);setLoadedAccount(account);}});
-  return()=>{alive=false;generation.current++;};
+  return()=>{alive=false;confirmation.current.cancel();generation.current++;};
  },[account]);
  useEffect(()=>{if(locked)lock();},[locked]);
- useEffect(()=>{const hide=()=>{if(document.hidden)lock();};document.addEventListener("visibilitychange",hide);return()=>{generation.current++;document.removeEventListener("visibilitychange",hide);};},[]);
+ useEffect(()=>{const hide=()=>{if(document.hidden)lock();};document.addEventListener("visibilitychange",hide);return()=>{confirmation.current.cancel();generation.current++;document.removeEventListener("visibilitychange",hide);};},[]);
  const open=async()=>{
   if(!account||loadedAccount!==account||locked||busy||broken||password.length<12||(!vault&&password!==confirm))return;
   const token=++generation.current;setBusy(true);
@@ -104,11 +111,35 @@ export default function PrivateVaultSection(){
    if(path&&token===generation.current)await saveBinaryFile(path,parts.body);
   }catch{toast.error(t("security.advanced.vaultError"));}finally{setBusy(false);}
  };
- const remove=async(f:PrivateVaultEntry)=>{
-  if(!account||!key||!vault||busy||!window.confirm(t("security.advanced.vaultDeleteConfirm")))return;
-  setBusy(true);
-  try{const next={...vault,revision:vault.revision+1,items:vault.items.filter(x=>x.id!==f.id)};await savePrivateVault(account,next,vault.revision,[],[f.id]);if(useAuthStore.getState().phoneNumber===account)setVault(next);}
-  catch{toast.error(t("security.advanced.vaultError"));}finally{setBusy(false);}
+ const requestDelete=(f:PrivateVaultEntry)=>{
+  if(!account||loadedAccount!==account||!key||!vault||busy||deleting.current||locked||document.hidden||useAppLockStore.getState().isLocked||useAuthStore.getState().phoneNumber!==account)return;
+  if(!vault.items.some(x=>x.id===f.id))return;
+  setPendingDelete(confirmation.current.request({account,id:f.id,revision:vault.revision,generation:generation.current}));
+ };
+ const confirmDelete=async()=>{
+  // Consume exactly once, only from the destructive button. Opening or closing
+  // the dialog cannot mutate IndexedDB, even on WKWebView.
+  const ticket=confirmation.current.consume({
+   account:useAuthStore.getState().phoneNumber,
+   revision:vault?.revision??null,generation:generation.current,
+   unlocked:Boolean(account&&loadedAccount===account&&key&&vault&&!locked&&!document.hidden&&!useAppLockStore.getState().isLocked),
+   busy:busy||deleting.current,
+   exists:Boolean(pendingDelete&&vault?.items.some(f=>f.id===pendingDelete.id))
+  });
+  setPendingDelete(null);
+  if(!ticket||!vault||ticket.account!==account||ticket.id!==pendingDelete?.id)return;
+  deleting.current=true;setBusy(true);
+  try{
+   const next={...vault,revision:vault.revision+1,items:vault.items.filter(x=>x.id!==ticket.id)};
+   await savePrivateVault(ticket.account,next,ticket.revision,[],[ticket.id]);
+   // Reflect the deletion only after the atomic transaction commits.
+   if(useAuthStore.getState().phoneNumber===ticket.account){
+    setVault(next);
+    if(ticket.generation===generation.current)setNames(previous=>{const copy={...previous};delete copy[ticket.id];return copy;});
+    toast.success(t("security.advanced.vaultDeleted"));
+   }
+  }catch{toast.error(t("security.advanced.vaultError"));}
+  finally{deleting.current=false;setBusy(false);}
  };
  const tr=(key:string)=>t("security.advanced."+key);
  const ready=loadedAccount===account&&Boolean(account)&&!broken;
@@ -162,11 +193,25 @@ export default function PrivateVaultSection(){
      <div className="size-10 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0"><Icon className="size-5"/></div>
      <div className="min-w-0 flex-1"><p className="text-sm font-medium break-words [overflow-wrap:anywhere]">{name}</p><p className="text-xs text-muted-foreground">{tr("vaultEncryptedFile")}</p></div>
      <Button size="icon" disabled={busy} variant="ghost" className="size-10 shrink-0" aria-label={tr("vaultExport")} title={tr("vaultExport")} onClick={()=>void exportFile(f)}><Download className="size-5"/></Button>
-     <Button size="icon" disabled={busy} variant="ghost" className="size-10 shrink-0 text-destructive hover:text-destructive" aria-label={tr("vaultDelete")} title={tr("vaultDelete")} onClick={()=>void remove(f)}><Trash2 className="size-5"/></Button>
+     <Button size="icon" disabled={busy} variant="ghost" className="size-10 shrink-0 text-destructive hover:text-destructive" aria-label={tr("vaultDelete")} title={tr("vaultDelete")} type="button" onClick={()=>requestDelete(f)}><Trash2 className="size-5"/></Button>
     </div>;
    })}</div>:<div className="rounded-2xl border border-dashed border-border p-8 flex flex-col items-center gap-2 text-center"><FolderLock className="size-9 text-muted-foreground"/><p className="text-sm font-medium">{tr("vaultEmpty")}</p><p className="text-xs text-muted-foreground">{tr("vaultEmptyHint")}</p></div>}
   </>}
   <Button type="button" variant="ghost" size="sm" className="w-full gap-1.5 text-muted-foreground" aria-expanded={showInfo} onClick={()=>setShowInfo(v=>!v)}><Info className="size-4"/>{tr("vaultDetails")}</Button>
   {showInfo&&info}
+  <Dialog open={Boolean(pendingDelete&&unlocked&&pendingDelete.account===account)} onOpenChange={open=>{if(!open)cancelDelete();}}>
+   <DialogContent className="max-w-[340px] rounded-2xl p-5 gap-4" showCloseButton={false} onOpenAutoFocus={event=>{event.preventDefault();cancelButton.current?.focus();}}>
+    <DialogHeader className="items-center text-center gap-3">
+     <div className="size-12 rounded-2xl bg-red-500/10 text-destructive flex items-center justify-center"><Trash2 className="size-6"/></div>
+     <DialogTitle>{tr("vaultDeleteTitle")}</DialogTitle>
+     <DialogDescription>{tr("vaultDeleteConfirm")}</DialogDescription>
+    </DialogHeader>
+    {pendingDelete&&unlocked&&<p className="text-sm font-medium text-center break-words [overflow-wrap:anywhere] rounded-lg bg-muted px-3 py-2">{names[pendingDelete.id]}</p>}
+    <DialogFooter className="!grid grid-cols-2 gap-2">
+     <Button ref={cancelButton} type="button" variant="outline" className="min-h-11 rounded-xl" onClick={cancelDelete}>{tr("vaultDeleteCancel")}</Button>
+     <Button type="button" variant="destructive" className="min-h-11 rounded-xl" disabled={busy||!pendingDelete} onClick={()=>void confirmDelete()}>{tr("vaultDeletePermanent")}</Button>
+    </DialogFooter>
+   </DialogContent>
+  </Dialog>
  </section>;
 }

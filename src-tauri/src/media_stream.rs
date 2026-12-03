@@ -103,6 +103,9 @@ pub async fn start_media_stream(app:AppHandle,token:String,size:u64,mime:String,
  });
  Ok(format!("http://127.0.0.1:{}/media/{}",port,token))
 }
+pub(crate) fn active_cache_key(account:&str)->Option<String>{
+ slot().lock().ok().and_then(|s|s.as_ref().filter(|s|!s.closed.load(Ordering::Acquire)).and_then(|s|s.cache.as_ref()).filter(|(a,_)|a==account).map(|(_,k)|k.clone()))
+}
 pub(crate) fn is_current_url(token:&str,url:&str)->bool{
  slot().lock().ok().and_then(|s|s.as_ref().map(|s|s.token==token&&!s.closed.load(Ordering::Acquire)&&url==format!("http://127.0.0.1:{}/media/{}",s.port,s.token))).unwrap_or(false)
 }

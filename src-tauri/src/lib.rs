@@ -12,6 +12,8 @@ mod desktop_settings;
 mod proxy;
 mod media_stream;
 mod media_cache;
+mod network_status;
+mod background_prefetch;
 mod background_audio;
 
 #[cfg(target_os = "ios")]
@@ -1730,7 +1732,14 @@ pub fn run() {
             media_cache::read_media_cache,
             media_cache::write_media_cache,
             media_cache::media_cache_size,
+            media_cache::media_cache_breakdown,
+            media_cache::verify_media_cache,
+            media_cache::pin_media_prefetch,
+            media_cache::label_media_cache,
+            media_cache::remove_media_cache,
             media_cache::clear_media_cache,
+            network_status::media_network_status,
+            background_prefetch::media_background_task,
             background_audio::native_audio_action,
         ])
         .setup(|app| {

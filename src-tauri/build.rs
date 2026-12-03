@@ -6,6 +6,13 @@ fn main() {
             println!("cargo:rustc-link-lib=framework=UserNotifications");
             println!("cargo:rustc-link-lib=framework=AVFoundation");
             println!("cargo:rustc-link-lib=framework=MediaPlayer");
+            println!("cargo:rustc-link-lib=framework=Network");
+            println!("cargo:rustc-link-lib=framework=UIKit");
+            println!("cargo:rustc-link-lib=framework=BackgroundTasks");
+            println!("cargo:rerun-if-changed=src/background_prefetch.m");
+            cc::Build::new().file("src/background_prefetch.m").flag("-fobjc-arc").flag("-fblocks").compile("teledrive_background_prefetch");
+            println!("cargo:rerun-if-changed=src/network_status.m");
+            cc::Build::new().file("src/network_status.m").flag("-fobjc-arc").flag("-fblocks").compile("teledrive_network_status");
             println!("cargo:rerun-if-changed=src/background_audio.m");
             cc::Build::new().file("src/background_audio.m").flag("-fobjc-arc").flag("-fblocks").compile("teledrive_background_audio");
         }
