@@ -201,9 +201,6 @@
     "transfers": "Transfers",
     "noTransfers": "No transfers yet",
     "remaining": "{{time}} remaining",
-    "notifyOn": "Enable completion notifications",
-    "notifyOff": "Disable completion notifications",
-    "notifyUnavailable": "Native notifications are currently available on iOS only.",
     "syncTags": "Sync tags",
     "syncingTags": "Syncing tags",
     "syncTagsConfirm": "Sync channel IDs, message IDs and color tags through your own Telegram Saved Messages? Filenames and file contents are not sent.",
@@ -211,5 +208,28 @@
     "tagsSyncFailed": "Tag sync incomplete. Local changes have been kept.",
     "managedUnavailable": "This TeleDrive file is not indexed. Sync or recover Drive first.",
     "managedCopy": "Managed, encrypted or segmented files cannot be directly forwarded. Download the file using its correct format."
+  },
+  "transferCenter": {
+    "inProgress": "In progress",
+    "completed": "Completed",
+    "current": "Current",
+    "history": "History",
+    "filter": "Filter transfers",
+    "all": "All",
+    "emptyHistory": "No transfer history",
+    "emptyCurrent": "No current transfers",
+    "retrySource": "Open the original file to retry the download safely.",
+    "retryFailed": "Could not retry download.",
+    "clearFailed": "Could not clear history.",
+    "states": {
+      "pending": "Queued",
+      "uploading": "Uploading",
+      "downloading": "Downloading",
+      "paused": "Paused",
+      "saving": "Saving",
+      "done": "Completed",
+      "error": "Failed",
+      "cancelled": "Cancelled"
+    }
   }
 }

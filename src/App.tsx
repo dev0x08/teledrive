@@ -1,3 +1,5 @@
+import { getPlatform } from "@/lib/platform";
+import { isTauriRuntime } from "@/lib/runtime/bridge";
 import { initializeFolderPrivacy, useFolderPrivacy } from "@/lib/secure/folderPrivacy";
 import { useHistoryRecorder } from "@/hooks/useLocalHistory";
 import { lazy, Suspense, useState, useEffect } from "react";
@@ -210,6 +212,14 @@ function App() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (isRestoring || getPlatform() !== "ios" || !isTauriRuntime()) return;
+    const request = () => { if (!document.hidden) void invoke("request_transfer_notifications").catch(() => {}); };
+    request();
+    document.addEventListener("visibilitychange", request);
+    return () => document.removeEventListener("visibilitychange", request);
+  }, [isRestoring]);
 
   if (isRestoring) {
     return <SplashLoader status={status} progress={splashProgress} />;

@@ -45,9 +45,19 @@ bool teledrive_authenticate_device_owner(const char *reason_utf8) {
 
 void teledrive_request_transfer_notifications(void) {
     @autoreleasepool {
-        [[UNUserNotificationCenter currentNotificationCenter]
-            requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
-            completionHandler:^(BOOL granted, NSError *error) {}];
+        UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
+        [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
+            if (settings.authorizationStatus != UNAuthorizationStatusNotDetermined) return;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                static BOOL requesting = NO;
+                if (requesting) return;
+                requesting = YES;
+                [center requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
+                    completionHandler:^(BOOL granted, NSError *error) {
+                        dispatch_async(dispatch_get_main_queue(), ^{ requesting = NO; });
+                    }];
+            });
+        }];
     }
 }
 

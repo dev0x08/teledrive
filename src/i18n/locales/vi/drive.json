@@ -201,9 +201,6 @@
     "transfers": "Truyền tệp",
     "noTransfers": "Chưa có lượt truyền tệp",
     "remaining": "Còn {{time}}",
-    "notifyOn": "Bật thông báo hoàn tất",
-    "notifyOff": "Tắt thông báo hoàn tất",
-    "notifyUnavailable": "Thông báo native hiện chỉ hỗ trợ iOS.",
     "syncTags": "Đồng bộ thẻ",
     "syncingTags": "Đang đồng bộ thẻ",
     "syncTagsConfirm": "Đồng bộ mã kênh, mã tin nhắn và thẻ màu qua Tin nhắn đã lưu của bạn trên Telegram? Không gửi tên hoặc nội dung tệp.",
@@ -211,5 +208,28 @@
     "tagsSyncFailed": "Đồng bộ thẻ chưa hoàn tất. Thay đổi cục bộ vẫn được giữ.",
     "managedUnavailable": "Tệp TeleDrive chưa có trong chỉ mục. Hãy đồng bộ hoặc khôi phục Drive trước.",
     "managedCopy": "Không chuyển tiếp trực tiếp tệp được quản lý, mã hóa hoặc chia phần. Hãy dùng chức năng tải xuống đúng định dạng."
+  },
+  "transferCenter": {
+    "inProgress": "Đang truyền",
+    "completed": "Hoàn tất",
+    "current": "Đang xử lý",
+    "history": "Lịch sử",
+    "filter": "Lọc lượt truyền",
+    "all": "Tất cả",
+    "emptyHistory": "Chưa có lịch sử truyền tệp",
+    "emptyCurrent": "Không có lượt truyền đang xử lý",
+    "retrySource": "Hãy mở tệp từ nguồn ban đầu để tải lại an toàn.",
+    "retryFailed": "Không thể tải lại tệp.",
+    "clearFailed": "Không thể xóa lịch sử.",
+    "states": {
+      "pending": "Đang chờ",
+      "uploading": "Đang tải lên",
+      "downloading": "Đang tải xuống",
+      "paused": "Đã tạm dừng",
+      "saving": "Đang lưu",
+      "done": "Hoàn tất",
+      "error": "Thất bại",
+      "cancelled": "Đã hủy"
+    }
   }
 }

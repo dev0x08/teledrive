@@ -50,7 +50,7 @@ export function useHistoryRecorder(){
  if(!["done","error","cancelled"].includes(item.status)||old.get(item.id)===item.status)continue;
  const owner=owners.get(id);if(!owner)continue;
  record(owner,"transfer",{id,kind,status:item.status,at:Date.now(),size:item.size});
- try { if(item.status==="done"&&owner===a && localStorage.getItem("td-notify-transfers:"+owner)==="1")void invoke("notify_transfer_complete",{upload:kind==="upload",vietnamese:i18n.language.startsWith("vi")}).catch(()=>{}); } catch {/* Storage may be unavailable. */}
+ try { if(item.status==="done"&&owner===a)void invoke("notify_transfer_complete",{upload:kind==="upload",vietnamese:i18n.language.startsWith("vi")}).catch(()=>{}); } catch {/* Storage may be unavailable. */}
  }
  };
  const unsubUpload=useFileStore.subscribe((n,p)=>{if(n.uploadQueue!==p.uploadQueue)transfer("upload",n.uploadQueue,p.uploadQueue);});
