@@ -231,5 +231,15 @@
       "error": "Thất bại",
       "cancelled": "Đã hủy"
     }
+  },
+  "media": {
+    "play": "Phát",
+    "pause": "Tạm dừng",
+    "close": "Đóng trình phát",
+    "seek": "Tua",
+    "expand": "Mở rộng trình phát",
+    "fullscreen": "Toàn màn hình",
+    "error": "Không thể phát trực tiếp tệp này.",
+    "retry": "Thử lại"
   }
 }

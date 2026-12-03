@@ -1,3 +1,4 @@
+import { canStreamMedia, playMedia } from "@/lib/telegram/mediaPlayback";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAppLockStore } from "@/stores/appLockStore";
@@ -239,7 +240,9 @@ function ChannelBrowserContent({account}:{account:string}) {
       const latest=useFileStore.getState().files;assertMessageAllowed(latest,e.channelId,e.id);
       const f=latest.find(f=>canonicalChannelId(f.channelId)===e.channelId&&f.messageId===e.id);
       if(e.managed&&!f){toast.error(t("smart.managedUnavailable"));return;}
-      setPreview(f??{id:"channel-preview-"+accountHash+"-"+e.channelId.replace(/[^\w-]/g,"_")+"-"+e.id,channelId:e.channelId,messageId:e.id,name:e.name,mime:e.kind,size:e.size,folderPath:"/",uploadedAt:e.date*1000});
+      const file=f??{id:"channel-preview-"+accountHash+"-"+e.channelId.replace(/[^\w-]/g,"_")+"-"+e.id,channelId:e.channelId,messageId:e.id,name:e.name,mime:e.kind,size:e.size,folderPath:"/",uploadedAt:e.date*1000};
+      if(canStreamMedia(file)&&playMedia(file)){setPreview(null);return;}
+      setPreview(file);
     }catch(e){toast.error(String(e));}
   };
   const duplicateKeys = useMemo(() => {

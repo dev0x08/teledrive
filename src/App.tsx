@@ -1,3 +1,4 @@
+import TelegramMediaPlayer from "@/components/preview/TelegramMediaPlayer";
 import { getPlatform } from "@/lib/platform";
 import { isTauriRuntime } from "@/lib/runtime/bridge";
 import { initializeFolderPrivacy, useFolderPrivacy } from "@/lib/secure/folderPrivacy";
@@ -292,6 +293,7 @@ function App() {
           <WhatsNewDialog />
         </Suspense>
       )}
+      <TelegramMediaPlayer />
       <UnlockEncryptionDialog />
       <LockScreen />
       <Toaster />

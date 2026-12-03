@@ -231,5 +231,15 @@
       "error": "Failed",
       "cancelled": "Cancelled"
     }
+  },
+  "media": {
+    "play": "Play",
+    "pause": "Pause",
+    "close": "Close player",
+    "seek": "Seek",
+    "expand": "Expand player",
+    "fullscreen": "Fullscreen",
+    "error": "Unable to stream this file.",
+    "retry": "Retry"
   }
 }
