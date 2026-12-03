@@ -241,7 +241,7 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
     const state = get();
     if (!state.enabled || !state.isLocked) return true;
 
-    if (!state.storedConfig || !state.biometricsAvailable || (state.mode !== "device_biometric" && !state.storedConfig.allowBiometricFallback) || state.lockoutRemainingSec > 0 || state.storedConfig.lockoutUntilMs > Date.now()) return false;
+    if (!state.storedConfig || (state.mode !== "device_biometric" && (!state.biometricsAvailable || !state.storedConfig.allowBiometricFallback)) || state.lockoutRemainingSec > 0 || state.storedConfig.lockoutUntilMs > Date.now()) return false;
 
     if (isTauriRuntime()) {
       try {

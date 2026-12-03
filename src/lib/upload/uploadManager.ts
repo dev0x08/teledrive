@@ -219,7 +219,8 @@ export async function processQueue(): Promise<void> {
     const { uploadQueue, updateQueueItem, bootstrapComplete } =
       useFileStore.getState();
 
-    const pendingItems = uploadQueue.filter((item) => item.status === "pending" && !folderBlocked(item.folderPath ?? "/"));
+    const pendingItems = uploadQueue.filter((item) => item.status === "pending" && !item.paused && !folderBlocked(item.folderPath ?? "/"));
+    if (typeof navigator !== "undefined" && !navigator.onLine) { if(pendingItems.length) scheduleQueueRetry(5000); return; }
     const uploadingItems = uploadQueue.filter((item) => item.status === "uploading");
 
     // Never start uploads onto an unknown index. Items stay `pending`; the
@@ -279,7 +280,8 @@ export async function processQueue(): Promise<void> {
 
     // Determine how many parallel uploads we can start (max 2 concurrent)
     const openSlots = MAX_CONCURRENT_UPLOADS - uploadingItems.length;
-    const itemsToStart = pendingItems.slice(0, openSlots);
+    const itemsToStart = pendingItems.filter(item=>useFileStore.getState().uploadQueue.some(current=>current.id===item.id && current.status==="pending" && !current.paused && !folderBlocked(current.folderPath??"/"))).slice(0, openSlots);
+    const uploadOwner = useAuthStore.getState().phoneNumber;
 
     await invoke("log_vault_state", {
       state: `PROCESS_QUEUE: Starting ${itemsToStart.length} uploads`
@@ -488,6 +490,14 @@ export async function processQueue(): Promise<void> {
               thumbBytes,
               {
                 checkpointKey,
+                waitUntilReady: async () => {
+                  while(true){
+                    const current=useFileStore.getState().uploadQueue.find(row=>row.id===item.id);
+                    if(!current || useAuthStore.getState().phoneNumber!==uploadOwner) throw new Error("Upload session ended");
+                    if(!current.paused && !folderBlocked(current.folderPath??"/") && (typeof navigator==="undefined"||navigator.onLine))return;
+                    await new Promise<void>(resolve=>setTimeout(resolve,350));
+                  }
+                },
                 allowMultiSegment: true,
                 encryptionKey,
                 encryptionSaltB64,
@@ -603,6 +613,14 @@ export async function processQueue(): Promise<void> {
  * Reset a failed upload item back to `pending` and kick the queue.
  * Keeps the original File/path reference so no re-picking is required.
  */
+export function setUploadPaused(itemId:string, paused:boolean):boolean {
+  const {uploadQueue,updateQueueItem}=useFileStore.getState();
+  const item=uploadQueue.find(row=>row.id===itemId);
+  if(!item || !["pending","uploading"].includes(item.status))return false;
+  updateQueueItem(itemId,{paused,speed:undefined,eta:undefined});
+  if(!paused)void processQueue();
+  return true;
+}
 export function retryUploadItem(itemId: string): boolean {
   const { uploadQueue, updateQueueItem } = useFileStore.getState();
   const item = uploadQueue.find((entry) => entry.id === itemId);
@@ -610,6 +628,7 @@ export function retryUploadItem(itemId: string): boolean {
 
   updateQueueItem(itemId, {
     status: "pending",
+    paused: false,
     progress: 0,
     error: undefined,
     speed: undefined,

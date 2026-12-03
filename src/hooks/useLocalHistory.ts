@@ -38,13 +38,15 @@ export function useHistoryRecorder(){
  const owners=new Map<string,string>();
  const transfer=(kind:string,items:ReadonlyArray<{id:string;status:string;size:number}>,previous:ReadonlyArray<{id:string;status:string}>)=>{
  const a=account();const old=new Map(previous.map(i=>[i.id,i.status]));
+ const currentIds=new Set(items.map(i=>i.id));
+ for(const p of previous)if(!currentIds.has(p.id))owners.delete(kind+":"+p.id);
  for(const item of items){
  const id=kind+":"+item.id;
  if(!owners.has(id)&&a&&!old.has(item.id))owners.set(id,a);
  if(!["done","error","cancelled"].includes(item.status)||old.get(item.id)===item.status)continue;
  const owner=owners.get(id);if(!owner)continue;
  record(owner,"transfer",{id,kind,status:item.status,at:Date.now(),size:item.size});
- if(item.status==="done"&&owner===a && localStorage.getItem("td-notify-transfers:"+owner)==="1")void invoke("notify_transfer_complete",{upload:kind==="upload",vietnamese:i18n.language.startsWith("vi")}).catch(()=>{});
+ try { if(item.status==="done"&&owner===a && localStorage.getItem("td-notify-transfers:"+owner)==="1")void invoke("notify_transfer_complete",{upload:kind==="upload",vietnamese:i18n.language.startsWith("vi")}).catch(()=>{}); } catch {/* Storage may be unavailable. */}
  }
  };
  const unsubUpload=useFileStore.subscribe((n,p)=>{if(n.uploadQueue!==p.uploadQueue)transfer("upload",n.uploadQueue,p.uploadQueue);});

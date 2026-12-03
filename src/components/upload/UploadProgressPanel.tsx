@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Progress } from "@/components/ui/progress";
-import { retryUploadItem } from "@/lib/upload/uploadManager";
+import { retryUploadItem, setUploadPaused } from "@/lib/upload/uploadManager";
 import {
   pauseDownload,
   resumeDownload,
@@ -398,15 +398,16 @@ export function UploadProgressPanel({ embedded = false }: { embedded?: boolean }
                   )}
                   {item.status === "uploading" && (
                     <span className="text-[11px] font-semibold text-[#0b57d0] dark:text-[#a8c7fa]">
-                      {item.progress}%
+                      {item.paused?t("transfers.paused"):item.progress+"%"}
                     </span>
                   )}
                   {item.status === "pending" && (
                     <span className="text-[10px] text-[#444746] dark:text-[#c4c7c5] font-medium bg-[#f0f4f9] dark:bg-[#161719] border dark:border-white/[0.04] px-2 py-0.5 rounded-full">
-                      {t("upload.queued")}
+                      {t(item.paused ? "transfers.paused" : "upload.queued")}
                     </span>
                   )}
 
+                  {(item.status === "pending" || item.status === "uploading") && <button type="button" className="p-2 rounded-lg" aria-label={t(item.paused?"transfers.resume":"transfers.pause")} onClick={()=>setUploadPaused(item.id,!item.paused)}>{item.paused?<Play className="size-4"/>:<Pause className="size-4"/>}</button>}
                   {item.status === "error" && (
                     <button
                       onClick={() => retryUploadItem(item.id)}
@@ -440,7 +441,7 @@ export function UploadProgressPanel({ embedded = false }: { embedded?: boolean }
                 ) : (
                   <span>{formatBytes(item.size)}</span>
                 )}
-                {item.status === "uploading" && (
+                {item.status === "uploading" && !item.paused && (
                   <span className="flex items-center gap-1.5 text-[#0b57d0] dark:text-[#a8c7fa] text-[10px] font-medium">
                     {item.speed !== undefined && (
                       <span>{formatBytes(item.speed)}/s</span>

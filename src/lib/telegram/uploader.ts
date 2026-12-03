@@ -201,6 +201,8 @@ export interface HashedUploadResult {
 }
 
 export interface UploadAdvancedOptions {
+  /** Cooperative gate, awaited before dispatching new parts and finalizing. */
+  waitUntilReady?: () => Promise<void>;
   /** Stable fingerprint key enabling part-level & segment-level checkpoint resume. */
   checkpointKey?: string;
   /** Split files exceeding Telegram single-file caps into sequential messages (default: true). */
@@ -458,6 +460,8 @@ export async function uploadFileToTelegram(
           await Promise.race(inFlight).catch(() => {});
         }
         if (abortedError) return;
+        try { await advanced?.waitUntilReady?.(); } catch (err) { abortedError=err; return; }
+        if (abortedError) return;
 
         const chunkLabel = `${isBigSeg ? "SaveBigFilePart" : "SaveFilePart"}(${partIndex}/${segTotalParts})`;
         let task!: Promise<void>;
@@ -604,6 +608,7 @@ export async function uploadFileToTelegram(
         throw abortedError;
       }
 
+      try { await advanced?.waitUntilReady?.(); } catch (err) { persistProgress(); throw err; }
       const inputFile: Api.TypeInputFile = isBigSeg
         ? new Api.InputFileBig({
             id: segFileId,
