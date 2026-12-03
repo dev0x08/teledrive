@@ -260,7 +260,9 @@
       "failed": "Could not restore files",
       "cancel": "Cancel",
       "scanningHint": "Looking for unindexed files and older catalog snapshots in your storage channel…",
-      "rateLimited": "Telegram rate limit reached — retrying in {{seconds}}s…"
+      "rateLimited": "Telegram rate limit reached — retrying in {{seconds}}s…",
+      "scan": "Scan Telegram files",
+      "scanSummary": "Scanned {{count}} channel messages."
     }
   },
   "about": {
