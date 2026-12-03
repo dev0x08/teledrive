@@ -201,6 +201,11 @@
     "remaining": "{{time}} remaining",
     "notifyOn": "Enable completion notifications",
     "notifyOff": "Disable completion notifications",
-    "notifyUnavailable": "Native notifications are currently available on iOS only."
+    "notifyUnavailable": "Native notifications are currently available on iOS only.",
+    "syncTags": "Sync tags",
+    "syncingTags": "Syncing tags",
+    "syncTagsConfirm": "Sync channel IDs, message IDs and color tags through your own Telegram Saved Messages? Filenames and file contents are not sent.",
+    "tagsSynced": "Tags synchronized",
+    "tagsSyncFailed": "Tag sync incomplete. Local changes have been kept."
   }
 }

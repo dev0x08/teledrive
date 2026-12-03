@@ -1,3 +1,5 @@
+import { changeChannelTag, getChannelTags, syncChannelTags } from "@/lib/telegram/channelTagSync";
+import { useEncryptionStore } from "@/lib/secure/e2ee";
 import { OptionMenu } from "@/components/ui/option-menu";
 import { useFolderPrivacy, fileBlocked, assertMessageAllowed } from "@/lib/secure/folderPrivacy";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -45,7 +47,10 @@ export default function ChannelBrowserPage() {
   const driveFiles = useFileStore(s => s.files);
   const privacy=useFolderPrivacy();
   const blockedMessages=useMemo(()=>new Set(driveFiles.filter(f=>fileBlocked(f,privacy)).flatMap(f=>[f.messageId,...(f.segments??[]).map(s=>s.messageId)].map(id=>canonicalChannelId(f.channelId)+":"+id))),[driveFiles,privacy]);
-  const tagKey = "td:channel-tags:" + (account ?? "");
+  const storageChannel=useEncryptionStore(s=>s.activeChannelId);
+  const indexReady=useFileStore(s=>s.indexLoadState==="ready");
+  const knownMessages=useMemo(()=>new Set(driveFiles.flatMap(f=>[f.messageId,...(f.segments??[]).map(s=>s.messageId)].map(id=>canonicalChannelId(f.channelId)+":"+id))),[driveFiles]);
+  const [syncingTags,setSyncingTags]=useState(false);
   const [tags, setTags] = useState<Record<string, string>>({});
   const [tagFilter, setTagFilter] = useState("");
   const [duplicates, setDuplicates] = useState(false);
@@ -54,15 +59,19 @@ export default function ChannelBrowserPage() {
   const [copying, setCopying] = useState(false);
   const entryKey = (e: Entry) => e.channelId + ":" + e.id;
   useEffect(() => {
-    try { setTags(account ? JSON.parse(localStorage.getItem(tagKey) || "{}") : {}); }
+    try { setTags(account ? getChannelTags(account) : {}); }
     catch { setTags({}); }
-  }, [account, tagKey]);
-  const changeTag = (e: Entry, tag: string) => {
-    if (!account) return;
-    const next = {...tags};
-    if (tag) next[entryKey(e)] = tag; else delete next[entryKey(e)];
-    try { localStorage.setItem(tagKey, JSON.stringify(next)); setTags(next); }
-    catch { toast.error(t("smart.saveFailed")); }
+  }, [account]);
+  const changeTag=(e:Entry,tag:string)=>{
+    if(!account||syncingTags)return;
+    try{setTags(changeChannelTag(account,entryKey(e),tag));}catch{toast.error(t("smart.saveFailed"));}
+  };
+  const syncTags=async()=>{
+    if(!account||syncingTags||!window.confirm(t("smart.syncTagsConfirm")))return;
+    setSyncingTags(true);
+    try{const next=await syncChannelTags(account);if(useAuthStore.getState().phoneNumber===account){setTags(next);toast.success(t("smart.tagsSynced"));}}
+    catch{toast.error(t("smart.tagsSyncFailed"));}
+    finally{setSyncingTags(false);}
   };
   const copyFile = async () => {
     if (!copyEntry || !destination || copying || destination === copyEntry.channelId) return;
@@ -91,6 +100,7 @@ export default function ChannelBrowserPage() {
   const cursor = useRef(0);
   const running = useRef(false);
   const channelOffset = useRef(0);
+  const scanTargets=useRef<string[]>([]);
   const loadChannels = async () => {
     setLoadingChannels(true); setError("");
     try {
@@ -112,11 +122,11 @@ export default function ChannelBrowserPage() {
     const token = ++generation.current;
     running.current = true;
     setBusy(true); setError("");
-    if (reset) { channelOffset.current = 0; cursor.current = 0; setEntries([]); setScanned(0); setDone(false); }
+    if (reset) { scanTargets.current=id==="*"?channels.map(c=>c.id):[id]; channelOffset.current = 0; cursor.current = 0; setEntries([]); setScanned(0); setDone(false); }
     try {
       const client = getClient();
       if (!client.connected) await client.connect();
-      const targets = id === "*" ? channels.map(c => c.id) : [id];
+      const targets = scanTargets.current;
       while (channelOffset.current < targets.length && generation.current === token) {
       const target = targets[channelOffset.current];
       const peer = await client.getInputEntity(target);
@@ -157,11 +167,13 @@ export default function ChannelBrowserPage() {
     return new Set([...hashes.values()].filter(g => new Set(g).size > 1).flat());
   }, [driveFiles]);
   const visible = useMemo(() => entries.filter(e =>
-    !privacy.error && !blockedMessages.has(entryKey(e)) && (filter === "all" || category(e) === filter) &&
+    !privacy.error && !blockedMessages.has(entryKey(e)) &&
+    (!privacy.roots.length || (storageChannel && (canonicalChannelId(storageChannel)!==e.channelId || (indexReady && knownMessages.has(entryKey(e)))))) &&
+    (filter === "all" || category(e) === filter) &&
     (!tagFilter || tags[entryKey(e)] === tagFilter) &&
     (!duplicates || duplicateKeys.has(entryKey(e)) || exactDuplicateKeys.has(entryKey(e))) &&
     e.name.toLowerCase().includes(query.trim().toLowerCase())
-  ), [entries, filter, query, tagFilter, tags, duplicates, duplicateKeys, exactDuplicateKeys,blockedMessages,privacy.error]);
+  ), [entries, filter, query, tagFilter, tags, duplicates, duplicateKeys, exactDuplicateKeys,blockedMessages,privacy.error,privacy.roots,storageChannel,indexReady,knownMessages]);
   const tagOptions=["personal","work","important"].map(v=>({value:v,label:t("smart."+v),className:v==="important"?"text-red-600 dark:text-red-300":v==="work"?"text-green-600 dark:text-green-300":"text-blue-600 dark:text-blue-300"}));
   return <section className="p-4 space-y-4">
     <h1 className="text-xl font-bold flex items-center gap-2"><Radio className="size-5"/>{t("channels.title")}</h1>
@@ -180,6 +192,7 @@ export default function ChannelBrowserPage() {
     </div>}
     {channel && <div className="flex flex-wrap gap-2 items-center">
       <OptionMenu label={t("smart.tags")} value={tagFilter} onChange={setTagFilter} options={[{value:"",label:t("smart.allTags")},...tagOptions]}/>
+      <Button variant="outline" disabled={syncingTags||!account} onClick={()=>void syncTags()}>{t(syncingTags?"smart.syncingTags":"smart.syncTags")}</Button>
       <Button variant={duplicates?"default":"outline"} aria-pressed={duplicates} onClick={()=>setDuplicates(v=>!v)}>{t("smart.duplicates")}</Button>
     </div>}
     {loadingChannels && <Loader2 className="animate-spin size-5"/>}
@@ -194,7 +207,7 @@ export default function ChannelBrowserPage() {
       <div className="basis-full flex flex-wrap gap-2 items-center">
         <span className="text-xs text-muted-foreground">{channels.find(c=>c.id===e.channelId)?.title}</span>
         {exactDuplicateKeys.has(entryKey(e)) ? <span className="text-xs text-amber-700 dark:text-amber-300">{t("smart.exact")}</span> : duplicateKeys.has(entryKey(e)) ? <span className="text-xs text-amber-700 dark:text-amber-300">{t("smart.suspected")}</span> : null}
-        <OptionMenu label={t("smart.tags")} value={tags[entryKey(e)]||""} onChange={v=>changeTag(e,v)} options={[{value:"",label:t("smart.noTag")},...tagOptions]}/>
+        <OptionMenu label={t("smart.tags")} value={tags[entryKey(e)]||""} disabled={syncingTags} onChange={v=>changeTag(e,v)} options={[{value:"",label:t("smart.noTag")},...tagOptions]}/>
         <Button size="sm" variant="outline" onClick={()=>{setCopyEntry(e);setDestination("");}}>{t("smart.copy")}</Button>
       </div>
     </div>)}

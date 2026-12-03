@@ -201,6 +201,11 @@
     "remaining": "Còn {{time}}",
     "notifyOn": "Bật thông báo hoàn tất",
     "notifyOff": "Tắt thông báo hoàn tất",
-    "notifyUnavailable": "Thông báo native hiện chỉ hỗ trợ iOS."
+    "notifyUnavailable": "Thông báo native hiện chỉ hỗ trợ iOS.",
+    "syncTags": "Đồng bộ thẻ",
+    "syncingTags": "Đang đồng bộ thẻ",
+    "syncTagsConfirm": "Đồng bộ mã kênh, mã tin nhắn và thẻ màu qua Tin nhắn đã lưu của bạn trên Telegram? Không gửi tên hoặc nội dung tệp.",
+    "tagsSynced": "Đã đồng bộ thẻ",
+    "tagsSyncFailed": "Đồng bộ thẻ chưa hoàn tất. Thay đổi cục bộ vẫn được giữ."
   }
 }
