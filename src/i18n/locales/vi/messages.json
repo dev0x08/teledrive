@@ -1,0 +1,90 @@
+{
+  "common": {
+    "unknownError": "Lỗi không xác định"
+  },
+  "bootstrap": {
+    "status": {
+      "connecting": "Đang kết nối Telegram...",
+      "verifyingChannel": "Đang xác minh kênh lưu trữ bảo mật...",
+      "loadingIndex": "Đang tải chỉ mục siêu dữ liệu tệp...",
+      "recoveryScan": "Đang xác minh tệp của bạn (quét khôi phục)...",
+      "initializingView": "Đang khởi tạo chế độ xem lưu trữ cục bộ...",
+      "indexIncomplete": "Không thể xác minh chỉ mục Drive — các thay đổi đang tạm dừng."
+    }
+  },
+  "indexLoad": {
+    "bannerTitle": "Chỉ mục Drive tạm thời không khả dụng",
+    "bannerBodyCached": "Đang hiển thị các tệp đã lưu trong bộ nhớ đệm. Chỉ mục sẽ được xác minh tự động — tải lên bị tạm dừng cho đến khi thành công.",
+    "bannerBodyEmpty": "TeleDrive không thể truy cập hoặc xác minh chỉ mục Drive. Thường do sự cố mạng tạm thời. Nhấn Thử lại.",
+    "retry": "Thử lại",
+    "retrying": "Đang thử lại...",
+    "changesPaused": "Chỉ mục Drive chưa sẵn sàng. Các thay đổi đang tạm dừng.",
+    "reason": {
+      "not_found": "Không thể tạo lại chỉ mục từ các tin nhắn hiện có trong kênh.",
+      "partial_manifest": "Chỉ mục mới nhất chưa hoàn chỉnh — có thể thiếu một số tin nhắn phân đoạn.",
+      "timeout": "Telegram phản hồi quá chậm. Hãy kiểm tra kết nối.",
+      "network": "Không thể truy cập kênh lưu trữ. Hãy kiểm tra kết nối Internet."
+    }
+  },
+  "backup": {
+    "errors": {
+      "noFolders": "Trước tiên hãy chọn ít nhất một thư mục trong Cài đặt → Sao lưu thiết bị.",
+      "androidStoragePermission": "Cần quyền truy cập bộ nhớ trên Android. Bật 'Truy cập mọi tệp' cho TeleDrive trong Cài đặt → Sao lưu, rồi đồng bộ lại.",
+      "permissionDenied": "Bị từ chối truy cập \"{{path}}\". Kiểm tra quyền thư mục và thử lại.",
+      "folderUnavailable": "Không thể đọc thư mục \"{{path}}\". Hãy kiểm tra thư mục tồn tại và có thể truy cập.",
+      "channelNotReady": "Kênh lưu trữ chưa sẵn sàng. Vui lòng hoàn tất đăng nhập lần đầu.",
+      "clientUnreachable": "Không thể kết nối ứng dụng Telegram: {{message}}",
+      "walkerFailed": "Quét thư mục thất bại: {{message}}",
+      "manifestCorrupt": "Danh mục sao lưu bị hỏng — tạm ngừng tải lên cho đến khi được kiểm tra.",
+      "rateLimited": "Telegram yêu cầu tạm dừng tải lên khoảng {{minutes}} phút. Các tệp còn lại sẽ được thử lại sau.",
+      "cancelled": "Đã hủy bởi người dùng.",
+      "sessionExpired": "Phiên Telegram đã hết hạn. Kết nối lại tài khoản trong Cài đặt → Tài khoản Telegram, rồi sao lưu lại."
+    }
+  },
+  "upload": {
+    "channelNotConfigured": "Chưa cấu hình kênh lưu trữ Telegram. Vui lòng kiểm tra cài đặt.",
+    "success": "Đã tải lên \"{{name}}\" thành công!",
+    "indexSaveFailed": "Lưu chỉ mục cho \"{{name}}\" thất bại — hãy làm mới Drive.",
+    "failedFallback": "Tải lên thất bại",
+    "failed": "Không thể tải lên \"{{name}}\": {{message}}",
+    "emptyFile": "\"{{name}}\" là tệp rỗng. Telegram không hỗ trợ tệp rỗng (0 byte).",
+    "exceedsFreeLimit": "\"{{name}}\" vượt giới hạn tải lên khoảng 2 GB của Telegram đối với tài khoản thường (Telegram Premium hỗ trợ khoảng 4 GB).",
+    "exceedsPremiumLimit": "\"{{name}}\" vượt giới hạn khoảng 4 GB mỗi tệp của Telegram.",
+    "duplicateSkipped": "\"{{name}}\" đã tồn tại trong thư mục này với nội dung giống hệt."
+  },
+  "download": {
+    "cancelled": "Đã hủy tải xuống.",
+    "progress": "Đang tải xuống \"{{name}}\"... {{percent}}%",
+    "success": "Đã tải xuống \"{{name}}\" thành công!",
+    "failed": "Không thể tải tệp xuống. Kiểm tra quyền và thử lại.",
+    "errors": {
+      "mediaNotFound": "Không tìm thấy tin nhắn chứa tệp hoặc nội dung đa phương tiện trên Telegram.",
+      "mediaFailed": "Không thể tải nội dung đa phương tiện xuống."
+    },
+    "zipEmpty": "Không tìm thấy tệp có thể tải xuống trong các mục đã chọn.",
+    "zipSuccess": "Đã lưu \"{{name}}\" thành công!",
+    "zipFailed": "Không thể tạo tệp ZIP."
+  },
+  "indexQueue": {
+    "rateLimitRetrying": "Telegram giới hạn tốc độ — đang thử lại"
+  },
+  "storage": {
+    "saveFailed": "Không thể lưu tệp vào {{path}}. Vui lòng kiểm tra quyền lưu trữ."
+  },
+  "relativeTime": {
+    "unknown": "không xác định",
+    "justNow": "vừa xong",
+    "second_one": "{{count}} giây",
+    "second_other": "{{count}} giây",
+    "minute_one": "{{count}} phút",
+    "minute_other": "{{count}} phút",
+    "hour_one": "{{count}} giờ",
+    "hour_other": "{{count}} giờ",
+    "day_one": "{{count}} ngày",
+    "day_other": "{{count}} ngày",
+    "month_one": "{{count}} tháng",
+    "month_other": "{{count}} tháng",
+    "year_one": "{{count}} năm",
+    "year_other": "{{count}} năm"
+  }
+}
