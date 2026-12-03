@@ -1621,7 +1621,7 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
       {/* Filters and Sorting: Google Drive filter chips & sort */}
       <div className={cn("flex gap-2 py-1 shrink-0 select-none", isMobile ? "flex-col items-stretch" : "items-center justify-between flex-wrap")}>
         {/* Category Filter Chips */}
-        <div className={cn("min-w-0 flex items-center flex-wrap gap-2 py-0.5", !isMobile && "flex-1")}>
+        <div className={cn("min-w-0 flex items-center gap-2 py-1", isMobile ? "w-full flex-nowrap overflow-x-auto overscroll-x-contain no-scrollbar" : "flex-1 flex-wrap")}>
           {[
             { value: "All", labelKey: "browser.filters.all" },
             { value: "Documents", labelKey: "browser.filters.documents" },
