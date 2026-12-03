@@ -170,6 +170,7 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
   },
 
   setCustomPasscode: async (passcode, format, options) => {
+    if (format === "pin" && !/^(?:[0-9]{6}|[0-9]{8})$/.test(passcode)) return false;
     const current = get().storedConfig;
     const config = await createPasscodeConfig(passcode, format, {
       autoLockMinutes: options?.autoLockMinutes ?? current?.autoLockMinutes ?? DEFAULT_AUTO_LOCK_MINUTES,
