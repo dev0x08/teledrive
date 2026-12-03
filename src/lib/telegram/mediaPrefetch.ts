@@ -68,7 +68,7 @@ const retentionKey=(account:string)=>"td-cache-retention:"+cacheAccount(account)
 export function readCacheRetention(account:string):CacheRetention{
  const d={saved:0,channel:0};try{const p=JSON.parse(localStorage.getItem(retentionKey(account))||"null");for(const k of ["saved","channel"] as const)if(RETENTION_DAYS.some(v=>v===p?.[k]))d[k]=p[k];}catch{}return d;
 }
-export function saveCacheRetention(account:string,value:CacheRetention){localStorage.setItem(retentionKey(account),JSON.stringify(value));}
+export function saveCacheRetention(account:string,value:CacheRetention){localStorage.setItem(retentionKey(account),JSON.stringify(value));lastPrune=0;}
 export async function labelKnownCache(account:string){
  const labels=Object.values(read(account).jobs).flatMap(j=>j.key?[{key:j.key,kind:mediaCacheKind(j.file),source:mediaCacheSource(j.file)}]:[]);
  if(labels.length)await invoke("label_media_cache",{account:cacheAccount(account),labels:labels.slice(0,5000)});
@@ -76,7 +76,7 @@ export async function labelKnownCache(account:string){
 export async function removeCachedMedia(account:string,kinds:string[],retention?:CacheRetention){
  if(maintaining||useAuthStore.getState().phoneNumber!==account)throw Error("Cache busy");
  maintaining=true;
- const wasPaused=paused;running?.abort();
+ const wasPaused=paused&&!useMediaPrefetch.getState().blocked;running?.abort();
  try{
   await activeJob?.catch(()=>{});
   if(useAuthStore.getState().phoneNumber!==account)throw Error("Account changed");
@@ -110,12 +110,12 @@ async function runTick(){
  if(maintaining||running||paused||!account||!auth.isAuthenticated||document.hidden||!navigator.onLine||useAppLockStore.getState().isLocked||!useFileStore.getState().bootstrapComplete)return;
  const player=useMediaPlayback.getState();if(player.file&&(player.playing||player.loading))return;
  const network=await refreshNetwork();
- if(useAuthStore.getState().sessionString!==session||useAuthStore.getState().phoneNumber!==account||paused||document.hidden)return;
+ if(maintaining||useAuthStore.getState().sessionString!==session||useAuthStore.getState().phoneNumber!==account||paused||document.hidden)return;
  const q=reconcile(account,read(account));
  const cap=(j:Job)=>Math.min(j.limit,allowedBytes(readPolicy(account),useAutoDownload.getState().network,kind(j.file),j.file.size,j.manualFull));
  const job=Object.values(q.jobs).find(j=>j.next<cap(j)&&diskCacheAllowed(j.file));if(!job)return;
  const controller=new AbortController();running=controller;useMediaPrefetch.setState({running:true,blocked:false});
- const valid=()=>!controller.signal.aborted&&useAuthStore.getState().phoneNumber===account&&useAuthStore.getState().sessionString===session&&useAuthStore.getState().isAuthenticated&&!useAppLockStore.getState().isLocked&&!document.hidden&&navigator.onLine&&useAutoDownload.getState().network===network&&cap(job)>0&&diskCacheAllowed(job.file)&&!useMediaPlayback.getState().playing&&!useMediaPlayback.getState().loading;
+ const valid=()=>!maintaining&&!controller.signal.aborted&&useAuthStore.getState().phoneNumber===account&&useAuthStore.getState().sessionString===session&&useAuthStore.getState().isAuthenticated&&!useAppLockStore.getState().isLocked&&!document.hidden&&navigator.onLine&&useAutoDownload.getState().network===network&&cap(job)>0&&diskCacheAllowed(job.file)&&!useMediaPlayback.getState().playing&&!useMediaPlayback.getState().loading;
  try{
   assertMessageAllowed(useFileStore.getState().files,job.file.channelId,job.file.messageId);
   const {peer,segments}=await resolveDownloadSegments(job.file.channelId,job.file.messageId,{segments:job.file.segments});

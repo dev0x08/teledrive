@@ -321,6 +321,26 @@
       "saveFailed": "Không lưu được cấu hình tải tự động.",
       "cacheBudget": "Giới hạn cache",
       "budgetConfirm": "Đặt giới hạn cache {{size}} GB? Giảm giới hạn không tự xóa dữ liệu cũ. Khi đầy, tải đệm sẽ tạm dừng."
+    },
+    "cacheUsage": {
+      "title": "Sử dụng bộ nhớ đệm",
+      "cached": "Đã tải đệm",
+      "chart": "Tổng bộ nhớ đệm {{size}}",
+      "budgetUsed": "{{used}} / {{max}} cache",
+      "audio": "Nhạc",
+      "video": "Video",
+      "other": "Khác",
+      "clearAll": "Xóa hết bộ nhớ đệm {{size}}",
+      "clearSelected": "Xóa bộ nhớ đệm {{size}}",
+      "confirm": "Xóa {{size}} dữ liệu đã chọn trên thiết bị? Tệp gốc trên Telegram vẫn được giữ.",
+      "hint": "Chỉ xóa dữ liệu tải đệm. Tệp gốc Telegram vẫn được giữ và sẽ tải lại khi cần.",
+      "retention": "Tự động xóa media lưu đệm",
+      "saved": "Tin nhắn đã lưu",
+      "channel": "Kênh",
+      "never": "Không bao giờ",
+      "days_one": "{{count}} ngày",
+      "days_other": "{{count}} ngày",
+      "retentionHint": "Dọn tệp không được sử dụng trong khoảng thời gian đã chọn khi ứng dụng hoạt động."
     }
   },
   "about": {
