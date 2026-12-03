@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+vi.mock("@/lib/runtime/bridge", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/runtime/bridge")>(), isTauriRuntime: () => true }));
 
 import { useAppLockStore } from "../appLockStore";
 
@@ -69,6 +70,13 @@ describe("useAppLockStore", () => {
     const unlocked = await useAppLockStore.getState().unlockWithBiometrics();
     expect(unlocked).toBe(true);
     expect(useAppLockStore.getState().isLocked).toBe(false);
+  });
+
+  it("rejects unlock if the locked configuration is missing", async () => {
+    useAppLockStore.setState({ enabled: true, isLocked: true, mode: "custom_passcode", storedConfig: null });
+    expect((await useAppLockStore.getState().unlockWithPasscode("1234")).success).toBe(false);
+    expect(await useAppLockStore.getState().unlockWithBiometrics()).toBe(false);
+    expect(useAppLockStore.getState().isLocked).toBe(true);
   });
 
   it("sets custom PIN and verifies unlockWithPasscode", async () => {
