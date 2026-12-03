@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { useRef } from "react";
 import { OptionMenu } from "@/components/ui/option-menu";
 import { useAuthStore } from "@/stores/authStore";
+import { useAppLockStore } from "@/stores/appLockStore";
 import { useFileStore } from "@/stores/fileStore";
 import { useFolderPrivacy } from "@/lib/secure/folderPrivacy";
 import { useEncryptionStore } from "@/lib/secure/e2ee";
@@ -45,15 +46,23 @@ function CachePanel({account}:{account:string}){
  const gradient=bytes?categories.filter(c=>Boolean(breakdown?.[c.id])).map(c=>{const from=cursor;cursor+=100*(breakdown?.[c.id]??0)/bytes;return c.color+' '+from+'% '+cursor+'%';}).join(', '):'';
  const changeRetention=(k:keyof CacheRetention,v:string)=>{const days=Number(v);if(!RETENTION_DAYS.some(n=>n===days))return;const next={...retention,[k]:days};try{saveCacheRetention(account,next);setRetention(next);}catch{toast.error(t('storage.autoDownload.saveFailed'));}};
  const [clearing,setClearing]=useState(false);
- const [clearRequest,setClearRequest]=useState<{kinds:Kind[];bytes:number}|null>(null);
- const pendingClear=useRef<{kinds:Kind[];bytes:number}|null>(null);
+ const locked=useAppLockStore(s=>s.isLocked);
+ const session=useAuthStore(s=>s.sessionString);
+ const [clearRequest,setClearRequest]=useState<{kinds:Kind[];bytes:number;session:string|null}|null>(null);
+ const pendingClear=useRef<{kinds:Kind[];bytes:number;session:string|null}|null>(null);
  const clearBusy=useRef(false);
  const cancelClear=()=>{pendingClear.current=null;setClearRequest(null);};
  useEffect(()=>{const hide=()=>{if(document.hidden){pendingClear.current=null;setClearRequest(null);}};document.addEventListener('visibilitychange',hide);return()=>{pendingClear.current=null;document.removeEventListener('visibilitychange',hide);};},[]);
  const [starting,setStarting]=useState(false);
+ const [budgetRequest,setBudgetRequest]=useState<number|null>(null);
+ const [downloadRequest,setDownloadRequest]=useState<{source:string;files:TeleFile[];total:number;session:string|null}|null>(null);
+ useEffect(()=>{pendingClear.current=null;setClearRequest(null);setBudgetRequest(null);setDownloadRequest(null);},[locked,session]);
+ useEffect(()=>{const hide=()=>{if(document.hidden){setBudgetRequest(null);setDownloadRequest(null);}};document.addEventListener('visibilitychange',hide);return()=>document.removeEventListener('visibilitychange',hide);},[]);
+ const safe=()=>!document.hidden&&!useAppLockStore.getState().isLocked&&useAuthStore.getState().phoneNumber===account&&useAuthStore.getState().sessionString===session;
  const [refresh,setRefresh]=useState(0);
  const [budget,setBudget]=useState(()=>mediaBudget(account)/GIB);
- const changeBudget=(value:string)=>{const gb=Number(value);if(!CACHE_BUDGETS.some(v=>v===gb)||!window.confirm(t("storage.autoDownload.budgetConfirm",{size:gb})))return;try{setMediaBudget(account,gb);setBudget(gb);}catch{toast.error(t("storage.autoDownload.saveFailed"));}};
+ const changeBudget=(value:string)=>{const gb=Number(value);if(safe()&&CACHE_BUDGETS.some(v=>v===gb)&&gb!==budget)setBudgetRequest(gb);};
+ const confirmBudget=()=>{const gb=budgetRequest;setBudgetRequest(null);if(gb===null||!safe())return;try{setMediaBudget(account,gb);setBudget(gb);if(gb>budget&&useMediaPrefetch.getState().blocked)resumeMediaPrefetch();}catch{toast.error(t("storage.autoDownload.saveFailed"));}};
  useEffect(()=>{let alive=true;void loadBrowserCache(account).then(c=>{if(alive){setCache(c);setSource(c.selected&&Object.values(c.scans).some(scan=>scan.entries.some(e=>e.channelId===c.selected))?c.selected:"*");}});return()=>{alive=false;};},[account]);
  useEffect(()=>{let alive=true;let pending=false;
  const update=async()=>{if(pending)return;pending=true;try{const n=await invoke<Breakdown>("media_cache_breakdown",{account:cacheAccount(account)});if(alive)setBreakdown(n);}catch{}finally{pending=false;}};
@@ -80,14 +89,21 @@ function CachePanel({account}:{account:string}){
   return [...map.values()];
  },[cache,source,files,privacy,storageChannel,indexReady,account]);
  const total=eligible.reduce((n,f)=>n+f.size,0);
- const start=()=>{if(useAuthStore.getState().phoneNumber!==account||!eligible.length||starting||clearing||!window.confirm(t("drive:media.prefetchConfirm",{size:(total/GIB).toFixed(2)})))return;setStarting(true);try{enqueueMedia(account,source,eligible,true);setBudget(mediaBudget(account)/GIB);setRefresh(v=>v+1);}catch{toast.error(t("drive:media.prefetchBlocked"));}finally{setStarting(false);}};
+ const start=()=>{if(!safe()||!eligible.length||starting||clearing)return;setDownloadRequest({source,files:[...eligible],total,session});};
+ const confirmStart=()=>{const request=downloadRequest;setDownloadRequest(null);if(!request||!safe()||request.session!==session||starting||clearing)return;
+ // Recheck the current privacy-filtered candidates instead of trusting an old dialog.
+ const allowed=new Set(eligible.map(f=>JSON.stringify([f.channelId,f.messageId,f.size,f.uploadedAt,f.hash??""])));
+ const candidates=request.files.filter(f=>allowed.has(JSON.stringify([f.channelId,f.messageId,f.size,f.uploadedAt,f.hash??""]))&&diskCacheAllowed(f));
+ if(source!==request.source||!candidates.length)return;
+ setStarting(true);try{enqueueMedia(account,request.source,candidates,true);setBudget(mediaBudget(account)/GIB);setRefresh(v=>v+1);}catch{toast.error(t("drive:media.prefetchBlocked"));}finally{setStarting(false);}
+ };
  const requestClear=()=>{
- if(useAuthStore.getState().phoneNumber!==account||clearing||clearBusy.current||!selectedBytes||document.hidden)return;
- const request={kinds:[...selected],bytes:selectedBytes};pendingClear.current=request;setClearRequest(request);
+ if(!safe()||clearing||clearBusy.current||!selectedBytes)return;
+ const request={kinds:[...selected],bytes:selectedBytes,session};pendingClear.current=request;setClearRequest(request);
  };
  const clear=async()=>{
  const request=pendingClear.current;cancelClear();
- if(!request||useAuthStore.getState().phoneNumber!==account||clearBusy.current||document.hidden)return;
+ if(!request||!safe()||request.session!==session||clearBusy.current)return;
  clearBusy.current=true;setClearing(true);
  try{
   closeMedia();await removeCachedMedia(account,request.kinds);
@@ -120,7 +136,7 @@ function CachePanel({account}:{account:string}){
   <div className="flex items-center justify-between gap-2"><span className="text-xs text-muted-foreground">{t("storage.autoDownload.cacheBudget")}</span><OptionMenu label={t("storage.autoDownload.cacheBudget")} value={String(budget)} options={CACHE_BUDGETS.map(v=>({value:String(v),label:v+" GB"}))} onChange={changeBudget} disabled={clearing}/></div>
   {progress.files>0&&<div className="space-y-2"><div className="h-1.5 rounded-full bg-muted overflow-hidden"><div className="h-full bg-blue-500" style={{width:Math.min(100,progress.planned?progress.cached/progress.planned*100:0)+"%"}}/></div><div className="flex items-center gap-2"><p className="flex-1 text-xs text-muted-foreground">{t(progress.blocked?"drive:media.prefetchBlocked":progress.running?"drive:media.prefetchRunning":"drive:media.prefetchProgress",{done:progress.finished,total:progress.files,size:(progress.cached/GIB).toFixed(2)})}</p>{hasPending&&<Button variant="outline" size="sm" disabled={clearing} onClick={stopped?resumeMediaPrefetch:pauseMediaPrefetch}>{stopped?<Play className="size-4"/>:<Pause className="size-4"/>}{t(stopped?"storage.compact.cacheResume":"drive:media.pause")}</Button>}</div></div>}
   <div className="border-t border-border pt-3 space-y-2"><div className="flex items-center justify-between gap-2"><span className="text-xs text-muted-foreground">{t("storage.compact.cacheSource")}</span><OptionMenu label={t("storage.compact.cacheSource")} value={options.some(o=>o.value===source)?source:"*"} options={options} onChange={setSource} disabled={clearing||starting} className="max-w-[65%]"/></div><Button variant="outline" className="w-full rounded-xl min-h-10 gap-2" disabled={!eligible.length||clearing||starting} onClick={start}><Download className="size-4"/>{t("drive:media.prefetchAll")}</Button><p className="text-xs text-muted-foreground">{eligible.length?t("storage.compact.cacheEstimate",{count:eligible.length,size:format(total)}):t("storage.compact.cacheNoSource")}</p></div>
-  <Dialog open={Boolean(clearRequest)} onOpenChange={open=>{if(!open)cancelClear();}}>
+  <Dialog open={Boolean(clearRequest)&&!locked} onOpenChange={open=>{if(!open)cancelClear();}}>
    <DialogContent className="max-w-[340px] rounded-2xl" showCloseButton={false}>
     <DialogHeader><DialogTitle>{t("storage.cacheUsage.clearTitle")}</DialogTitle><DialogDescription>{t("storage.cacheUsage.confirm",{size:format(clearRequest?.bytes??0)})}</DialogDescription></DialogHeader>
     <DialogFooter className="!grid grid-cols-2 gap-2">
@@ -129,5 +145,18 @@ function CachePanel({account}:{account:string}){
     </DialogFooter>
    </DialogContent>
   </Dialog>
- </section>;
+  <Dialog open={budgetRequest!==null&&!locked} onOpenChange={open=>{if(!open)setBudgetRequest(null);}}>
+   <DialogContent className="max-w-[340px] rounded-2xl" showCloseButton={false}>
+    <DialogHeader><DialogTitle>{t("storage.autoDownload.cacheBudget")}</DialogTitle><DialogDescription>{t("storage.autoDownload.budgetConfirm",{size:budgetRequest??budget})}</DialogDescription></DialogHeader>
+    <DialogFooter className="!grid grid-cols-2 gap-2"><Button type="button" variant="outline" onClick={()=>setBudgetRequest(null)}>{t("storage.cacheUsage.cancel")}</Button><Button type="button" onClick={confirmBudget}>{t("storage.cacheUsage.apply")}</Button></DialogFooter>
+   </DialogContent>
+  </Dialog>
+  <Dialog open={Boolean(downloadRequest)&&!locked} onOpenChange={open=>{if(!open)setDownloadRequest(null);}}>
+   <DialogContent className="max-w-[340px] rounded-2xl" showCloseButton={false}>
+    <DialogHeader><DialogTitle>{t("drive:media.prefetchAll")}</DialogTitle><DialogDescription>{t("drive:media.prefetchConfirm",{size:((downloadRequest?.total??0)/GIB).toFixed(2)})}</DialogDescription></DialogHeader>
+    {(downloadRequest?.total??0)>budget*GIB&&<p className="text-xs text-amber-600 dark:text-amber-400">{t("storage.cacheUsage.largeDownload",{size:format(budget*GIB)})}</p>}
+    <DialogFooter className="!grid grid-cols-2 gap-2"><Button type="button" variant="outline" onClick={()=>setDownloadRequest(null)}>{t("storage.cacheUsage.cancel")}</Button><Button type="button" onClick={confirmStart}>{t("storage.cacheUsage.download")}</Button></DialogFooter>
+   </DialogContent>
+  </Dialog>
+ </section>
 }

@@ -62,7 +62,7 @@ export function enqueueMedia(account:string,source:string,files:TeleFile[],full=
  save(account,q);update(account,q);verifyRequested=true;if(full){paused=false;useMediaPrefetch.setState({blocked:false,paused:false});}void tick();
 }
 export function pauseMediaPrefetch(){paused=true;useMediaPrefetch.setState({paused:true});running?.abort();}
-export function resumeMediaPrefetch(){paused=false;useMediaPrefetch.setState({blocked:false,paused:false});void tick();}
+export function resumeMediaPrefetch(){verifyRequested=true;paused=false;useMediaPrefetch.setState({blocked:false,paused:false});void tick();}
 export async function resetMediaPrefetch(account:string){pauseMediaPrefetch();await activeJob?.catch(()=>{});localStorage.removeItem("td-media-full:"+cacheAccount(account));save(account,empty());update(account);useMediaPrefetch.setState({blocked:false});}
 export const RETENTION_DAYS=[0,1,3,7,30,90] as const;
 export type CacheRetention={saved:number;channel:number};
