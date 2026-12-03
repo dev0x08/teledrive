@@ -15,7 +15,7 @@ import { useFileStore } from "@/stores/fileStore";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
 type Channel = { id: string; title: string };
-type Entry = { channelId: string; id: number; name: string; size: number; kind: string; date: number };
+type Entry = { managed: boolean; channelId: string; id: number; name: string; size: number; kind: string; date: number };
 const filters = ["all", "documents", "images", "video", "audio", "archives", "apps", "other"] as const;
 type Filter = typeof filters[number];
 function category(e: Entry): Exclude<Filter, "all"> {
@@ -30,6 +30,9 @@ function category(e: Entry): Exclude<Filter, "all"> {
   return "other";
 }
 function toEntry(m: any, channelId: string): Entry | null {
+  const caption = typeof m.message === "string" ? m.message : "";
+  const managed = caption.startsWith("teledrive_file:");
+  if (!managed && /^(?:teledrive[_:-]|\{\s*"teledrive_)/i.test(caption)) return null;
   const doc = m.media?.document;
   const photo = m.media?.photo;
   if (!doc && !photo) return null;
@@ -38,7 +41,7 @@ function toEntry(m: any, channelId: string): Entry | null {
   const mime = doc?.mimeType || (photo ? "image/jpeg" : "application/octet-stream");
   const name = doc?.attributes?.find((a: any) => typeof a.fileName === "string")?.fileName
     || (photo ? `photo-${id}.jpg` : `file-${id}`);
-  return { channelId, id, name, size: Number(doc?.size || m.file?.size || 0), kind: mime, date: Number(m.date || 0) };
+  return { managed, channelId, id, name, size: Number(doc?.size || m.file?.size || 0), kind: mime, date: Number(m.date || 0) };
 }
 
 export default function ChannelBrowserPage() {
@@ -50,6 +53,7 @@ export default function ChannelBrowserPage() {
   const storageChannel=useEncryptionStore(s=>s.activeChannelId);
   const indexReady=useFileStore(s=>s.indexLoadState==="ready");
   const knownMessages=useMemo(()=>new Set(driveFiles.flatMap(f=>[f.messageId,...(f.segments??[]).map(s=>s.messageId)].map(id=>canonicalChannelId(f.channelId)+":"+id))),[driveFiles]);
+  const managedFiles = useMemo(()=>new Map(driveFiles.map(f=>[canonicalChannelId(f.channelId)+":"+f.messageId,f])),[driveFiles]);
   const [syncingTags,setSyncingTags]=useState(false);
   const [tags, setTags] = useState<Record<string, string>>({});
   const [tagFilter, setTagFilter] = useState("");
@@ -73,11 +77,21 @@ export default function ChannelBrowserPage() {
     catch{toast.error(t("smart.tagsSyncFailed"));}
     finally{setSyncingTags(false);}
   };
+  const downloadEntry = async (e: Entry) => {
+    const latest=useFileStore.getState().files;
+    assertMessageAllowed(latest,e.channelId,e.id);
+    const f=latest.find(f=>canonicalChannelId(f.channelId)===e.channelId && f.messageId===e.id);
+    if(e.managed && !f) { toast.error(t("smart.managedUnavailable")); return; }
+    await downloadFileFromTelegram(e.channelId,e.id,f?.name??e.name,undefined,f?{segments:f.segments,enc:f.enc,plainSize:f.enc?.plainSize??f.size}:undefined);
+  };
   const copyFile = async () => {
     if (!copyEntry || !destination || copying || destination === copyEntry.channelId) return;
     setCopying(true);
     try {
-      assertMessageAllowed(driveFiles,copyEntry.channelId,copyEntry.id);
+      const latest=useFileStore.getState().files;
+      assertMessageAllowed(latest,copyEntry.channelId,copyEntry.id);
+      const f=latest.find(f=>canonicalChannelId(f.channelId)===copyEntry.channelId&&f.messageId===copyEntry.id);
+      if(copyEntry.managed || f?.enc || (f?.segments?.length??0)>1) { toast.error(t("smart.managedCopy")); return; }
       const client = getClient();
       const fromPeer = await client.getInputEntity(copyEntry.channelId);
       const toPeer = await client.getInputEntity(destination);
@@ -167,13 +181,13 @@ export default function ChannelBrowserPage() {
     return new Set([...hashes.values()].filter(g => new Set(g).size > 1).flat());
   }, [driveFiles]);
   const visible = useMemo(() => entries.filter(e =>
-    !privacy.error && !blockedMessages.has(entryKey(e)) &&
+    !privacy.error && !blockedMessages.has(entryKey(e)) && (!e.managed || managedFiles.has(entryKey(e)) || !privacy.roots.length) &&
     (!privacy.roots.length || (storageChannel && (canonicalChannelId(storageChannel)!==e.channelId || (indexReady && knownMessages.has(entryKey(e)))))) &&
     (filter === "all" || category(e) === filter) &&
     (!tagFilter || tags[entryKey(e)] === tagFilter) &&
     (!duplicates || duplicateKeys.has(entryKey(e)) || exactDuplicateKeys.has(entryKey(e))) &&
-    e.name.toLowerCase().includes(query.trim().toLowerCase())
-  ), [entries, filter, query, tagFilter, tags, duplicates, duplicateKeys, exactDuplicateKeys,blockedMessages,privacy.error,privacy.roots,storageChannel,indexReady,knownMessages]);
+    (managedFiles.get(entryKey(e))?.name??e.name).toLowerCase().includes(query.trim().toLowerCase())
+  ), [entries, filter, query, tagFilter, tags, duplicates, duplicateKeys, exactDuplicateKeys,blockedMessages,privacy.error,privacy.roots,storageChannel,indexReady,knownMessages,managedFiles]);
   const tagOptions=["personal","work","important"].map(v=>({value:v,label:t("smart."+v),className:v==="important"?"text-red-600 dark:text-red-300":v==="work"?"text-green-600 dark:text-green-300":"text-blue-600 dark:text-blue-300"}));
   return <section className="p-4 space-y-4">
     <h1 className="text-xl font-bold flex items-center gap-2"><Radio className="size-5"/>{t("channels.title")}</h1>
@@ -202,13 +216,13 @@ export default function ChannelBrowserPage() {
     {channel && !busy && !error && visible.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">{t("channels.noMatches")}</p>}
     <div className="divide-y divide-border rounded-xl border border-border bg-card">
     {visible.map(e => <div key={entryKey(e)} className="flex flex-wrap items-center gap-3 p-3">
-      <File className="size-5 shrink-0"/><div className="min-w-0 flex-1"><p className="break-all text-sm font-medium">{e.name}</p><p className="text-xs text-muted-foreground">{e.kind} · #{e.id}{e.size > 0 ? ` · ${(e.size / 1048576).toFixed(2)} MB` : ""}</p></div>
-      <Button variant="ghost" size="icon" aria-label={t("channels.download")} onClick={() => { void downloadFileFromTelegram(e.channelId, e.id, e.name).catch(err => toast.error(String(err))); }}><Download className="size-5"/></Button>
+      <File className="size-5 shrink-0"/><div className="min-w-0 flex-1"><p className="break-all text-sm font-medium">{managedFiles.get(entryKey(e))?.name??e.name}</p><p className="text-xs text-muted-foreground">{e.kind} · #{e.id}{e.size > 0 ? ` · ${(e.size / 1048576).toFixed(2)} MB` : ""}</p></div>
+      <Button variant="ghost" size="icon" aria-label={t("channels.download")} onClick={() => { void downloadEntry(e).catch(err => toast.error(String(err))); }}><Download className="size-5"/></Button>
       <div className="basis-full flex flex-wrap gap-2 items-center">
         <span className="text-xs text-muted-foreground">{channels.find(c=>c.id===e.channelId)?.title}</span>
         {exactDuplicateKeys.has(entryKey(e)) ? <span className="text-xs text-amber-700 dark:text-amber-300">{t("smart.exact")}</span> : duplicateKeys.has(entryKey(e)) ? <span className="text-xs text-amber-700 dark:text-amber-300">{t("smart.suspected")}</span> : null}
         <OptionMenu label={t("smart.tags")} value={tags[entryKey(e)]||""} disabled={syncingTags} onChange={v=>changeTag(e,v)} options={[{value:"",label:t("smart.noTag")},...tagOptions]}/>
-        <Button size="sm" variant="outline" onClick={()=>{setCopyEntry(e);setDestination("");}}>{t("smart.copy")}</Button>
+        <Button size="sm" variant="outline" disabled={e.managed||Boolean(managedFiles.get(entryKey(e))?.enc)||(managedFiles.get(entryKey(e))?.segments?.length??0)>1} onClick={()=>{setCopyEntry(e);setDestination("");}}>{t("smart.copy")}</Button>
       </div>
     </div>)}
     </div>

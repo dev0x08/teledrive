@@ -206,6 +206,8 @@
     "syncingTags": "Đang đồng bộ thẻ",
     "syncTagsConfirm": "Đồng bộ mã kênh, mã tin nhắn và thẻ màu qua Tin nhắn đã lưu của bạn trên Telegram? Không gửi tên hoặc nội dung tệp.",
     "tagsSynced": "Đã đồng bộ thẻ",
-    "tagsSyncFailed": "Đồng bộ thẻ chưa hoàn tất. Thay đổi cục bộ vẫn được giữ."
+    "tagsSyncFailed": "Đồng bộ thẻ chưa hoàn tất. Thay đổi cục bộ vẫn được giữ.",
+    "managedUnavailable": "Tệp TeleDrive chưa có trong chỉ mục. Hãy đồng bộ hoặc khôi phục Drive trước.",
+    "managedCopy": "Không chuyển tiếp trực tiếp tệp được quản lý, mã hóa hoặc chia phần. Hãy dùng chức năng tải xuống đúng định dạng."
   }
 }

@@ -206,6 +206,8 @@
     "syncingTags": "Syncing tags",
     "syncTagsConfirm": "Sync channel IDs, message IDs and color tags through your own Telegram Saved Messages? Filenames and file contents are not sent.",
     "tagsSynced": "Tags synchronized",
-    "tagsSyncFailed": "Tag sync incomplete. Local changes have been kept."
+    "tagsSyncFailed": "Tag sync incomplete. Local changes have been kept.",
+    "managedUnavailable": "This TeleDrive file is not indexed. Sync or recover Drive first.",
+    "managedCopy": "Managed, encrypted or segmented files cannot be directly forwarded. Download the file using its correct format."
   }
 }
