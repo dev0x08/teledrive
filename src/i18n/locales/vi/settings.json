@@ -369,7 +369,12 @@
       "5m": "Sau 5 phút không hoạt động (Khuyên dùng)",
       "15m": "Sau 15 phút không hoạt động",
       "1h": "Sau 1 giờ không hoạt động",
-      "never": "Không bao giờ (Chỉ khóa thủ công)"
+      "never": "Không bao giờ (Chỉ khóa thủ công)",
+      "backgroundImmediate": "Ngay khi thoát ứng dụng",
+      "background5": "Sau 5 phút",
+      "background10": "Sau 10 phút",
+      "background30": "Sau 30 phút",
+      "backgroundDesc": "Tự động khóa sau khi rời ứng dụng trong khoảng thời gian đã chọn."
     },
     "options": {
       "lockOnMinimize": "Khóa khi thu nhỏ",
