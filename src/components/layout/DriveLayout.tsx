@@ -900,7 +900,7 @@ export default function DriveLayout() {
         >
           <IndexLoadBanner />
           {/* Mobile FAB */}
-          {isMobile && <NewActionButton isFab />}
+          {isMobile && location.pathname !== "/drive/transfers" && <NewActionButton isFab />}
           {/* Pull to refresh spinner */}
           {(pullProgress > 0 || isRefreshing) && (
             <div
