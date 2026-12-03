@@ -27,7 +27,7 @@ export function canStreamMedia(file:TeleFile){return isTauriRuntime()&&!file.enc
 function allowed(s:NonNullable<typeof active>){
  const auth=useAuthStore.getState();
  if(!auth.isAuthenticated||auth.phoneNumber!==s.account||auth.sessionString!==s.session||useAppLockStore.getState().isLocked||fileBlocked(s.file))return false;
- try{assertMessageAllowed(useFileStore.getState().files,s.file.channelId,s.file.messageId);return true;}catch{return false;}
+ try{const files=useFileStore.getState().files;assertMessageAllowed(files,s.file.channelId,s.file.messageId);const current=files.find(f=>f.id===s.file.id);if(current?.enc||current?.trashed)return false;return true;}catch{return false;}
 }
 function dispose(){const s=active;active=null;if(s){s.abort.abort();void invoke("stop_media_stream",{token:s.token}).catch(()=>{});}}
 export function closeMedia(){generation++;dispose();useMediaPlayback.setState(initial);}

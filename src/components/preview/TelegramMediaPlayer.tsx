@@ -8,7 +8,7 @@ function stamp(n:number){const s=Math.max(0,Math.floor(Number.isFinite(n)?n:0));
 export default function TelegramMediaPlayer(){
  const {t}=useTranslation("drive");const state=useMediaPlayback();const el=useRef<HTMLMediaElement|null>(null);
  useEffect(()=>watchMediaPrivacy(),[]);
- useEffect(()=>{if(!state.file||state.kind!=="audio"||!("mediaSession" in navigator))return;const session=navigator.mediaSession;session.metadata=new MediaMetadata({title:state.file.name,artist:"TeleDrive"});session.setActionHandler("play",()=>{void el.current?.play().catch(()=>{});});session.setActionHandler("pause",()=>el.current?.pause());return()=>{session.metadata=null;session.setActionHandler("play",null);session.setActionHandler("pause",null);};},[state.file,state.kind]);
+ useEffect(()=>{if(!state.file||state.kind!=="audio"||!("mediaSession" in navigator))return;const session=navigator.mediaSession;try{session.metadata=new MediaMetadata({title:state.file.name,artist:"TeleDrive"});}catch{/* Optional platform API */}try{session.setActionHandler("play",()=>{void el.current?.play().catch(()=>{});});}catch{}try{session.setActionHandler("pause",()=>el.current?.pause());}catch{}return()=>{try{session.metadata=null;session.setActionHandler("play",null);session.setActionHandler("pause",null);}catch{/* Optional platform API */}};},[state.file,state.kind]);
  useEffect(()=>{if(state.url&&el.current){el.current.playbackRate=state.rate;void el.current.play().catch(()=>{});}},[state.url]);
  useEffect(()=>{if(!state.toggleRequest||!el.current)return;const m=el.current;if(m.paused)void m.play().catch(()=>{});else m.pause();},[state.toggleRequest]);
  if(!state.file)return null;

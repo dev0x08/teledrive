@@ -206,13 +206,14 @@ interface Props {
   file: TeleFile | null;
   initialEditMode?: boolean;
   readOnly?: boolean;
+  onNavigatePhoto?: (direction: -1|1)=>void;
   onClose: () => void;
   onFileUpdate?: (updated: TeleFile) => void;
 }
 
 // ─── Component ────────────────────────────────────────────────────────────
 
-export function FilePreviewModal({ file, initialEditMode = false, readOnly = false, onClose, onFileUpdate }: Props) {
+export function FilePreviewModal({ file, initialEditMode = false, readOnly = false, onClose, onFileUpdate, onNavigatePhoto }: Props) {
   const { t } = useTranslation("preview");
   const isDark = useDarkMode();
 
@@ -611,9 +612,11 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
       t[1].clientY - t[0].clientY
     );
 
+  const gallerySwipe=useRef<{x:number;y:number}|null>(null);
   const handleTouchStart = useCallback((e: React.TouchEvent) => {
     e.preventDefault();
     const ts = touchStateRef.current;
+    gallerySwipe.current=onNavigatePhoto&&zoom<=1&&e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null;
     if (e.touches.length === 1) {
       ts.mode = "pan";
       ts.lastX = e.touches[0].clientX;
@@ -632,13 +635,14 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
       setZoom(z => { ts.lastZoom = z; return z; });
       setPan(p => { ts.lastPan = p; return p; });
     }
-  }, []);
+  }, [onNavigatePhoto,zoom]);
 
   const handleTouchMove = useCallback((e: React.TouchEvent) => {
     e.preventDefault();
     const ts = touchStateRef.current;
 
     if (ts.mode === "pan" && e.touches.length === 1) {
+      if(gallerySwipe.current)return;
       const dx = e.touches[0].clientX - ts.lastX;
       const dy = e.touches[0].clientY - ts.lastY;
       ts.lastX = e.touches[0].clientX;
@@ -663,6 +667,9 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
 
   const handleTouchEnd = useCallback((e: React.TouchEvent) => {
     if (e.touches.length === 0) {
+      const start=gallerySwipe.current;gallerySwipe.current=null;
+      const touch=e.changedTouches[0];
+      if(start&&touch&&Math.abs(touch.clientX-start.x)>65&&Math.abs(touch.clientY-start.y)<60)onNavigatePhoto?.(touch.clientX<start.x?1:-1);
       touchStateRef.current.mode = "none";
       setIsDragging(false);
     } else if (e.touches.length === 1) {
@@ -671,7 +678,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
       touchStateRef.current.lastX = e.touches[0].clientX;
       touchStateRef.current.lastY = e.touches[0].clientY;
     }
-  }, []);
+  }, [onNavigatePhoto]);
 
   // ── Theme-derived surface colors (Google Drive Material 3) ───────────────
   const colors = useMemo(() => isDark ? {

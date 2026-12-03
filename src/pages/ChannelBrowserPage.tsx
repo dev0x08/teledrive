@@ -276,6 +276,7 @@ function ChannelBrowserContent({account}:{account:string}) {
     (!duplicates || duplicateKeys.has(entryKey(e)) || exactDuplicateKeys.has(entryKey(e))) &&
     (managedFiles.get(entryKey(e))?.name??e.name).toLowerCase().includes(query.trim().toLowerCase())
   ), [entries, filter, query, tagFilter, tags, duplicates, duplicateKeys, exactDuplicateKeys,blockedMessages,privacy.error,privacy.roots,storageChannel,indexReady,knownMessages,managedFiles]);
+  const navigatePhoto=(direction:-1|1)=>{if(!preview)return;const photos=visible.filter(e=>category(e)==="images");const index=photos.findIndex(e=>canonicalChannelId(preview.channelId)===e.channelId&&preview.messageId===e.id);if(index>=0&&photos[index+direction])previewEntry(photos[index+direction]);};
   const channelTitle=(id:string)=>id==="me"?t("channels.savedMessages"):channels.find(c=>c.id===id)?.title??id;
   const tagOptions=["personal","work","important"].map(v=>({value:v,label:t("smart."+v),className:v==="important"?"text-red-600 dark:text-red-300":v==="work"?"text-green-600 dark:text-green-300":"text-blue-600 dark:text-blue-300"}));
   if(!hydrated)return <div className="p-6 flex justify-center"><Loader2 className="animate-spin size-6"/></div>;
@@ -340,6 +341,6 @@ function ChannelBrowserContent({account}:{account:string}) {
         <Button disabled={!destination||copying} onClick={()=>void copyFile()}>{t("smart.copy")}</Button>
       </DialogContent>
     </Dialog>
-    {preview&&!appLocked&&createPortal(<FilePreviewModal key={preview.id} file={preview} readOnly onClose={()=>setPreview(null)}/>,document.body)}
+    {preview&&!appLocked&&createPortal(<FilePreviewModal key={preview.id} file={preview} readOnly onNavigatePhoto={preview.mime.startsWith("image/")?navigatePhoto:undefined} onClose={()=>setPreview(null)}/>,document.body)}
   </section>;
 }

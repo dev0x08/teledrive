@@ -27,11 +27,11 @@ async function thumbnail(account:string,channelId:string,messageId:number):Promi
   const peer=await client.getInputEntity(channelId);const message=(await client.getMessages(peer,{ids:[messageId]}))[0];
   check();if(!message?.media)return null;
   // Only fetch a Telegram thumbnail, never the original full-size video/photo.
-  const media=message.media as {document?:{thumbs?:{type?:string;className?:string;size?:number}[]};photo?:{sizes?:{type?:string;className?:string;size?:number}[]}};
+  const media=message.media as unknown as {document?:{thumbs?:{type?:string;className?:string;size?:number}[]};photo?:{sizes?:{type?:string;className?:string;size?:number}[]}};
   const sizes=media.document?.thumbs??media.photo?.sizes??[];
   const usable=sizes.filter(x=>x.type&&x.className!=="PhotoSizeEmpty"&&x.className!=="PhotoPathSize"&&x.className!=="PhotoStrippedSize"&&(Number(x.size)||0)<=512*1024);
   if(!usable.length)return null;
-  const thumb=usable[usable.length-1].type!;
+  const thumb=sizes.indexOf(usable[usable.length-1]);
   const raw=await client.downloadMedia(message,{thumb});
   check();if(!raw||typeof raw==="string"||!raw.byteLength||raw.byteLength>512*1024)return null;
   const bytes=new Uint8Array(raw);

@@ -1,3 +1,4 @@
+import { canStreamMedia, playMedia } from "@/lib/telegram/mediaPlayback";
 import { useFolderPrivacy, fileBlocked, folderMutationBlocked } from "@/lib/secure/folderPrivacy";
 import { Outlet, Link, useNavigate, useLocation } from "react-router-dom";
 import { logger } from "@/lib/logger";
@@ -426,6 +427,7 @@ export default function DriveLayout() {
     const handlePreviewTrigger = (e: Event) => {
       const file = (e as CustomEvent).detail as TeleFile;
       if (file && !fileBlocked(file)) {
+        if(!file.offline && canStreamMedia(file) && playMedia(file)){setPreviewFile(null);return;}
         setPreviewInitialEditMode(false);
         setPreviewFile(file);
         window.history.pushState({ modal: "preview" }, "");
