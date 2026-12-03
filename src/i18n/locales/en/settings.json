@@ -30,6 +30,22 @@
     "loggingOut": "Logging out…"
   },
   "account": {
+    "compact": {
+      "connected": "Connected to Telegram",
+      "storage": "Cloud storage",
+      "linkedChannel": "Linked Telegram channel",
+      "noChannel": "Channel not identified",
+      "storageHint": "Stores your TeleDrive files",
+      "advanced": "Advanced details",
+      "keepChannel": "Keep the channel and its pinned index messages to preserve your data.",
+      "explanation": "TeleDrive uses a Telegram channel to store uploads and sync folders across devices.",
+      "logout": "Sign out",
+      "connectHint": "Connect Telegram to use your storage.",
+      "copyFailed": "Could not copy the channel ID.",
+      "relink": "Reset channel link",
+      "relinkDescription": "Clear the local link so TeleDrive can rediscover the channel on restart.",
+      "relinkWarning": "Original Telegram files are not deleted or moved. The same channel may be rediscovered; use only to troubleshoot linking."
+    },
     "title": "Telegram Account",
     "description": "Manage your connected Telegram credentials and cloud storage channel.",
     "notConnected": {

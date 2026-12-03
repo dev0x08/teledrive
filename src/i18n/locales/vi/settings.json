@@ -30,6 +30,22 @@
     "loggingOut": "Đang đăng xuất…"
   },
   "account": {
+    "compact": {
+      "connected": "Đã kết nối Telegram",
+      "storage": "Lưu trữ đám mây",
+      "linkedChannel": "Kênh Telegram đã liên kết",
+      "noChannel": "Chưa xác định kênh",
+      "storageHint": "Nơi lưu tệp của TeleDrive",
+      "advanced": "Thông tin nâng cao",
+      "keepChannel": "Không xóa kênh hoặc tin nhắn chỉ mục được ghim nếu muốn giữ dữ liệu.",
+      "explanation": "TeleDrive dùng kênh Telegram để lưu tệp tải lên và đồng bộ thư mục giữa các thiết bị.",
+      "logout": "Đăng xuất",
+      "connectHint": "Kết nối Telegram để sử dụng kho lưu trữ của bạn.",
+      "copyFailed": "Không thể sao chép ID kênh.",
+      "relink": "Đặt lại liên kết kênh",
+      "relinkDescription": "Xóa cấu hình liên kết cục bộ để TeleDrive tìm lại kênh khi khởi động.",
+      "relinkWarning": "Không xóa tệp gốc trên Telegram. Không chuyển tệp sang kênh khác. Kênh cũ có thể được tìm lại; hãy chỉ dùng khi gặp lỗi liên kết."
+    },
     "title": "Tài khoản Telegram",
     "description": "Quản lý thông tin kết nối Telegram và kênh lưu trữ đám mây.",
     "notConnected": {
