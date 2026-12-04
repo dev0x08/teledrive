@@ -9,6 +9,7 @@ import { useFileStore } from "@/stores/fileStore";
 import { useTransferStore } from "@/stores/transferStore";
 import { useAuthStore } from "@/stores/authStore";
 import { useLocalHistory, clearHistory } from "@/hooks/useLocalHistory";
+import { transferFileType } from "@/lib/transfer/historyMetadata";
 import { setUploadPaused, retryUploadItem } from "@/lib/upload/uploadManager";
 import { pauseDownload, resumeDownload, cancelDownload, downloadFileFromTelegram } from "@/lib/telegram/downloader";
 import { canonicalChannelId } from "@/lib/telegram/peerId";
@@ -24,7 +25,7 @@ function bytes(n:number){
 function time(s:number){const n=Math.max(0,Math.ceil(s));return n<60?n+"s":Math.floor(n/60)+"m "+(n%60)+"s";}
 type Direction="all"|"upload"|"download";
 type Action={label:string;icon:typeof Pause;run:()=>void};
-type Row={id:string;name:string;kind:"upload"|"download";size:number;received:number;progress:number;status:string;speed?:number;eta?:number;error?:string;actions:Action[]};
+type Row={id:string;name:string;mime?:string;kind:"upload"|"download";size:number;received:number;progress:number;status:string;speed?:number;eta?:number;error?:string;actions:Action[]};
 export default function TransferCenterPage(){
  const {t,i18n}=useTranslation("drive");
  const account=useAuthStore(s=>s.phoneNumber);
@@ -36,7 +37,7 @@ export default function TransferCenterPage(){
  const [direction,setDirection]=useState<Direction>("all");
  const rows:Row[]=[
  ...uploads.filter(x=>x.status!=="done").map(x=>({
-  id:"upload:"+x.id,name:x.name,kind:"upload" as const,size:x.size,received:x.uploadedBytes??0,progress:x.progress,status:x.paused?"paused":x.status,speed:x.paused?undefined:x.speed,eta:x.paused?undefined:x.eta,error:x.error,
+  id:"upload:"+x.id,name:x.name,mime:x.mime||x.file?.type,kind:"upload" as const,size:x.size,received:x.uploadedBytes??0,progress:x.progress,status:x.paused?"paused":x.status,speed:x.paused?undefined:x.speed,eta:x.paused?undefined:x.eta,error:x.error,
   actions:[
    ...(x.status==="pending"||x.status==="uploading"?[{label:t(x.paused?"transfers.resume":"transfers.pause"),icon:x.paused?Play:Pause,run:()=>{setUploadPaused(x.id,!x.paused);}}]:[]),
    ...(x.status==="error"?[{label:t("upload.retry"),icon:RefreshCw,run:()=>{retryUploadItem(x.id);}}]:[]),
@@ -44,7 +45,7 @@ export default function TransferCenterPage(){
   ]
  })),
  ...downloads.filter(x=>x.status!=="done"&&x.status!=="cancelled").map(x=>({
-  id:"download:"+x.id,name:x.name,kind:"download" as const,size:x.size,received:x.receivedBytes,progress:x.progress,status:x.status,speed:x.status==="paused"?undefined:x.speed,eta:x.status==="paused"?undefined:x.eta,error:x.error,
+  id:"download:"+x.id,name:x.name,mime:x.mime,kind:"download" as const,size:x.size,received:x.receivedBytes,progress:x.progress,status:x.status,speed:x.status==="paused"?undefined:x.speed,eta:x.status==="paused"?undefined:x.eta,error:x.error,
   actions:[
    ...(x.status==="downloading"||x.status==="paused"?[{label:t(x.status==="paused"?"transfers.resume":"transfers.pause"),icon:x.status==="paused"?Play:Pause,run:()=>{if(x.status==="paused")resumeDownload(x.id);else pauseDownload(x.id);}}]:[]),
    ...(x.status==="error"&&x.messageId>0?[{label:t("transfers.retry"),icon:RefreshCw,run:()=>{const file=useFileStore.getState().files.find(f=>canonicalChannelId(f.channelId)===canonicalChannelId(x.channelId)&&f.messageId===x.messageId);if(!file){toast.info(t("transferCenter.retrySource"));return;}void downloadFileFromTelegram(file.channelId,file.messageId,file.name,undefined,{segments:file.segments,enc:file.enc,plainSize:file.enc?.plainSize??file.size}).then(()=>useTransferStore.getState().removeDownload(x.id)).catch(()=>toast.error(t("transferCenter.retryFailed")));}}]:[]),
@@ -57,6 +58,12 @@ export default function TransferCenterPage(){
  const filtered=rows.filter(r=>direction==="all"||r.kind===direction);
  const records=history.filter(r=>direction==="all"||r.kind===direction);
  const status=(s:string)=>t("transferCenter.states."+s);
+ const fileType=(name?:string,mime?:string)=>{
+  const type=transferFileType(name,mime);
+  if(!type)return t("transferCenter.unknownType");
+  return t("transferCenter.fileTypes."+type.category)+(type.format?" ("+type.format+")":"");
+ };
+ const directionLabel=(kind:string)=>t(kind==="upload"?"transfers.uploads":"transfers.downloads");
  const empty=(isHistory:boolean)=><div className="rounded-2xl border border-border bg-card px-4 py-12 flex flex-col items-center gap-3 text-center"><div className="size-14 rounded-2xl bg-muted flex items-center justify-center text-muted-foreground">{isHistory?<History className="size-7"/>:<ArrowDownUp className="size-7"/>}</div><p className="text-sm font-medium">{t(isHistory?"transferCenter.emptyHistory":"transferCenter.emptyCurrent")}</p></div>;
  return <section className="p-4 sm:p-6 space-y-4 max-w-3xl mx-auto">
   <header className="flex items-center justify-between"><h1 className="text-xl font-semibold">{t("smart.transfers")}</h1>{view==="history"&&<Button size="icon" variant="ghost" disabled={!history.length} aria-label={t("settings:security.advanced.clearHistory")} type="button" onClick={()=>{if(account)confirmation.request({title:t("settings:security.advanced.clearHistory"),description:t("settings:security.advanced.clearConfirm"),label:t("settings:security.advanced.clearHistory"),run:()=>{try{clearHistory(account,"transfer");}catch{toast.error(t("transferCenter.clearFailed"));}}});}}><Trash2 className="size-5"/></Button>}</header>
@@ -67,12 +74,22 @@ export default function TransferCenterPage(){
   <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1" role="group" aria-label={t("smart.transfers")}>{(["current","history"] as const).map(v=><button key={v} type="button" aria-pressed={view===v} onClick={()=>setView(v)} className={cn("min-h-10 rounded-lg flex items-center justify-center gap-2 text-sm font-medium transition-colors",view===v?"bg-background shadow-sm text-foreground":"text-muted-foreground")}>{v==="current"?<Clock className="size-4"/>:<History className="size-4"/>}{t("transferCenter."+v)}</button>)}</div>
   <div className="flex gap-2 flex-wrap" role="group" aria-label={t("transferCenter.filter")}>{(["all","upload","download"] as const).map(d=><Button key={d} size="sm" variant={direction===d?"default":"outline"} className="rounded-full min-h-9" aria-pressed={direction===d} onClick={()=>setDirection(d)}>{t(d==="all"?"transferCenter.all":d==="upload"?"transfers.uploads":"transfers.downloads")}</Button>)}</div>
   {view==="current"?(filtered.length?<div className="space-y-3">{filtered.map(r=><article key={r.id} className="rounded-2xl border border-border bg-card p-3 space-y-3">
-   <div className="flex items-start gap-3"><div className="size-10 shrink-0 rounded-xl bg-muted flex items-center justify-center">{r.kind==="upload"?<ArrowUpFromLine className="size-5"/>:<ArrowDownToLine className="size-5"/>}</div><div className="min-w-0 flex-1"><p className="text-sm font-medium break-words">{r.name}</p><p className={cn("text-xs mt-1",r.status==="error"?"text-red-600 dark:text-red-400":"text-muted-foreground")}>{status(r.status)}</p></div><span className="text-sm font-semibold tabular-nums">{Math.round(r.progress)}%</span></div>
+   <div className="flex items-start gap-3"><div className="size-10 shrink-0 rounded-xl bg-muted flex items-center justify-center">{r.kind==="upload"?<ArrowUpFromLine className="size-5"/>:<ArrowDownToLine className="size-5"/>}</div><div className="min-w-0 flex-1"><p className="text-sm font-semibold [overflow-wrap:anywhere]">{r.name}</p><p className="text-xs mt-1 text-muted-foreground [overflow-wrap:anywhere]">{directionLabel(r.kind)} · {fileType(r.name,r.mime)}</p><p className={cn("text-xs mt-1",r.status==="error"?"text-red-600 dark:text-red-400":"text-muted-foreground")}>{status(r.status)}</p></div><span className="text-sm font-semibold tabular-nums">{Math.round(r.progress)}%</span></div>
    <Progress value={r.progress} className="h-1.5"/>
    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"><span>{bytes(r.received)} / {bytes(r.size)}</span><span>{r.speed!==undefined&&bytes(r.speed)+"/s"}{r.eta!==undefined&&" · "+t("smart.remaining",{time:time(r.eta)})}</span></div>
    {r.error&&r.status==="error"&&<p className="text-xs text-red-600 dark:text-red-400 break-words">{r.error}</p>}
-   <div className="flex justify-end gap-2">{r.actions.map((a,i)=><Button key={i} variant="outline" size="sm" className="rounded-lg min-h-9 gap-1.5" onClick={a.run}><a.icon className="size-4"/>{a.label}</Button>)}</div>
-  </article>)}</div>:empty(false)):(records.length?<div className="divide-y divide-border rounded-2xl border border-border bg-card">{records.map(r=><div key={r.id+":"+r.status} className="p-3 flex items-center gap-3"><div className="size-10 rounded-xl bg-muted flex items-center justify-center shrink-0">{r.kind==="upload"?<ArrowUpFromLine className="size-5"/>:<ArrowDownToLine className="size-5"/>}</div><div className="flex-1 min-w-0"><p className="text-sm font-medium">{t(r.kind==="upload"?"transfers.uploads":"transfers.downloads")}</p><p className="text-xs text-muted-foreground">{new Date(r.at).toLocaleString(i18n.language)}{typeof r.size==="number"?" · "+bytes(r.size):""}</p></div><span className={cn("flex items-center gap-1 text-xs",r.status==="done"?"text-emerald-600 dark:text-emerald-400":r.status==="error"?"text-red-600 dark:text-red-400":"text-muted-foreground")}>{r.status==="done"?<CheckCircle2 className="size-4"/>:<XCircle className="size-4"/>}{status(r.status)}</span></div>)}</div>:empty(true))}
+   <div className="flex flex-wrap justify-end gap-2">{r.actions.map((a,i)=><Button key={i} variant="outline" size="sm" className="rounded-lg h-auto min-h-10 min-w-0 max-w-full whitespace-normal break-words px-3 py-2 text-center gap-1.5" onClick={a.run}><a.icon className="size-4"/>{a.label}</Button>)}</div>
+  </article>)}</div>:empty(false)):(records.length?<div className="divide-y divide-border rounded-2xl border border-border bg-card">{records.map(r=><article key={r.id+":"+r.status} className="p-3 flex items-start gap-3 min-w-0">
+    <div className={cn("size-10 rounded-xl flex items-center justify-center shrink-0",r.kind==="upload"?"bg-blue-500/10 text-blue-600 dark:text-blue-300":"bg-violet-500/10 text-violet-600 dark:text-violet-300")}>{r.kind==="upload"?<ArrowUpFromLine className="size-5"/>:<ArrowDownToLine className="size-5"/>}</div>
+    <div className="flex-1 min-w-0 space-y-1">
+      <p className="text-sm font-semibold leading-snug [overflow-wrap:anywhere]">{r.name??t(r.hiddenName?"transferCenter.privateName":"transferCenter.unknownName")}</p>
+      <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{directionLabel(r.kind)} · {fileType(r.name,r.mime)}{typeof r.size==="number"?" · "+bytes(r.size):""}</p>
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <time dateTime={new Date(r.at).toISOString()} className="text-xs text-muted-foreground">{new Date(r.at).toLocaleString(i18n.language)}</time>
+        <span className={cn("inline-flex items-center gap-1 text-xs font-medium",r.status==="done"?"text-emerald-600 dark:text-emerald-400":r.status==="error"?"text-red-600 dark:text-red-400":"text-muted-foreground")}>{r.status==="done"?<CheckCircle2 className="size-3.5 shrink-0"/>:<XCircle className="size-3.5 shrink-0"/>}{status(r.status)}</span>
+      </div>
+    </div>
+   </article>)} </div>:empty(true))}
  {confirmation.dialog}
  </section>;
 }
