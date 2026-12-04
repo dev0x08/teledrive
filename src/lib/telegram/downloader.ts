@@ -711,17 +711,23 @@ export async function streamFileToLocalPath(
 
   await acquireWakeLock();
   try {
-    for await (const chunk of iterateTelegramPlainChunks({
+    // Large image preview uses the same verified cache as ordinary previews.
+    const cachedImage=!options?.enc&&segments.length===1
+      ?await readPrefetchedImage(channelId,messageId,{media:segments[0].media},signal)
+      :null;
+    const source=cachedImage?(async function*(){for(let offset=0;offset<cachedImage.length;offset+=DOWNLOAD_CHUNK_SIZE)yield cachedImage.subarray(offset,Math.min(cachedImage.length,offset+DOWNLOAD_CHUNK_SIZE));})():iterateTelegramPlainChunks({
       peer,
       segments,
       enc: options?.enc,
       encryptionKey: decryptionKey,
       requestSize: DOWNLOAD_CHUNK_SIZE,
       signal,
-    })) {
+    });
+    for await (const chunk of source) {
       if (signal?.aborted) {
         throw new DOMException("Download aborted", "AbortError");
       }
+      assertMessageAllowed(privacyFileStore.getState().files,channelId,messageId);
       pending.push(chunk);
       pendingBytes += chunk.length;
       received += chunk.length;
@@ -744,7 +750,7 @@ export async function streamFileToLocalPath(
       throw new DOMException("Download aborted", "AbortError");
     }
 
-    if (received <= 0) {
+    if (received <= 0 || (effectiveSize>0&&received!==effectiveSize)) {
       throw new Error(i18n.t("messages:download.errors.mediaFailed"));
     }
 

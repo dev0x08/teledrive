@@ -49,7 +49,7 @@ function category(e: Entry): Exclude<Filter, "all"> {
 function toEntry(m: any, channelId: string): Entry | null {
   const caption = typeof m.message === "string" ? m.message : "";
   const managed = caption.startsWith("teledrive_file:");
-  if (!managed && /^(?:teledrive[_:-]|\{\s*"teledrive_)/i.test(caption)) return null;
+  if (!managed && /^(?:tdv1:|teledrive[_:-]|\{\s*"teledrive_)/i.test(caption)) return null;
   const doc = m.media?.document;
   const photo = m.media?.photo;
   if (!doc && !photo) return null;
@@ -142,7 +142,7 @@ function ChannelBrowserContent({account}:{account:string}) {
     } catch (e) { toast.error(t("smart.copyFailed")); }
     finally { setCopying(false); }
   };
-  const [channels, setChannels] = useState<Channel[]>(initial.channels);
+  const [channels, setChannels] = useState<Channel[]>(initial.channels.filter(c=>c.title!=="TeleDrive Private Vault"));
   const [channel, setChannel] = useState(initial.selected);
   const [entries, setEntries] = useState<Entry[]>(initialScan.entries);
   const [busy, setBusy] = useState(false);
@@ -169,7 +169,7 @@ function ChannelBrowserContent({account}:{account:string}) {
       for await(const dialog of client.iterDialogs({})){
         if(!alive.current||useAuthStore.getState().phoneNumber!==account)return;
         const entity=dialog.entity as any;
-        if(entity?.className!=="Channel")continue;
+        if(entity?.className!=="Channel"||dialog.title==="TeleDrive Private Vault")continue;
         result.push({id:canonicalChannelId(String(entity.id)),title:dialog.title||String(entity.id)});
       }
       if(alive.current){setChannels(result);updateCache({channels:result});}
@@ -182,7 +182,12 @@ function ChannelBrowserContent({account}:{account:string}) {
     void loadBrowserCache(account).then(value=>{
       if(cancelled)return;
       cache.current=value;
-      setChannels(value.channels);setChannel(value.selected);showScan(value.scans[value.selected]??emptyScan());
+      const safeChannels=value.channels.filter(c=>c.title!=="TeleDrive Private Vault");
+      const vaultIds=new Set(value.channels.filter(c=>c.title==="TeleDrive Private Vault").map(c=>c.id));
+      const selected=vaultIds.has(value.selected)?"":value.selected;
+      const scans=Object.fromEntries(Object.entries(value.scans).filter(([id])=>!vaultIds.has(id)).map(([id,scan])=>[id,{...scan,entries:scan.entries.filter(e=>!vaultIds.has(e.channelId)),targets:scan.targets.filter(id=>!vaultIds.has(id)),offset:scan.targets.some(id=>vaultIds.has(id))?0:scan.offset,cursor:scan.targets.some(id=>vaultIds.has(id))?0:scan.cursor}]));
+      cache.current={...value,channels:safeChannels,selected,scans};saveBrowserCache(account,cache.current);
+      setChannels(safeChannels);setChannel(selected);showScan(scans[selected]??emptyScan());
       setQuery(value.query);setFilter(filters.includes(value.filter as Filter)?value.filter as Filter:"all");
       setTagFilter(value.tagFilter);setDuplicates(value.duplicates);restoreScroll.current=true;setHydrated(true);
       if(!value.channels.length)void loadChannels();

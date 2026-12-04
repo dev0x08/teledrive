@@ -15,3 +15,5 @@ describe("cache classification",()=>{
 });
 
 it("classifies images and distinguishes photo identities",()=>{expect(mediaCacheKind({...file,name:"x.jpg",mime:"image/jpeg"})).toBe("image");expect(mediaContentKey(file,[{messageId:5,size:MEDIA_BLOCK,media:{photo:{id:"10"}}}])).not.toBe(mediaContentKey(file,[segment("10")]));});
+
+it("handles progressive and cached Telegram photo metadata",async()=>{const {telegramMediaSize}=await import("../mediaDiskCache");expect(telegramMediaSize({media:{photo:{sizes:[{className:"PhotoSize",size:10},{className:"PhotoSizeProgressive",sizes:[100,200,300]}]}}})).toBe(300);expect(telegramMediaSize({media:{photo:{sizes:[{className:"PhotoCachedSize",bytes:new Uint8Array(17)}]}}})).toBe(17);});

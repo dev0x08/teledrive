@@ -41,7 +41,7 @@ export async function readMediaBlock(account:string,key:string,index:number,expe
  try{const data=Uint8Array.from(await invoke<number[]>("read_media_cache_bytes",args));return data.length===expected?data:null;}catch{return null;}
 }
 export function mediaCacheKind(file:TeleFile):"image"|"audio"|"video"|"other"{
- const mime=file.mime.toLowerCase(),ext=file.name.split('.').pop()?.toLowerCase()??'';
+ const mime=(file.mime??"").toLowerCase(),ext=(file.name??"").split('.').pop()?.toLowerCase()??'';
  if(mime.startsWith('image/')||['jpg','jpeg','png','heic','heif','webp','gif','bmp','tiff','avif'].includes(ext))return 'image';
  if(mime.startsWith('video/')||['mp4','mov','mkv','webm','m4v'].includes(ext))return 'video';
  if(mime.startsWith('audio/')||['mp3','m4a','aac','wav','flac','ogg'].includes(ext))return 'audio';

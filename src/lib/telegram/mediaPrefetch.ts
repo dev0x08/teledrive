@@ -19,11 +19,15 @@ import { assertMessageAllowed, useFolderPrivacy } from "@/lib/secure/folderPriva
 import type { TeleFile } from "@/lib/types";
 
 const kind=(f:TeleFile):MediaKind=>{const k=mediaCacheKind(f);return k==='other'?'audio':k;};
-type Job={file:TeleFile;limit:number;next:number;done:boolean;key?:string;manualFull?:boolean;evicted?:boolean};
+type Job={file:TeleFile;limit:number;next:number;done:boolean;key?:string;manualFull?:boolean;evicted?:boolean;refill?:boolean};
 type Queue={jobs:Record<string,Job>;fullSources:string[]};
 const empty=():Queue=>({jobs:{},fullSources:[]});
 const storage=(account:string)=>"td-prefetch-v1:"+cacheAccount(account);
+// Keep a volatile copy if WebKit's localStorage quota is exhausted by a large
+// channel. Native blocks remain authoritative and are reverified on restart.
+let volatileQueue:{account:string;q:Queue}|null=null;
 function read(account:string):Queue{
+ if(volatileQueue?.account===account)return {jobs:{...volatileQueue.q.jobs},fullSources:[...volatileQueue.q.fullSources]};
  try{const raw=JSON.parse(localStorage.getItem(storage(account))||"null");return raw&&raw.jobs&&typeof raw.jobs==="object"&&Array.isArray(raw.fullSources)?raw:empty();}catch{return empty();}
 }
 function reconcile(account:string,q:Queue){
@@ -31,7 +35,10 @@ function reconcile(account:string,q:Queue){
  for(const j of Object.values(q.jobs)){j.manualFull=Boolean(j.manualFull||q.fullSources.includes("*")||q.fullSources.includes(j.file.channelId));j.limit=plannedBytes(policy,kind(j.file),j.file.size,j.manualFull);j.done=j.next>=j.limit;}
  return q;
 }
-function save(account:string,q:Queue){localStorage.setItem(storage(account),JSON.stringify(q));}
+function save(account:string,q:Queue){
+ try{localStorage.setItem(storage(account),JSON.stringify(q));if(volatileQueue?.account===account)volatileQueue=null;}
+ catch(error){if(volatileQueue?.account!==account)logger.warn("[MediaPrefetch] Queue persistence unavailable; retaining active queue in memory",error);volatileQueue={account,q:{jobs:{...q.jobs},fullSources:[...q.fullSources]}};}
+}
 const id=(f:TeleFile)=>JSON.stringify([f.channelId,f.messageId,f.size,f.uploadedAt,f.hash??""]);
 type Status={running:boolean;files:number;finished:number;cached:number;planned:number;blocked:boolean;paused:boolean};
 const initial:Status={running:false,files:0,finished:0,cached:0,planned:0,blocked:false,paused:false};
@@ -86,7 +93,7 @@ function reportLong(job:Job,next:number){
 function lockAllowsActive(){const lock=useAppLockStore.getState();return !lock.isLocked||(backgroundAllowed()&&lock.lockReason==="background");}
 function update(account:string,q=read(account)){
  if(useAuthStore.getState().phoneNumber!==account)return;
- const jobs=Object.values(reconcile(account,q).jobs).filter(j=>j.limit>0&&!j.evicted);
+ const jobs=Object.values(reconcile(account,q).jobs).filter(j=>j.limit>0&&!j.evicted&&isPrefetchMedia(j.file));
  useMediaPrefetch.setState({files:jobs.length,finished:jobs.filter(j=>j.done).length,cached:jobs.reduce((n,j)=>n+Math.min(j.next,j.limit),0),planned:jobs.reduce((n,j)=>n+j.limit,0)});
 }
 export function enqueueMedia(account:string,source:string,files:TeleFile[],full=false){
@@ -100,7 +107,7 @@ export function enqueueMedia(account:string,source:string,files:TeleFile[],full=
  for(const file of eligible){
   const k=id(file),old=q.jobs[k],manualFull=Boolean(old?.manualFull||all||q.fullSources.includes(file.channelId));
   const limit=plannedBytes(policy,kind(file),file.size,manualFull);
-  q.jobs[k]={file,limit,next:old?.next??0,done:(old?.next??0)>=limit,key:old?.key,manualFull,evicted:full?false:old?.evicted};
+  q.jobs[k]={file,limit,next:old?.next??0,done:(old?.next??0)>=limit,key:old?.key,manualFull,evicted:full?false:old?.evicted,refill:full||old?.refill};
  }
  // Preserve checkpoints and intentional eviction markers for small images too.
  // Removing them here would requeue already processed photos on every visit.
@@ -159,7 +166,7 @@ async function verifyCheckpoints(account:string,session:string|null){
   const latest=read(account);let changed=false;
   for(const [id,j] of batch){
    const current=latest.jobs[id],n=verified[j.key!];
-   if(current&&current.key===j.key&&current.next===j.next&&Number.isSafeInteger(n)&&n<current.next){current.evicted=n===-1;current.next=Math.max(0,n);current.done=current.next>=current.limit;changed=true;}
+   if(current&&current.key===j.key&&current.next===j.next&&Number.isSafeInteger(n)&&n>=-1&&n<current.next){current.evicted=n===-1;current.next=Math.max(0,n);current.done=current.next>=current.limit;changed=true;}
   }
   if(changed){save(account,latest);update(account,latest);}
  }
@@ -215,8 +222,11 @@ async function runTick(){
   if(!valid())return;
   const checked=await invoke<Record<string,number>>("verify_media_cache",{account:cacheAccount(account),checkpoints:[{key,total,limit:end}]});
   if(!valid())return;
-  let start=Math.max(0,checked[key]??0);
-  const checkpoint=()=>{const latest=read(account),current=latest.jobs[id(job.file)];if(!current)return false;latest.jobs[id(job.file)]={...current,key,next:start,done:start>=current.limit};save(account,latest);update(account,latest);reportLong(job,start);return true;};
+  const prefix=checked[key];
+  if(!Number.isSafeInteger(prefix)||prefix < -1||prefix>end)throw Error("Invalid cache checkpoint response");
+  if(prefix===-1&&!job.refill){const latest=read(account);const current=latest.jobs[id(job.file)];if(current){latest.jobs[id(job.file)]={...current,key,next:0,done:false,evicted:true};save(account,latest);update(account,latest);}return;}
+  let start=Math.max(0,prefix);
+  const checkpoint=()=>{const latest=read(account),current=latest.jobs[id(job.file)];if(!current)return false;latest.jobs[id(job.file)]={...current,key,next:start,done:start>=current.limit,refill:start>=end?false:current.refill};save(account,latest);update(account,latest);reportLong(job,start);return true;};
   if(!checkpoint())return;
   const leaseValid=async()=>{if(longBatch&&!await checkLong())return false;return !document.hidden||Boolean(longBatch?.granted)||(backgroundAllowed()&&await invoke<boolean>("media_background_task",{action:"status"}).catch(()=>false));};
   let photo:Uint8Array|null=null;
@@ -270,7 +280,9 @@ async function seedCachedSource(account:string,session:string|null){
  const storageChannel=useEncryptionStore.getState().activeChannelId;
  const indexReady=useFileStore.getState().indexLoadState==="ready";
  const candidates:TeleFile[]=[];
+ const vaultIds=new Set(cache.channels.filter(c=>c.title==="TeleDrive Private Vault").map(c=>canonicalChannelId(c.id)));
  for(const e of scan.entries){
+  if(vaultIds.has(canonicalChannelId(e.channelId)))continue;
   const f=known.get(canonicalChannelId(e.channelId)+":"+e.id);
   if(e.managed&&!f)continue;
   if(privacy.roots.length&&(!storageChannel||(canonicalChannelId(storageChannel)===canonicalChannelId(e.channelId)&&(!indexReady||!f))))continue;
@@ -288,7 +300,7 @@ export function useMediaPrefetchWorker(){
   const refresh=()=>{const account=useAuthStore.getState().phoneNumber;if(account)update(account);seed();void tick();};
   const timer=setInterval(()=>{seed();void refreshNetwork();void tick();void pruneIfDue();},1500);
   const policyWatch=useAutoDownload.subscribe((n,p)=>{if(n.network!==p.network||n.revision!==p.revision){clearRetries();running?.abort();const account=useAuthStore.getState().phoneNumber;if(account)update(account);}});
-  const a=useAuthStore.subscribe((n,p)=>{if(n.phoneNumber!==p.phoneNumber||n.sessionString!==p.sessionString){endLong();running?.abort();clearRetries();seeded=false;paused=false;verifyRequested=true;lastVerified=0;nextVerification=0;useMediaPrefetch.setState(initial);refresh();}});
+  const a=useAuthStore.subscribe((n,p)=>{if(n.phoneNumber!==p.phoneNumber||n.sessionString!==p.sessionString){endLong();running?.abort();clearRetries();if(volatileQueue?.account!==n.phoneNumber)volatileQueue=null;seeded=false;paused=false;verifyRequested=true;lastVerified=0;nextVerification=0;useMediaPrefetch.setState(initial);refresh();}});
   const b=useAppLockStore.subscribe(n=>{if(n.isLocked&&!(n.lockReason==="background"&&(backgroundPermit||longBatch?.granted))){endLong();running?.abort();}else if(!n.isLocked){verifyRequested=true;void tick();}});
   const c=useFolderPrivacy.subscribe((n,p)=>{if(n.account!==p.account||n.error!==p.error||n.roots.join("\n")!==p.roots.join("\n")){seeded=false;endLong();running?.abort();}else if(n.revision!==p.revision&&!backgroundAllowed()){running?.abort();}});
   const d=useMediaPlayback.subscribe((n,p)=>{if(n.loading&&!p.loading)running?.abort();else if(!n.loading&&p.loading)void tick();});
