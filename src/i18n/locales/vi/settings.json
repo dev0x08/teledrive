@@ -323,7 +323,7 @@
       "back": "Quay lại",
       "reset": "Đặt lại cài đặt tự động tải",
       "summary": "Ảnh {{image}} · Nhạc {{audio}} · Video {{video}}",
-      "limitHint": "Giới hạn tải đệm mỗi tệp, không phải dung lượng toàn bộ tệp. Tải đệm toàn bộ thủ công được ưu tiên Wi-Fi. Chế độ tiết kiệm dữ liệu sẽ tạm dừng tải đệm.",
+      "limitHint": "Giới hạn tải đệm mỗi tệp. Tải đệm toàn bộ chỉ chạy qua Wi-Fi khi bật tự động tải và loại media tương ứng. Chế độ tiết kiệm dữ liệu sẽ tạm dừng tải đệm.",
       "saveFailed": "Không lưu được cấu hình tải tự động.",
       "cacheBudget": "Giới hạn cache",
       "budgetConfirm": "Đặt giới hạn cache {{size}} GB? Khi cần dung lượng, media ít sử dụng nhất sẽ được xóa khỏi cache. Tệp gốc Telegram vẫn được giữ.",
@@ -357,7 +357,12 @@
       "image": "Hình ảnh",
       "paused": "Đã tạm dừng tải đệm",
       "retrying": "Một số tệp chưa tải được. Sẽ tự thử lại.",
-      "waitNetwork": "Chờ mạng phù hợp · {{network}}"
+      "waitNetwork": "Chờ mạng phù hợp · {{network}}",
+      "stopping": "Đang dừng tải đệm…",
+      "autoOff": "Đã tắt tự động tải trên mạng này",
+      "completed": "Đã tải hoàn tất",
+      "noPending": "Không có tệp chờ tải",
+      "pauseSaveFailed": "Không lưu được trạng thái dừng. Trạng thái hiện tại chỉ áp dụng trong phiên này."
     }
   },
   "about": {

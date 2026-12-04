@@ -323,7 +323,7 @@
       "back": "Back",
       "reset": "Reset auto-download settings",
       "summary": "Images {{image}} · Audio {{audio}} · Video {{video}}",
-      "limitHint": "Cached bytes per file, not full file size. Explicit full caching prioritizes Wi-Fi. Low Data Mode pauses prefetch.",
+      "limitHint": "Cached bytes per file. Whole-source downloads require Wi-Fi auto-download and the corresponding media category to be enabled. Low Data Mode pauses prefetch.",
       "saveFailed": "Could not save auto-download settings.",
       "cacheBudget": "Cache limit",
       "budgetConfirm": "Set cache limit to {{size}} GB? When space is needed, least recently used cached media will be removed. Original Telegram files remain.",
@@ -357,7 +357,12 @@
       "image": "Images",
       "paused": "Prefetch paused",
       "retrying": "Some files failed; retrying automatically.",
-      "waitNetwork": "Waiting for a suitable network · {{network}}"
+      "waitNetwork": "Waiting for a suitable network · {{network}}",
+      "stopping": "Stopping prefetch…",
+      "autoOff": "Auto-download disabled on this network",
+      "completed": "Downloads complete",
+      "noPending": "No pending files",
+      "pauseSaveFailed": "Could not save the pause preference. It applies to the current session only."
     }
   },
   "about": {

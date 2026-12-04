@@ -16,7 +16,7 @@ import { loadBrowserCache, type BrowserCache } from "@/lib/telegram/channelBrows
 import { canonicalChannelId } from "@/lib/telegram/peerId";
 import { cacheAccount, isPrefetchMedia, diskCacheAllowed, mediaBudget, setMediaBudget, CACHE_BUDGETS, GIB } from "@/lib/telegram/mediaDiskCache";
 import { closeMedia } from "@/lib/telegram/mediaPlayback";
-import { useAutoDownload } from "@/lib/telegram/autoDownloadPolicy";
+import { readPolicy, useAutoDownload } from "@/lib/telegram/autoDownloadPolicy";
 import { enqueueMedia, pauseMediaPrefetch, resumeMediaPrefetch, removeCachedMedia, labelKnownCache, readCacheRetention, saveCacheRetention, RETENTION_DAYS, type CacheRetention, useMediaPrefetch } from "@/lib/telegram/mediaPrefetch";
 import type { TeleFile } from "@/lib/types";
 
@@ -33,6 +33,8 @@ function CachePanel({account}:{account:string}){
  const {t}=useTranslation("settings");
  const progress=useMediaPrefetch();
  const network=useAutoDownload(s=>s.network);
+ useAutoDownload(s=>s.revision);
+ const policy=readPolicy(account);
  const files=useFileStore(s=>s.files);
  const indexReady=useFileStore(s=>s.indexLoadState==="ready");
  const storageChannel=useEncryptionStore(s=>s.activeChannelId);
@@ -64,7 +66,7 @@ function CachePanel({account}:{account:string}){
  const [refresh,setRefresh]=useState(0);
  const [budget,setBudget]=useState(()=>mediaBudget(account)/GIB);
  const changeBudget=(value:string)=>{const gb=Number(value);if(safe()&&CACHE_BUDGETS.some(v=>v===gb)&&gb!==budget)setBudgetRequest(gb);};
- const confirmBudget=()=>{const gb=budgetRequest;setBudgetRequest(null);if(gb===null||!safe())return;try{setMediaBudget(account,gb);setBudget(gb);if(gb>budget&&useMediaPrefetch.getState().blocked)resumeMediaPrefetch();}catch{toast.error(t("storage.autoDownload.saveFailed"));}};
+ const confirmBudget=()=>{const gb=budgetRequest;setBudgetRequest(null);if(gb===null||!safe())return;try{setMediaBudget(account,gb);setBudget(gb);if(gb>budget&&useMediaPrefetch.getState().blocked&&!useMediaPrefetch.getState().paused)resumeMediaPrefetch();}catch{toast.error(t("storage.autoDownload.saveFailed"));}};
  useEffect(()=>{let alive=true;void loadBrowserCache(account).then(c=>{if(alive){setCache(c);setSource(c.selected&&Object.values(c.scans).some(scan=>scan.entries.some(e=>e.channelId===c.selected))?c.selected:"*");}});return()=>{alive=false;};},[account]);
  useEffect(()=>{let alive=true;let pending=false;
  const update=async()=>{if(pending)return;pending=true;try{const n=await invoke<Breakdown>("media_cache_breakdown",{account:cacheAccount(account)});if(alive)setBreakdown(n);}catch{}finally{pending=false;}};
@@ -91,8 +93,8 @@ function CachePanel({account}:{account:string}){
   return [...map.values()];
  },[cache,source,files,privacy,storageChannel,indexReady,account]);
  const total=eligible.reduce((n,f)=>n+f.size,0);
- const start=()=>{if(!safe()||!eligible.length||starting||clearing)return;setDownloadRequest({source,files:[...eligible],total,session});};
- const confirmStart=()=>{const request=downloadRequest;setDownloadRequest(null);if(!request||!safe()||request.session!==session||starting||clearing)return;
+ const start=()=>{if(!safe()||!policy.wifi.enabled||!eligible.length||starting||clearing)return;setDownloadRequest({source,files:[...eligible],total,session});};
+ const confirmStart=()=>{const request=downloadRequest;setDownloadRequest(null);if(!request||!safe()||!readPolicy(account).wifi.enabled||request.session!==session||starting||clearing)return;
  // Recheck the current privacy-filtered candidates instead of trusting an old dialog.
  const allowed=new Set(eligible.map(f=>JSON.stringify([f.channelId,f.messageId,f.size,f.uploadedAt,f.hash??""])));
  const candidates=request.files.filter(f=>allowed.has(JSON.stringify([f.channelId,f.messageId,f.size,f.uploadedAt,f.hash??""]))&&diskCacheAllowed(f));
@@ -114,8 +116,9 @@ function CachePanel({account}:{account:string}){
  finally{clearBusy.current=false;setClearing(false);setRefresh(v=>v+1);}
  };
  const hasPending=progress.finished<progress.files;
- const stopped=progress.paused||progress.blocked;
- const progressText=progress.paused?"storage.cacheUsage.paused":progress.running?"drive:media.prefetchRunning":progress.blocked?"storage.cacheUsage.retrying":hasPending&&network!=="wifi"&&network!=="cellular"?"storage.cacheUsage.waitNetwork":"drive:media.prefetchProgress";
+ const stopped=progress.paused;
+ const disabledByPolicy=(!policy.wifi.enabled&&!policy.cellular.enabled)||((network==="wifi"||network==="cellular")&&!policy[network].enabled);
+ const progressText=progress.paused?(progress.running?"storage.cacheUsage.stopping":"storage.cacheUsage.paused"):disabledByPolicy?"storage.cacheUsage.autoOff":progress.running?"drive:media.prefetchRunning":hasPending&&!progress.networkEligible?"storage.cacheUsage.waitNetwork":progress.blocked&&hasPending?"storage.cacheUsage.retrying":progress.files>0&&!hasPending?"storage.cacheUsage.completed":progress.files===0?"storage.cacheUsage.noPending":"drive:media.prefetchProgress";
  return <section className="rounded-2xl border border-border bg-card p-3 space-y-3">
   <div className="flex items-center justify-between"><h3 className="text-sm font-semibold">{t("storage.cacheUsage.title")}</h3><Button variant="ghost" size="icon" aria-label={t("storage.recalculate")} onClick={()=>setRefresh(v=>v+1)} disabled={clearing}><RefreshCw className="size-4"/></Button></div>
   <div className="flex flex-col items-center py-3 gap-3">
@@ -137,8 +140,8 @@ function CachePanel({account}:{account:string}){
    <p className="text-xs text-muted-foreground">{t("storage.cacheUsage.retentionHint")}</p>
   </div>
   <div className="flex items-center justify-between gap-2"><span className="text-xs text-muted-foreground">{t("storage.autoDownload.cacheBudget")}</span><OptionMenu label={t("storage.autoDownload.cacheBudget")} value={String(budget)} options={CACHE_BUDGETS.map(v=>({value:String(v),label:v+" GB"}))} onChange={changeBudget} disabled={clearing}/></div>
-  {progress.files>0&&<div className="space-y-2"><div className="h-1.5 rounded-full bg-muted overflow-hidden"><div className="h-full bg-blue-500" style={{width:Math.min(100,progress.planned?progress.cached/progress.planned*100:0)+"%"}}/></div><div className="flex items-center gap-2"><p className="flex-1 text-xs text-muted-foreground">{t(progressText,{done:progress.finished,total:progress.files,size:(progress.cached/GIB).toFixed(2),network:t("storage.autoDownload."+network)})}</p>{hasPending&&<Button variant="outline" size="sm" disabled={clearing} onClick={stopped?resumeMediaPrefetch:pauseMediaPrefetch}>{stopped?<Play className="size-4"/>:<Pause className="size-4"/>}{t(stopped?"storage.compact.cacheResume":"drive:media.pause")}</Button>}</div></div>}
-  <div className="border-t border-border pt-3 space-y-2"><div className="flex items-center justify-between gap-2"><span className="text-xs text-muted-foreground">{t("storage.compact.cacheSource")}</span><OptionMenu label={t("storage.compact.cacheSource")} value={options.some(o=>o.value===source)?source:"*"} options={options} onChange={setSource} disabled={clearing||starting} className="max-w-[65%]"/></div><Button variant="outline" className="w-full rounded-xl min-h-10 gap-2" disabled={!eligible.length||clearing||starting} onClick={start}><Download className="size-4"/>{t("drive:media.prefetchAll")}</Button><p className="text-xs text-muted-foreground">{eligible.length?t("storage.compact.cacheEstimate",{count:eligible.length,size:format(total)}):t("storage.compact.cacheNoSource")}</p></div>
+  {<div className="space-y-2"><div className="h-1.5 rounded-full bg-muted overflow-hidden"><div className="h-full bg-blue-500" style={{width:Math.min(100,progress.planned?progress.cached/progress.planned*100:0)+"%"}}/></div><div className="flex items-center gap-2"><p className="flex-1 text-xs text-muted-foreground">{t(progressText,{done:progress.finished,total:progress.files,size:(progress.cached/GIB).toFixed(2),network:t("storage.autoDownload."+network)})}</p>{(hasPending||stopped||progress.running)&&<Button type="button" variant="outline" size="sm" disabled={clearing||(stopped&&progress.running)} onClick={stopped?resumeMediaPrefetch:pauseMediaPrefetch}>{stopped?<Play className="size-4"/>:<Pause className="size-4"/>}{t(stopped?"storage.compact.cacheResume":"drive:media.pause")}</Button>}</div>{!progress.pauseSaved&&<p role="alert" className="text-xs text-amber-600">{t("storage.cacheUsage.pauseSaveFailed")}</p>}</div>}
+  <div className="border-t border-border pt-3 space-y-2"><div className="flex items-center justify-between gap-2"><span className="text-xs text-muted-foreground">{t("storage.compact.cacheSource")}</span><OptionMenu label={t("storage.compact.cacheSource")} value={options.some(o=>o.value===source)?source:"*"} options={options} onChange={setSource} disabled={clearing||starting} className="max-w-[65%]"/></div><Button variant="outline" className="w-full rounded-xl min-h-10 gap-2" disabled={!policy.wifi.enabled||!eligible.length||clearing||starting} onClick={start}><Download className="size-4"/>{t("drive:media.prefetchAll")}</Button><p className="text-xs text-muted-foreground">{eligible.length?t("storage.compact.cacheEstimate",{count:eligible.length,size:format(total)}):t("storage.compact.cacheNoSource")}</p></div>
   <Dialog open={Boolean(clearRequest)&&!locked} onOpenChange={open=>{if(!open)cancelClear();}}>
    <DialogContent className="max-w-[340px] rounded-2xl" showCloseButton={false}>
     <DialogHeader><DialogTitle>{t("storage.cacheUsage.clearTitle")}</DialogTitle><DialogDescription>{t("storage.cacheUsage.confirm",{size:format(clearRequest?.bytes??0)})}</DialogDescription></DialogHeader>
