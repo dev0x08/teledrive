@@ -6,7 +6,7 @@ import { ChannelCacheBadge, cacheStatus, type CacheStatus } from "@/components/p
 import { isTauriRuntime } from "@/lib/runtime/bridge";
 import { clearTelegramThumbnails } from "@/components/preview/TelegramThumbnail";
 import { useMediaPlayback } from "@/lib/telegram/mediaPlayback";
-import { canStreamMedia, playMedia } from "@/lib/telegram/mediaPlayback";
+import { canStreamMedia, playMedia, closeMedia } from "@/lib/telegram/mediaPlayback";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAppLockStore } from "@/stores/appLockStore";
@@ -408,7 +408,7 @@ function ChannelBrowserContent({account}:{account:string}) {
   const removeCache=(e:Entry)=>{
     const status=statusByEntry[entryKey(e)];if(!status?.key)return;
     const key=status.key;
-    confirmation.request({title:t("channels.clearFileCache"),description:t("channels.clearFileCacheWarning"),label:t("channels.clearFileCache"),run:async()=>{assertEntry(e);await removeChannelFileCache(account,entryFile(e),key);setStatusByEntry(old=>({...old,[entryKey(e)]:cacheStatus(entryFile(e).size,0,key,false,true)}));}});
+    confirmation.request({title:t("channels.clearFileCache"),description:t("channels.clearFileCacheWarning"),label:t("channels.clearFileCache"),run:async()=>{assertEntry(e);const active=useMediaPlayback.getState().file;if(active?.channelId===e.channelId&&active.messageId===e.id)closeMedia();await removeChannelFileCache(account,entryFile(e),key);setStatusByEntry(old=>({...old,[entryKey(e)]:cacheStatus(entryFile(e).size,0,key,false,true)}));}});
   };
   const shareFile=async(e:Entry)=>{
     assertEntry(e);const status=statusByEntry[entryKey(e)],file=entryFile(e);
