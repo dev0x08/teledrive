@@ -85,7 +85,7 @@ export default function TransferCenterPage(){
       <p className="text-sm font-semibold leading-snug [overflow-wrap:anywhere]">{r.name??t(r.hiddenName?"transferCenter.privateName":"transferCenter.unknownName")}</p>
       <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{directionLabel(r.kind)} · {fileType(r.name,r.mime)}{typeof r.size==="number"?" · "+bytes(r.size):""}</p>
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-        <time dateTime={new Date(r.at).toISOString()} className="text-xs text-muted-foreground">{new Date(r.at).toLocaleString(i18n.language)}</time>
+        <time dateTime={Number.isFinite(new Date(r.at).getTime())?new Date(r.at).toISOString():undefined} className="text-xs text-muted-foreground">{new Date(r.at).toLocaleString(i18n.language)}</time>
         <span className={cn("inline-flex items-center gap-1 text-xs font-medium",r.status==="done"?"text-emerald-600 dark:text-emerald-400":r.status==="error"?"text-red-600 dark:text-red-400":"text-muted-foreground")}>{r.status==="done"?<CheckCircle2 className="size-3.5 shrink-0"/>:<XCircle className="size-3.5 shrink-0"/>}{status(r.status)}</span>
       </div>
     </div>
