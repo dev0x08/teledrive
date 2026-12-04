@@ -48,8 +48,8 @@ export function useConfirmAction(){
   <DialogContent className="max-w-[340px] rounded-2xl" showCloseButton={false} onOpenAutoFocus={event=>{event.preventDefault();cancelRef.current?.focus();}}>
    <DialogHeader><DialogTitle>{pending?.title}</DialogTitle><DialogDescription>{pending?.description}</DialogDescription></DialogHeader>
    <DialogFooter className="!grid grid-cols-2 gap-2 items-stretch">
-    <Button ref={cancelRef} type="button" variant="outline" className="h-auto min-h-11 min-w-0 w-full whitespace-normal break-words px-3 py-2.5 leading-tight text-center rounded-xl" onClick={cancel}>{t("logout.cancel")}</Button>
-    <Button type="button" variant={pending?.destructive===false?"default":"destructive"} className="h-auto min-h-11 min-w-0 w-full whitespace-normal break-words px-3 py-2.5 leading-tight text-center rounded-xl" disabled={!pending||busy} onClick={()=>void confirm()}>{pending?.label}</Button>
+    <Button ref={cancelRef} type="button" variant="outline" className="h-auto min-h-11 min-w-0 w-full whitespace-normal break-words px-3 py-2.5 leading-tight text-center rounded-xl" onClick={cancel}><span className="min-w-0 [overflow-wrap:anywhere]">{t("logout.cancel")}</span></Button>
+    <Button type="button" variant={pending?.destructive===false?"default":"destructive"} className="h-auto min-h-11 min-w-0 w-full whitespace-normal break-words px-3 py-2.5 leading-tight text-center rounded-xl" disabled={!pending||busy} onClick={()=>void confirm()}><span className="min-w-0 [overflow-wrap:anywhere]">{pending?.label}</span></Button>
    </DialogFooter>
   </DialogContent>
  </Dialog>;
