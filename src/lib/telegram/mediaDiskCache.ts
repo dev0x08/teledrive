@@ -3,6 +3,7 @@ import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex } from "@noble/hashes/utils";
 import { isTauriRuntime } from "@/lib/runtime/bridge";
 import { canonicalChannelId } from "./peerId";
+import { photoRendition } from "./photoRendition";
 import { useFolderPrivacy, withinFolder } from "@/lib/secure/folderPrivacy";
 import { useFileStore } from "@/stores/fileStore";
 import { useAuthStore } from "@/stores/authStore";
@@ -51,15 +52,8 @@ export function isPrefetchMedia(file:TeleFile){return mediaCacheKind(file)!=="ot
 export function telegramMediaSize(message:any):number{
  const doc=Number(message?.media?.document?.size??0);
  if(doc>0&&Number.isSafeInteger(doc))return doc;
- const sizes=message?.media?.photo?.sizes;
- if(Array.isArray(sizes)){
-  // GramJS selects the largest downloadable photo rendition by default.
-  for(const s of [...sizes].reverse()){
-   if(s?.className==="PhotoSizeProgressive"){const n=Math.max(0,...(s.sizes??[]).map(Number));if(Number.isSafeInteger(n)&&n>0)return n;}
-   if(s?.className==="PhotoSize"){const n=Number(s.size);if(Number.isSafeInteger(n)&&n>0)return n;}
-   if(s?.className==="PhotoCachedSize"&&s.bytes?.length)return Number(s.bytes.length);
-  }
- }
+ const photo=photoRendition(message?.media?.photo);
+ if(photo)return photo.size;
  const size=Number(message?.file?.size??0);return Number.isSafeInteger(size)&&size>0?size:0;
 }
 export const mediaCacheSource=(file:TeleFile)=>file.channelId==='me'?'saved':'channel';

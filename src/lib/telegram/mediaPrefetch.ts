@@ -230,13 +230,6 @@ async function runTick(){
   const checkpoint=()=>{const latest=read(account),current=latest.jobs[id(job.file)];if(!current)return false;latest.jobs[id(job.file)]={...current,key,next:start,done:start>=current.limit,refill:start>=end?false:current.refill};save(account,latest);update(account,latest);reportLong(job,start);return true;};
   if(!checkpoint())return;
   const leaseValid=async()=>{if(longBatch&&!await checkLong())return false;return !document.hidden||Boolean(longBatch?.granted)||(backgroundAllowed()&&await invoke<boolean>("media_background_task",{action:"status"}).catch(()=>false));};
-  let photo:Uint8Array|null=null;
-  if(start<end&&segments.length===1&&segments[0].media?.photo&&!segments[0].media?.document){
-   const raw=await getClient().downloadMedia(segments[0].media,{});
-   if(!valid())return;
-   if(!raw||typeof raw==="string"||raw.byteLength!==total)throw Error("Photo rendition size changed");
-   photo=new Uint8Array(raw);
-  }
   while(start<end&&valid()){
    if(!await leaseValid()){controller.abort();return;}
    await refreshNetwork();if(!valid()||start>=cap(job))return;
@@ -245,10 +238,9 @@ async function runTick(){
    if(!await readMediaBlock(account,key,index,length)){
     if(!valid())return;
     const out=new Uint8Array(length);let base=0,written=0;
-    if(photo){out.set(photo.subarray(offset,offset+length));written=length;}
-    else for(const seg of segments){
+    for(const seg of segments){
      const a=Math.max(offset,base),b=Math.min(offset+length,base+seg.size);
-     if(a<b)for await(const chunk of iteratePipelinedDownloadParts({client:getClient(),media:seg.media,peer,messageId:seg.messageId,fileSize:seg.size,startOffset:a-base,endOffset:b-base-1,concurrency:1,signal:controller.signal})){
+     if(a<b)for await(const chunk of iteratePipelinedDownloadParts({client:getClient(),media:seg.media,peer,messageId:seg.messageId,fileSize:seg.size,startOffset:a-base,endOffset:b-base-1,concurrency:1,signal:controller.signal,requireChunkedPhoto:true})){
       if(!valid())return;out.set(chunk,written);written+=chunk.length;
      }
      base+=seg.size;if(base>=offset+length)break;
