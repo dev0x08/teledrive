@@ -5,20 +5,22 @@ import { LogOut } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, ChevronRight, Smartphone, Eye, HardDrive, Info, Shield, Languages, Lock } from "lucide-react";
+import { ArrowLeft, ChevronRight, Smartphone, Eye, HardDrive, Database, Info, Shield, Languages, Lock } from "lucide-react";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { Button } from "@/components/ui/button";
 import TelegramAccountSection from "@/components/settings/TelegramAccountSection";
 import AppearanceSection from "@/components/settings/AppearanceSection";
 import LanguageSection from "@/components/settings/LanguageSection";
 import StorageSection from "@/components/settings/StorageSection";
+import CacheSection from "@/components/settings/CacheSection";
+import { isTauriRuntime } from "@/lib/runtime/bridge";
 import BackupSection from "@/components/settings/BackupSection";
 import PrivateVaultSection from "@/components/settings/PrivateVaultSection";
 import SecuritySection from "@/components/settings/SecuritySection";
 import AboutSection from "@/components/settings/AboutSection";
 import RecoveryDialog from "@/components/settings/RecoveryDialog";
 
-type SectionType = "history" | "vault" | "account" | "backup" | "security" | "appearance" | "language" | "storage" | "about";
+type SectionType = "history" | "vault" | "account" | "backup" | "security" | "appearance" | "language" | "storage" | "cache" | "about";
 
 export default function SettingsPage() {
   const { t } = useTranslation("settings");
@@ -70,6 +72,12 @@ export default function SettingsPage() {
       icon: HardDrive,
       component: StorageSection,
     },
+    ...(isTauriRuntime() ? [{
+      id: "cache" as const,
+      label: t("nav.cache"),
+      icon: Database,
+      component: CacheSection,
+    }] : []),
     {
       id: "about" as const,
       label: t("nav.about"),

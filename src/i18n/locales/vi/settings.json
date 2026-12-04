@@ -12,7 +12,8 @@
     "about": "Giới thiệu",
     "encryption": "Mã hóa",
     "security": "Bảo mật và khóa ứng dụng",
-    "general": "Cài đặt chung"
+    "general": "Cài đặt chung",
+    "cache": "Bộ nhớ đệm"
   },
   "language": {
     "title": "Ngôn ngữ",
@@ -301,7 +302,8 @@
       "cacheSource": "Nguồn media",
       "cacheResume": "Tiếp tục",
       "cacheEstimate": "{{count}} tệp · {{size}}",
-      "cacheNoSource": "Mở tab Kênh để đồng bộ danh sách tệp trước."
+      "cacheNoSource": "Mở tab Kênh để đồng bộ danh sách tệp trước.",
+      "cloudScope": "Dung lượng tệp trong Drive của tài khoản Telegram hiện tại, không bao gồm bộ nhớ đệm trên thiết bị."
     },
     "autoDownload": {
       "title": "Tự động tải media",
@@ -602,5 +604,8 @@
       "cloudVaultSyncFailed": "Chưa đồng bộ được. Dữ liệu cục bộ được giữ lại; hãy thử lại hoặc kiểm tra mật khẩu và kênh.",
       "cloudVaultProgress": "Đang đồng bộ {{done}}/{{total}} tệp"
     }
+  },
+  "cache": {
+    "description": "Quản lý bản sao ảnh, nhạc và video đã tải về thiết bị. Xóa bộ nhớ đệm không xóa tệp gốc trên Telegram."
   }
 }

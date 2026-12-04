@@ -12,7 +12,8 @@
     "about": "About",
     "encryption": "Encryption",
     "security": "Security & App Lock",
-    "general": "General"
+    "general": "General",
+    "cache": "Cache"
   },
   "language": {
     "title": "Language",
@@ -301,7 +302,8 @@
       "cacheSource": "Media source",
       "cacheResume": "Resume",
       "cacheEstimate": "{{count}} files · {{size}}",
-      "cacheNoSource": "Open Channels to sync the file list first."
+      "cacheNoSource": "Open Channels to sync the file list first.",
+      "cloudScope": "Drive file storage for the current Telegram account, excluding the device cache."
     },
     "autoDownload": {
       "title": "Automatic media download",
@@ -602,5 +604,8 @@
       "cloudVaultSyncFailed": "Sync failed. Local data is retained; retry or check your password and channel.",
       "cloudVaultProgress": "Syncing {{done}}/{{total}} files"
     }
+  },
+  "cache": {
+    "description": "Manage copies of images, audio and videos downloaded to this device. Clearing the cache does not delete original files on Telegram."
   }
 }
