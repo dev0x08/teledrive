@@ -57,6 +57,8 @@ beforeEach(() => {
   useBackupProgressStore.setState({ active: false, status: "idle" });
   useFileStore.setState({
     files: [],
+    uploadQueue: [],
+    isSyncing: false,
     indexLoadState: "ready",
     indexLoadError: null,
     bootstrapComplete: true,
