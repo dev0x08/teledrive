@@ -179,7 +179,11 @@
     "filteredCount": "Showing {{shown}} / {{total}} files",
     "noMatches": "No matching files",
     "savedMessages": "Saved Messages",
-    "preview": "Preview / play"
+    "preview": "Preview / play",
+    "listFailed": "Could not refresh channels. Cached channels are retained.",
+    "syncFailed": "Could not update new messages. Scanned data is retained.",
+    "scanFailed": "Channel scan was interrupted. Resume from the saved position.",
+    "retry": "Retry"
   },
   "smart": {
     "allChannels": "All channels",

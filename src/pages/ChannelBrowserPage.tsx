@@ -17,9 +17,11 @@ import { OptionMenu } from "@/components/ui/option-menu";
 import { useFolderPrivacy, fileBlocked, assertMessageAllowed } from "@/lib/secure/folderPrivacy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshCw, Download, Radio, File, Loader2, Check, Play, Pause, Image as ImageIcon, Film } from "lucide-react";
+import { RefreshCw, Download, Radio, File, Loader2, Check, Play, Pause, Image as ImageIcon, Film, Search, ScanLine, Square, Tags, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useConfirmAction } from "@/components/ui/use-confirm-action";
+import { hasNewHistoryWindow, newHistoryPage } from "@/lib/telegram/channelHistoryPagination";
+import { logger } from "@/lib/logger";
 import { getClient } from "@/lib/telegram/client";
 import { canonicalChannelId } from "@/lib/telegram/peerId";
 import { downloadFileFromTelegram } from "@/lib/telegram/downloader";
@@ -143,7 +145,9 @@ function ChannelBrowserContent({account}:{account:string}) {
   const [channel, setChannel] = useState(initial.selected);
   const [entries, setEntries] = useState<Entry[]>(initialScan.entries);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<"scan"|"sync"|null>(null);
+  const [channelError,setChannelError]=useState(false);
+  const loadingRef=useRef(false);
   const [done, setDone] = useState(initialScan.done);
   const [scanned, setScanned] = useState(initialScan.scanned);
   const [query, setQuery] = useState(initial.query);
@@ -156,7 +160,8 @@ function ChannelBrowserContent({account}:{account:string}) {
   const rememberScroll=()=>{const host=scrollHost();const id=cache.current.selected;const scan=cache.current.scans[id];if(host&&scan)storeScan(id,{...scan,scrollTop:host.scrollTop});};
   const showScan=(scan:BrowserScan)=>{setEntries(scan.entries);setScanned(scan.scanned);setDone(scan.done);};
   const loadChannels=async()=>{
-    setLoadingChannels(true);setError("");
+    if(loadingRef.current||appLocked)return;
+    loadingRef.current=true;setLoadingChannels(true);setChannelError(false);
     try{
       const client=getClient();if(!client.connected)await client.connect();
       const result:Channel[]=[];
@@ -167,8 +172,8 @@ function ChannelBrowserContent({account}:{account:string}) {
         result.push({id:canonicalChannelId(String(entity.id)),title:dialog.title||String(entity.id)});
       }
       if(alive.current){setChannels(result);updateCache({channels:result});}
-    }catch(e){if(alive.current)setError(String(e));}
-    finally{if(alive.current)setLoadingChannels(false);}
+    }catch(e){logger.warn("[ChannelBrowser] Channel list refresh failed",e);if(alive.current)setChannelError(true);}
+    finally{loadingRef.current=false;if(alive.current)setLoadingChannels(false);}
   };
   useEffect(()=>{
     alive.current=true;
@@ -206,8 +211,8 @@ function ChannelBrowserContent({account}:{account:string}) {
     catch{setPreview(null);}
   },[privacy,driveFiles,preview,appLocked]);
   const scan=async(id:string,reset:boolean)=>{
-    if(!id||(!reset&&running.current))return;
-    const token=++generation.current;running.current=true;setBusy(true);setError("");
+    if(!id||running.current||appLocked||document.hidden)return;
+    const token=++generation.current;running.current=true;setBusy(true);setError(null);
     let current:BrowserScan=reset?{...emptyScan(),targets:scanTargets(id,cache.current.channels)}:cache.current.scans[id]??emptyScan();
     if(!current.targets.length)current={...current,targets:scanTargets(id,cache.current.channels)};
     storeScan(id,current);showScan(current);
@@ -229,13 +234,13 @@ function ChannelBrowserContent({account}:{account:string}) {
         }
       }
       if(valid()){current={...current,done:true,lastSync:Date.now(),scrollTop:cache.current.scans[id]?.scrollTop??0};storeScan(id,current);showScan(current);}
-    }catch(e){if(generation.current===token&&alive.current)setError(String(e));}
+    }catch(e){logger.warn("[ChannelBrowser] History scan failed",e);if(generation.current===token&&alive.current)setError("scan");}
     finally{if(generation.current===token&&alive.current){running.current=false;setBusy(false);flushBrowserCache(account);}}
   };
-  const syncNew=async(id:string)=>{
+  const syncNew=async(id:string,force=false)=>{
     const old=cache.current.scans[id];
-    if(!old?.done||running.current||!navigator.onLine||Date.now()-(old.lastSync??0)<60_000)return;
-    const token=++generation.current;running.current=true;setBusy(true);setError("");
+    if(!old?.done||running.current||appLocked||document.hidden||!navigator.onLine||(!force&&Date.now()-(old.lastSync??0)<60_000))return;
+    const token=++generation.current;running.current=true;setBusy(true);setError(null);
     const valid=()=>alive.current&&generation.current===token&&useAuthStore.getState().phoneNumber===account;
     try{
       const client=getClient();if(!client.connected)await client.connect();
@@ -244,16 +249,17 @@ function ChannelBrowserContent({account}:{account:string}) {
       for(const target of scanTargets(id,cache.current.channels)){
         if(!valid())return;
         const peer=await client.getInputEntity(target);
-        const minId=heads[target]??Math.max(0,...old.entries.filter(e=>e.channelId===target).map(e=>e.id));
+        const minId=heads[target]??old.entries.reduce((max,e)=>e.channelId===target?Math.max(max,e.id):max,0);
         let cursor=0,newest=minId;
-        while(valid()){
-          const page=await client.getMessages(peer,{limit:100,offsetId:cursor,minId});
-          if(!valid())return;if(!page.length)break;
-          const ids=page.map(m=>Number(m.id)).filter(n=>Number.isSafeInteger(n)&&n>minId);
-          if(!ids.length)break;
-          const oldest=Math.min(...ids);if(cursor&&oldest>=cursor)throw Error("History pagination did not advance");
-          newest=Math.max(newest,...ids);cursor=oldest;count+=ids.length;
-          for(const m of page){const e=toEntry(m,target);if(e&&e.id>minId)map.set(entryKey(e),e);}
+        while(valid()&&hasNewHistoryWindow(cursor,minId)){
+          // Avoid GramJS's uninitialized request on an exhausted minId/offsetId window.
+          const page=await client.getMessages(peer,{limit:100,offsetId:cursor});
+          if(!valid())return;
+          const step=newHistoryPage(page.map(m=>Number(m.id)),cursor,minId);
+          if(!step.ids.length)break;
+          newest=Math.max(newest,...step.ids);cursor=step.cursor;count+=step.ids.length;
+          for(const m of page){const e=toEntry(m,target);if(e&&step.ids.includes(e.id))map.set(entryKey(e),e);}
+          if(step.done)break;
         }
         heads[target]=newest;
       }
@@ -261,7 +267,7 @@ function ChannelBrowserContent({account}:{account:string}) {
         const current={...old,entries:[...map.values()].sort((a,b)=>b.date-a.date||b.id-a.id),heads,scanned:old.scanned+count,lastSync:Date.now(),scrollTop:cache.current.scans[id]?.scrollTop??0};
         storeScan(id,current);showScan(current);
       }
-    }catch(e){if(valid())setError(String(e));}
+    }catch(e){logger.warn("[ChannelBrowser] Incremental sync failed",e);if(valid())setError("sync");}
     finally{if(valid()){running.current=false;setBusy(false);flushBrowserCache(account);}}
   };
   useEffect(()=>{
@@ -272,7 +278,7 @@ function ChannelBrowserContent({account}:{account:string}) {
   },[hydrated,channel,appLocked]);
   const select=(id:string)=>{
     if(id===cache.current.selected)return;
-    rememberScroll();generation.current++;running.current=false;setBusy(false);setError("");
+    rememberScroll();generation.current++;running.current=false;setBusy(false);setError(null);
     setFilter("all");setQuery("");setTagFilter("");setDuplicates(false);setChannel(id);
     updateCache({selected:id,filter:"all",query:"",tagFilter:"",duplicates:false});
     const previous=cache.current.scans[id];restoreScroll.current=true;showScan(previous??emptyScan());
@@ -317,7 +323,7 @@ function ChannelBrowserContent({account}:{account:string}) {
     !privacy.error && !blockedMessages.has(entryKey(e)) && (!e.managed || managedFiles.has(entryKey(e)) || !privacy.roots.length) &&
     (!privacy.roots.length || (storageChannel && (canonicalChannelId(storageChannel)!==e.channelId || (indexReady && knownMessages.has(entryKey(e)))))) &&
     (filter === "all" || category(e) === filter) &&
-    (!tagFilter || tags[entryKey(e)] === tagFilter) &&
+    (!tagFilter || (tagFilter==="__untagged"?!tags[entryKey(e)]:tags[entryKey(e)] === tagFilter)) &&
     (!duplicates || duplicateKeys.has(entryKey(e)) || exactDuplicateKeys.has(entryKey(e))) &&
     (managedFiles.get(entryKey(e))?.name??e.name).toLowerCase().includes(query.trim().toLowerCase())
   ), [entries, filter, query, tagFilter, tags, duplicates, duplicateKeys, exactDuplicateKeys,blockedMessages,privacy.error,privacy.roots,storageChannel,indexReady,knownMessages,managedFiles]);
@@ -335,30 +341,31 @@ function ChannelBrowserContent({account}:{account:string}) {
   const channelTitle=(id:string)=>id==="me"?t("channels.savedMessages"):channels.find(c=>c.id===id)?.title??id;
   const tagOptions=["personal","work","important"].map(v=>({value:v,label:t("smart."+v),className:v==="important"?"text-red-600 dark:text-red-300":v==="work"?"text-green-600 dark:text-green-300":"text-blue-600 dark:text-blue-300"}));
   if(!hydrated)return <div className="p-6 flex justify-center"><Loader2 className="animate-spin size-6"/></div>;
-  return <section ref={sectionRef} className="p-4 space-y-4">
-    <h1 className="text-xl font-bold flex items-center gap-2"><Radio className="size-5"/>{t("channels.title")}</h1>
-    <OptionMenu label={t("channels.choose")} value={channel} onChange={select} className="w-full" options={[{value:"",label:t("channels.choose")},{value:"me",label:t("channels.savedMessages")},{value:"*",label:t("smart.allChannels")},...channels.map(c=>({value:c.id,label:c.title}))]}/>
-    <div className="flex flex-wrap gap-2">
-      <Button variant="outline" disabled={loadingChannels} onClick={() => void loadChannels()}><RefreshCw className="size-4"/>{t("channels.reload")}</Button>
-      <Button variant="outline" disabled={!channel || busy} onClick={() => void scan(channel, true)}>{t("channels.scan")}</Button>
-      {busy && <Button variant="outline" onClick={() => { generation.current++; running.current = false; setBusy(false); }}>{t("channels.stop")}</Button>}
-      {!busy && !done && channel && Boolean(cache.current.scans[channel]) && <Button onClick={() => void scan(channel, false)}>{t("channels.resume")}</Button>}
+  const retry=()=>{if(channelError)void loadChannels();if(error==="sync")void syncNew(channel,true);else if(error==="scan")void scan(channel,false);};
+  return <section ref={sectionRef} className="px-3 py-3 sm:px-4 space-y-3 min-w-0">
+    <h1 className="text-lg font-semibold flex items-center gap-2"><Radio className="size-5 text-primary"/>{t("channels.title")}</h1>
+    <div className="rounded-2xl border border-border/70 bg-card p-2.5 space-y-2">
+      <div className="flex items-center gap-2 min-w-0">
+        <OptionMenu label={t("channels.choose")} value={channel} onChange={select} disabled={appLocked} className="flex-1 !min-h-11 !h-11" options={[{value:"",label:t("channels.choose")},{value:"me",label:t("channels.savedMessages")},{value:"*",label:t("smart.allChannels")},...channels.map(c=>({value:c.id,label:c.title}))]}/>
+        <Button type="button" variant="outline" size="icon" disabled={loadingChannels||appLocked} onClick={()=>void loadChannels()} className="size-11 rounded-xl" title={t("channels.reload")} aria-label={t("channels.reload")}><RefreshCw className={loadingChannels?"size-4 animate-spin":"size-4"}/></Button>
+        <Button type="button" variant="outline" size="icon" disabled={!channel||appLocked} onClick={()=>{if(busy){generation.current++;running.current=false;setBusy(false);flushBrowserCache(account);}else void scan(channel,true);}} className="size-11 rounded-xl" title={t(busy?"channels.stop":"channels.scan")} aria-label={t(busy?"channels.stop":"channels.scan")}>{busy?<Square className="size-4"/>:<ScanLine className="size-5"/>}</Button>
+        {!busy&&!done&&channel&&Boolean(cache.current.scans[channel])&&<Button type="button" size="icon" variant="outline" className="size-11 rounded-xl" disabled={appLocked} title={t("channels.resume")} aria-label={t("channels.resume")} onClick={()=>void scan(channel,false)}><Play className="size-4"/></Button>}
+      </div>
+      {channel&&<>
+        <div className="flex items-center gap-2 min-w-0">
+          <label className="flex flex-1 min-w-0 items-center gap-2 rounded-xl border border-border bg-background px-3 h-11 focus-within:ring-2 focus-within:ring-primary/30"><Search className="size-4 shrink-0 text-muted-foreground"/><input className="w-full min-w-0 bg-transparent outline-none text-base placeholder:text-muted-foreground" aria-label={t("channels.search")} placeholder={t("channels.search")} value={query} onChange={e=>setQuery(e.target.value)}/></label>
+          <OptionMenu label={t("channels.filterLabel")} value={filter} onChange={v=>{if(filters.includes(v as Filter))setFilter(v as Filter);}} options={filters.map(f=>({value:f,label:t("channels.filters."+f)}))} className="w-[38%] max-w-36 !h-11 !min-h-11"/>
+        </div>
+        <div className="flex items-center gap-2 min-w-0">
+          <Tags className="size-4 text-muted-foreground shrink-0" aria-hidden="true"/>
+          <OptionMenu label={t("smart.tags")} value={tagFilter} onChange={setTagFilter} options={[{value:"",label:t("smart.allTags")},{value:"__untagged",label:t("smart.noTag")},...tagOptions]} className="flex-1 !h-11 !min-h-11"/>
+          <Button type="button" variant={duplicates?"default":"outline"} aria-pressed={duplicates} onClick={()=>setDuplicates(v=>!v)} className="!h-11 rounded-xl px-2 text-xs">{duplicates&&<Check className="size-3.5"/>}{t("smart.duplicates")}</Button>
+          <Button type="button" variant="outline" size="icon" disabled={syncingTags||confirmation.busy||appLocked} onClick={syncTags} title={t("smart.syncTags")} aria-label={t("smart.syncTags")} className="size-11 rounded-xl"><RefreshCw className={syncingTags?"size-4 animate-spin":"size-4"}/></Button>
+        </div>
+      </>}
     </div>
-    <input className="w-full min-h-11 border border-border rounded-xl px-3 bg-card" placeholder={t("channels.search")} value={query} onChange={e => setQuery(e.target.value)}/>
-    {channel && <div role="group" aria-label={t("channels.filterLabel")} className="flex w-full min-w-0 flex-nowrap gap-2 overflow-x-auto overscroll-x-contain no-scrollbar py-1">
-      {filters.map(f => <Button key={f} type="button" variant={filter === f ? "default" : "outline"} aria-pressed={filter === f} onClick={() => setFilter(f)} className="shrink-0 min-h-11 rounded-full whitespace-nowrap px-4">
-        {filter === f && <Check className="size-4"/>}{t("channels.filters." + f)}
-      </Button>)}
-    </div>}
-    {channel && <div className="flex flex-wrap gap-2 items-center">
-      <OptionMenu label={t("smart.tags")} value={tagFilter} onChange={setTagFilter} options={[{value:"",label:t("smart.allTags")},...tagOptions]}/>
-      <Button variant="outline" disabled={syncingTags||!account} onClick={()=>void syncTags()}>{t(syncingTags?"smart.syncingTags":"smart.syncTags")}</Button>
-      <Button variant={duplicates?"default":"outline"} aria-pressed={duplicates} onClick={()=>setDuplicates(v=>!v)}>{t("smart.duplicates")}</Button>
-    </div>}
-    {loadingChannels && <Loader2 className="animate-spin size-5"/>}
-    {error && <p role="alert" className="text-sm text-red-600 break-words">{error}</p>}
-    {channel && <p role="status" className="text-xs text-muted-foreground">{t("channels.summary", { scanned, count: entries.length })} {busy ? t("channels.scanning") : done ? t("channels.done") : ""}</p>}
-    {channel && <p className="text-xs text-muted-foreground">{t("channels.filteredCount", { shown: visible.length, total: entries.length })}</p>}
+    {(error||channelError)&&<div role="alert" className="flex items-start gap-2 rounded-xl border border-amber-500/25 bg-amber-500/5 p-2.5 text-xs"><AlertCircle className="size-4 shrink-0 text-amber-600 mt-0.5"/><p className="flex-1 text-muted-foreground">{t(channelError?"channels.listFailed":error==="sync"?"channels.syncFailed":"channels.scanFailed")}</p><Button type="button" size="sm" variant="outline" disabled={busy||loadingChannels||appLocked} onClick={retry} className="min-h-8 rounded-lg shrink-0">{t("channels.retry")}</Button></div>}
+    {channel&&<div role="status" className="flex flex-wrap justify-between gap-x-3 gap-y-1 px-1 text-xs text-muted-foreground"><span>{t("channels.summary",{scanned,count:entries.length})}</span><span className="flex items-center gap-1">{busy&&<Loader2 className="size-3 animate-spin"/>}{busy?t("channels.scanning"):done?t("channels.done"):""}{(query||filter!=="all"||tagFilter||duplicates)&&" · "+t("channels.filteredCount",{shown:visible.length,total:entries.length})}</span></div>}
     {channel && !busy && !error && visible.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">{t("channels.noMatches")}</p>}
     <div className="divide-y divide-border rounded-xl border border-border bg-card">
     {visible.map(e => {
