@@ -5,18 +5,16 @@ import { LogOut } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, ChevronRight, Smartphone, Eye, HardDrive, Database, Info, Shield, Languages, Lock } from "lucide-react";
+import { ArrowLeft, ChevronRight, Smartphone, HardDrive, Database, Info, Shield, Lock } from "lucide-react";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { Button } from "@/components/ui/button";
 import TelegramAccountSection from "@/components/settings/TelegramAccountSection";
-import AppearanceSection from "@/components/settings/AppearanceSection";
-import LanguageSection from "@/components/settings/LanguageSection";
 import StorageSection from "@/components/settings/StorageSection";
 import CacheSection from "@/components/settings/CacheSection";
 import { isTauriRuntime } from "@/lib/runtime/bridge";
 import BackupSection from "@/components/settings/BackupSection";
 import PrivateVaultSection from "@/components/settings/PrivateVaultSection";
-import SecuritySection from "@/components/settings/SecuritySection";
+import SettingsSecuritySection from "@/components/settings/SettingsSecuritySection";
 import AboutSection from "@/components/settings/AboutSection";
 import RecoveryDialog from "@/components/settings/RecoveryDialog";
 
@@ -33,7 +31,6 @@ export default function SettingsPage() {
 
   // For mobile navigation flow: nav list -> tap -> shows content screen with a back button to nav list
   const [mobileShowContent, setMobileShowContent] = useState(()=>params.get("section")==="account");
-  const [securitySub,setSecuritySub]=useState<"appearance"|"language"|"lock"|null>(null);
 
   const sections = [
     {
@@ -52,7 +49,7 @@ export default function SettingsPage() {
       id: "security" as const,
       label: t("nav.security"),
       icon: Lock,
-      component: SecuritySection,
+      component: SettingsSecuritySection,
     },
     { id: "history" as const, label: t("security.advanced.securityHistory"), icon: Shield, component: SecurityHistorySection },
     { id: "vault" as const, label: t("security.advanced.vaultTitle"), icon: Lock, component: PrivateVaultSection },
@@ -80,7 +77,6 @@ export default function SettingsPage() {
 
   const handleMobileSelect = (secId: SectionType) => {
     setActiveSection(secId);
-    setSecuritySub(null);
     setMobileShowContent(true);
   };
 
@@ -169,8 +165,7 @@ export default function SettingsPage() {
           size="icon"
           className="rounded-full h-10 w-10 hover:bg-accent dark:hover:bg-[#1f2124] text-[#444746] dark:text-[#C4C7C5] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] cursor-pointer transition-colors"
           onClick={() => {
-            if(activeSection==="security"&&securitySub){setSecuritySub(null);}
-            else if (isMobile && mobileShowContent) {
+            if (isMobile && mobileShowContent) {
               setMobileShowContent(false);
             } else {
               navigate("/drive/my-drive");
@@ -184,7 +179,7 @@ export default function SettingsPage() {
           <img src="/teledrive.png" alt="TeleDrive" className="h-7 w-7 object-contain" />
           <h2 className="text-lg font-semibold tracking-tight text-[#1F1F1F] dark:text-[#E3E3E3]">
             {isMobile && mobileShowContent
-              ? (activeSection==="security"&&securitySub?t(securitySub==="lock"?"security.title":"nav."+securitySub):sections.find((s) => s.id === activeSection)?.label) ?? t("page.title")
+              ? sections.find((s) => s.id === activeSection)?.label ?? t("page.title")
               : t("page.title")}
           </h2>
         </div>
@@ -204,7 +199,7 @@ export default function SettingsPage() {
                     key={sec.id}
                     type="button"
                     aria-current={!isMobile && isSelected ? "page" : undefined}
-                    onClick={() => (isMobile ? handleMobileSelect(sec.id) : (setSecuritySub(null),setActiveSection(sec.id)))}
+                    onClick={() => (isMobile ? handleMobileSelect(sec.id) : setActiveSection(sec.id))}
                     className={`w-full flex items-center justify-between gap-3.5 px-4 min-h-14 md:min-h-10 rounded-none md:rounded-full text-sm font-medium transition-colors text-left cursor-pointer ${
                       isSelected && !isMobile
                         ? "bg-accent dark:bg-accent/60 text-accent-foreground dark:text-accent-foreground font-semibold"
@@ -234,9 +229,7 @@ export default function SettingsPage() {
           <div className="flex-1 overflow-hidden md:mr-4 md:mb-4 md:rounded-3xl bg-surface dark:bg-surface border-0 md:border md:border-slate-200/60 md:dark:border-white/[0.04] shadow-xs flex flex-col">
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8 pb-[max(var(--safe-area-bottom,1.5rem),1.5rem)] md:pb-8">
               <div key={activeSection} className="max-w-3xl animate-fade-in">
-                {activeSection!=="security"?<ActiveComponent/>:securitySub==="appearance"?<AppearanceSection/>:securitySub==="language"?<LanguageSection/>:securitySub==="lock"?<SecuritySection/>:<div className="max-w-xl rounded-2xl border border-border bg-card divide-y divide-border overflow-hidden">
-                  {([{id:"appearance",icon:Eye,label:t("nav.appearance")},{id:"language",icon:Languages,label:t("nav.language")},{id:"lock",icon:Lock,label:t("security.title")}] as const).map(item=><button key={item.id} type="button" onClick={()=>setSecuritySub(item.id)} className="w-full flex items-center gap-3 min-h-14 px-4 text-left hover:bg-muted/50"><item.icon className="size-5 text-muted-foreground shrink-0"/><span className="flex-1 min-w-0 text-sm font-medium">{item.label}</span><ChevronRight className="size-4 text-muted-foreground"/></button>)}
-                </div>}
+                <ActiveComponent />
               </div>
             </div>
           </div>
