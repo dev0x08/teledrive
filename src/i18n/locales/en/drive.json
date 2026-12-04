@@ -246,6 +246,10 @@
     "managedCopy": "Managed, encrypted or segmented files cannot be directly forwarded. Download the file using its correct format."
   },
   "transferCenter": {
+    "unknownName": "Filename not recorded",
+    "privateName": "Private file",
+    "unknownType": "Unknown file type",
+    "fileTypes": {"Documents":"Document","Images":"Image","Videos":"Video","Audio":"Audio","Archives":"Archive / package","Other":"Other file"},
     "inProgress": "In progress",
     "completed": "Completed",
     "current": "Current",
