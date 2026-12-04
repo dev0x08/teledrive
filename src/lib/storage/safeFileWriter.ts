@@ -1,3 +1,4 @@
+import { beginDownloadWrite } from "./downloadDestination";
 import { invoke } from "@tauri-apps/api/core";
 import { logger } from "@/lib/logger";
 import i18n from "@/i18n";
@@ -42,61 +43,50 @@ export async function saveBinaryFile(
   // Android's save dialog returns a Storage Access Framework URI (`content://…`).
   // Stream through our native Rust FD writer so large files don't blow WebView
   // postMessage limits and DocumentProviders never see unsupported `wa`/`wt` modes.
+  const writer = beginDownloadWrite(filePath);
   if (filePath.startsWith("content://")) {
     try {
       if (bytes.byteLength === 0) {
-        await writeDownloadChunk(filePath, new Uint8Array(0), false);
-        await finalizeDownloadFile(filePath);
+        await writeDownloadChunk(filePath, new Uint8Array(0), false, writer.id);
+        await finalizeDownloadFile(filePath, writer.id);
         return;
       }
       let offset = 0;
       let first = true;
       while (offset < bytes.byteLength) {
         const end = Math.min(offset + CHUNK_SIZE, bytes.byteLength);
-        await writeDownloadChunk(filePath, bytes.subarray(offset, end), !first);
+        await writeDownloadChunk(filePath, bytes.subarray(offset, end), !first, writer.id);
         first = false;
         offset = end;
       }
-      await finalizeDownloadFile(filePath);
+      await finalizeDownloadFile(filePath, writer.id);
       return;
     } catch (uriErr: any) {
-      await discardDownloadFile(filePath);
+      await discardDownloadFile(filePath, writer.id);
       logger.error("[safeFileWriter] Failed to write content URI:", uriErr);
       throw new Error(
         i18n.t("messages:storage.saveFailed", { path: filePath })
       );
+    } finally {
+      writer.release();
     }
   }
 
   try {
-    // If file is smaller than CHUNK_SIZE, write in one shot via native Rust command
-    if (bytes.byteLength <= CHUNK_SIZE) {
-      await invoke("write_file_binary", {
-        path: filePath,
-        data: Array.from(bytes),
-      });
-      return;
-    }
-
-    // For larger files, stream write in chunks to prevent IPC overflow on Windows WebView2
     let offset = 0;
-    let isFirstChunk = true;
-
-    while (offset < bytes.byteLength) {
+    do {
       const end = Math.min(offset + CHUNK_SIZE, bytes.byteLength);
-      const chunk = bytes.subarray(offset, end);
-
       await invoke("write_file_chunk", {
         path: filePath,
-        data: Array.from(chunk),
-        append: !isFirstChunk,
+        data: Array.from(bytes.subarray(offset, end)),
+        append: offset > 0,
+        writeId: writer.id,
         done: end >= bytes.byteLength,
       });
-
-      isFirstChunk = false;
       offset = end;
-    }
+    } while (offset < bytes.byteLength);
   } catch (nativeErr: any) {
+    await discardDownloadFile(filePath, writer.id);
     logger.warn("[safeFileWriter] Native writer error, attempting fallback:", nativeErr);
 
     // Fallback: try plugin-fs if available in this environment

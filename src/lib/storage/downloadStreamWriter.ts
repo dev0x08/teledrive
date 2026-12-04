@@ -28,11 +28,13 @@ export function uint8ToBase64(bytes: Uint8Array): string {
 export async function writeDownloadChunk(
   targetPath: string,
   chunk: Uint8Array,
-  append: boolean
+  append: boolean,
+  writeId: string,
 ): Promise<void> {
   if (isContentUri(targetPath)) {
     await invoke("write_file_chunk", {
       path: targetPath,
+      writeId,
       dataB64: uint8ToBase64(chunk),
       append,
       done: false,
@@ -43,6 +45,7 @@ export async function writeDownloadChunk(
 
   await invoke("write_file_chunk", {
     path: targetPath,
+    writeId,
     data: Array.from(chunk),
     append,
     done: false,
@@ -51,9 +54,10 @@ export async function writeDownloadChunk(
 }
 
 /** Commits the temp file or flushes/closes the open Android SAF file descriptor. */
-export async function finalizeDownloadFile(targetPath: string): Promise<void> {
+export async function finalizeDownloadFile(targetPath: string, writeId: string): Promise<void> {
   await invoke("write_file_chunk", {
     path: targetPath,
+    writeId,
     data: [],
     append: true,
     done: true,
@@ -62,10 +66,11 @@ export async function finalizeDownloadFile(targetPath: string): Promise<void> {
 }
 
 /** Drops partial data so a cancelled/failed download leaves no file behind. */
-export async function discardDownloadFile(targetPath: string): Promise<void> {
+export async function discardDownloadFile(targetPath: string, writeId: string): Promise<void> {
   try {
     await invoke("write_file_chunk", {
       path: targetPath,
+      writeId,
       data: [],
       append: true,
       discard: true,

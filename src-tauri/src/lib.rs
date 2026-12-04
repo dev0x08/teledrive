@@ -1335,6 +1335,7 @@ fn normalize_local_file_path(path: &str) -> Result<PathBuf, String> {
 /// per-chunk fsync so streaming a large file only pays for it once at the end.
 fn write_file_chunk_sync(
     path: &str,
+    write_id: &str,
     data: &[u8],
     append: bool,
     done: bool,
@@ -1343,7 +1344,13 @@ fn write_file_chunk_sync(
 ) -> Result<(), String> {
     use std::io::Write;
     let p = normalize_local_file_path(path)?;
-    let tmp = temp_sibling(&p, "part")?;
+    if write_id.len() != 32 || !write_id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("Invalid download write ID".into());
+    }
+    if p.file_name().is_none() {
+        return Err("Download destination must be a file".into());
+    }
+    let tmp = p.with_file_name(format!(".teledrive-{write_id}.part"));
     if discard {
         return match std::fs::remove_file(&tmp) {
             Ok(()) => Ok(()),
@@ -1372,16 +1379,8 @@ fn write_file_chunk_sync(
     }
     drop(file);
     if done {
-        if let Err(rename_err) = std::fs::rename(&tmp, &p) {
-            std::fs::copy(&tmp, &p).map_err(|copy_err| {
-                let _ = std::fs::remove_file(&tmp);
-                format!(
-                    "Failed to finalize {}: rename={rename_err}; copy={copy_err}",
-                    p.display()
-                )
-            })?;
-            let _ = std::fs::remove_file(&tmp);
-        }
+        std::fs::rename(&tmp, &p)
+            .map_err(|err| format!("Failed to finalize {}: {err}", p.display()))?;
     }
     Ok(())
 }
@@ -1391,6 +1390,7 @@ fn write_file_chunk_sync(
 async fn write_file_chunk(
     #[allow(unused)] app: AppHandle,
     path: String,
+    write_id: String,
     data: Option<Vec<u8>>,
     data_b64: Option<String>,
     append: bool,
@@ -1420,7 +1420,7 @@ async fn write_file_chunk(
     }
 
     tauri::async_runtime::spawn_blocking(move || {
-        write_file_chunk_sync(&path, &bytes, append, done, discard, sync)
+        write_file_chunk_sync(&path, &write_id, &bytes, append, done, discard, sync)
     })
     .await
     .map_err(|e| format!("write_file_chunk task join error: {e}"))?
@@ -1860,11 +1860,11 @@ mod tests {
         let path = dir.join("download.bin");
         let path_str = path.to_str().unwrap();
 
-        write_file_chunk_sync(path_str, b"hello ", false, false, false, false).unwrap();
-        write_file_chunk_sync(path_str, b"world", true, false, false, false).unwrap();
+        write_file_chunk_sync(path_str, "00000000000040008000000000000001", b"hello ", false, false, false, false).unwrap();
+        write_file_chunk_sync(path_str, "00000000000040008000000000000001", b"world", true, false, false, false).unwrap();
 
         assert!(!path.exists(), "destination must stay untouched until done");
-        write_file_chunk_sync(path_str, b"", true, true, false, true).unwrap();
+        write_file_chunk_sync(path_str, "00000000000040008000000000000001", b"", true, true, false, true).unwrap();
 
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello world");
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1878,12 +1878,31 @@ mod tests {
         std::fs::write(&path, b"existing").unwrap();
         let path_str = path.to_str().unwrap();
 
-        write_file_chunk_sync(path_str, b"partial", false, false, false, false).unwrap();
-        write_file_chunk_sync(path_str, b"", true, false, true, false).unwrap();
+        write_file_chunk_sync(path_str, "00000000000040008000000000000001", b"partial", false, false, false, false).unwrap();
+        write_file_chunk_sync(path_str, "00000000000040008000000000000001", b"", true, false, true, false).unwrap();
 
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "existing");
         let entries: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
         assert_eq!(entries.len(), 1, "temp file must be removed");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn overlapping_chunked_writes_keep_their_bytes_separate() {
+        let dir = temp_path("overlapping");
+        let path = dir.join("download.bin");
+        let path_str = path.to_str().unwrap();
+        let first = "00000000000040008000000000000001";
+        let second = "00000000000040008000000000000002";
+
+        write_file_chunk_sync(path_str, first, b"first ", false, false, false, false).unwrap();
+        write_file_chunk_sync(path_str, second, b"second ", false, false, false, false).unwrap();
+        write_file_chunk_sync(path_str, first, b"download", true, true, false, true).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"first download");
+
+        write_file_chunk_sync(path_str, second, b"file", true, true, false, true).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"second file");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

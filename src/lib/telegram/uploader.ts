@@ -151,6 +151,8 @@ export async function detectAccountIsPremium(): Promise<boolean | null> {
   }
 }
 
+const resumeKeyIds = new WeakMap<CryptoKey, string>();
+
 async function readUploadChunk(
   filePathOrFile: string | File,
   isPathInput: boolean,
@@ -342,10 +344,34 @@ export async function uploadFileToTelegram(
     }
   }
 
-  const checkpointKey = advanced?.checkpointKey;
+  // Paths can change while their chunks are being read. Only immutable
+  // File snapshots can safely resume a previous transfer.
+  const checkpointKey = typeof filePathOrFile === "string" ? undefined : advanced?.checkpointKey;
+  let sourceFingerprint: string | undefined;
+  if (checkpointKey) {
+    const fingerprint = sha256.create();
+    const key = advanced?.encryptionKey;
+    if (key) {
+      let keyId = resumeKeyIds.get(key);
+      if (!keyId) {
+        keyId = crypto.randomUUID();
+        resumeKeyIds.set(key, keyId);
+      }
+      fingerprint.update(new TextEncoder().encode(keyId));
+    }
+    for (let offset = 0; offset < fileSize; offset += CHUNK_SIZE) {
+      await advanced?.waitUntilReady?.();
+      const end = Math.min(offset + CHUNK_SIZE, fileSize);
+      const bytes = await readUploadChunk(filePathOrFile, false, offset, end);
+      if (bytes.length !== end - offset) throw new Error("Upload source size changed");
+      fingerprint.update(bytes);
+    }
+    sourceFingerprint = JSON.stringify([bytesToHex(fingerprint.digest()), maxPlainSegmentBytes]);
+  }
   let activeCheckpoint: UploadCheckpoint | null =
     checkpointKey ? loadUploadCheckpoint(checkpointKey) : null;
-  if (activeCheckpoint && activeCheckpoint.encrypted !== isEncrypted) {
+  if (activeCheckpoint && (activeCheckpoint.encrypted !== isEncrypted ||
+      activeCheckpoint.sourceFingerprint !== sourceFingerprint)) {
     clearUploadCheckpoint(checkpointKey!);
     activeCheckpoint = null;
   }
@@ -364,6 +390,12 @@ export async function uploadFileToTelegram(
     ? new StreamEncryptor(advanced.encryptionKey, E2EE_BLOCK_SIZE, presetFileSalt)
     : null;
 
+  const uploadId = totalSegs > 1 ? activeCheckpoint?.uploadId ?? crypto.randomUUID() : undefined;
+  const encMeta: TeleFileEncryption | undefined = encryptor ? {
+    v: 1,
+    s: advanced?.encryptionSaltB64 || encryptor.fileSaltB64,
+    plainSize: fileSize,
+  } : undefined;
   const uploadedSegments: TeleFileSegment[] = [];
   let primaryMessage: any = null;
   let completedPlainPriorSegs = 0;
@@ -447,6 +479,8 @@ export async function uploadFileToTelegram(
         if (!checkpointKey) return;
         saveUploadCheckpoint({
           key: checkpointKey,
+          sourceFingerprint,
+          uploadId,
           segmentIndex: i,
           fileIdStr: segFileId.toString(),
           totalParts: segTotalParts,
@@ -625,18 +659,12 @@ export async function uploadFileToTelegram(
             md5Checksum: "",
           });
 
-      const caption = advanced?.privateVaultCaption ?? (
-        i === 0
-          ? `teledrive_file:${JSON.stringify({
-              folder: folderPath,
-              ...(isMulti ? { name: fileName, seg: 0, totalSegs } : {}),
-            })}`
-          : `teledrive_file_part:${JSON.stringify({
-              folder: folderPath,
-              name: fileName,
-              seg: i,
-              totalSegs,
-            })}`);
+      const caption = advanced?.privateVaultCaption ??
+        `${i === 0 ? "teledrive_file:" : "teledrive_file_part:"}${JSON.stringify({
+          folder: folderPath,
+          ...(isMulti && { uploadId, seg: i, totalSegs, ...(!isEncrypted && { name: fileName }) }),
+          ...(encMeta && { enc: encMeta }),
+        })}`;
 
       const finalizeLabel = "client.sendFile";
       const thumbFile =
@@ -697,6 +725,8 @@ export async function uploadFileToTelegram(
     if (checkpointKey && i + 1 < totalSegs) {
       saveUploadCheckpoint({
         key: checkpointKey,
+        sourceFingerprint,
+        uploadId,
         segmentIndex: i + 1,
         fileIdStr: "0",
         totalParts: 0,
@@ -714,14 +744,6 @@ export async function uploadFileToTelegram(
   }
 
   const finalSegments = uploadedSegments.length > 1 ? uploadedSegments : undefined;
-  const encMeta: TeleFileEncryption | undefined = isEncrypted
-    ? {
-        v: 1,
-        s: advanced?.encryptionSaltB64 || encryptor!.fileSaltB64,
-        plainSize: fileSize,
-      }
-    : undefined;
-
   if (!hash && !finalSegments && !encMeta) {
     return primaryMessage;
   }

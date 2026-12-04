@@ -150,7 +150,7 @@ describe("downloadSelectionAsZip", () => {
 
     await downloadSelectionAsZip([folder, f1, f2], [folder]);
 
-    expect(finalizeDownloadFileMock).toHaveBeenCalledWith("/tmp/archive.zip");
+    expect(finalizeDownloadFileMock).toHaveBeenCalledWith("/tmp/archive.zip", expect.any(String));
     expect(discardDownloadFileMock).not.toHaveBeenCalled();
 
     const totalLen = writtenChunks.reduce((s, c) => s + c.length, 0);

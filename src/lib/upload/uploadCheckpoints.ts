@@ -6,6 +6,8 @@ const MAX_CHECKPOINTS = 100;
 
 export interface UploadCheckpoint {
   key: string;
+  sourceFingerprint?: string;
+  uploadId?: string;
   segmentIndex: number;
   fileIdStr: string;
   totalParts: number;

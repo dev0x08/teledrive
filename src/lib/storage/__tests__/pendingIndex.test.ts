@@ -6,6 +6,7 @@ import {
   readPendingMarker,
   clearPendingMarker,
   resolvePendingIndex,
+  pendingSnapshotDigest,
   type PendingIndexMarker,
 } from "../pendingIndex";
 import {
@@ -106,9 +107,30 @@ describe("pending index marker", () => {
   it("keeps the cache when the marker base is newer than the loaded epoch", () => {
     const cached = [file("local")];
     const loaded = [file("remote")];
-    const result = resolvePendingIndex(marker({ baseSavedAt: 5000 }), cached, loaded, 4000);
+    const result = resolvePendingIndex(marker({ baseSavedAt: 5000, snapshotDigest: pendingSnapshotDigest(cached) }), cached, loaded, 4000);
     expect(result).toMatchObject({ kind: "keep-cache", replay: true });
     expect(result.files).toBe(cached);
+  });
+
+  it("keeps Telegram files when the pending cache is missing or stale", () => {
+    const remote = [file("remote")];
+    const pending = marker({ baseSavedAt: 5000, snapshotDigest: pendingSnapshotDigest([file("intended")]) });
+    for (const cache of [[], [file("stale")]]) {
+      expect(resolvePendingIndex(pending, cache, remote, 5000)).toEqual({
+        kind: "discard",
+        files: remote,
+        replay: false,
+      });
+    }
+  });
+
+  it("replays an explicitly recorded empty snapshot", () => {
+    const pending = marker({ baseSavedAt: 5000, snapshotDigest: pendingSnapshotDigest([]) });
+    expect(resolvePendingIndex(pending, [], [file("remote")], 5000)).toEqual({
+      kind: "keep-cache",
+      files: [],
+      replay: true,
+    });
   });
 
   it("discards the marker when the loaded epoch is newer", () => {

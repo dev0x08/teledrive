@@ -56,8 +56,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        CFBundleShortVersionString: 0.1.5
-        CFBundleVersion: "0.1.5"
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "0.1.0"
         UIBackgroundModes: [audio, processing]
         BGTaskSchedulerPermittedIdentifiers: ["$(PRODUCT_BUNDLE_IDENTIFIER).media-prefetch.*"]
         UIFileSharingEnabled: true

@@ -147,13 +147,13 @@ function App() {
           setSplashProgress(45);
           setStatus(t("splash.restoringSession", "Restoring session..."));
 
-          const hasCacheHint = hasCachedFilesHint();
+          const hasCacheHint = Boolean(phoneNumber) && hasCachedFilesHint(phoneNumber);
 
           // Hydrate large-drive IndexedDB snapshot before revealing DriveLayout
           // (~2-5ms local read) so there is zero empty-folder flash on restart.
           if (hasCacheHint && useFileStore.getState().files.length === 0) {
-            const cachedSnapshot = await loadCachedFilesSnapshot().catch(() => []);
-            if (active && cachedSnapshot.length > 0) {
+            const cachedSnapshot = await loadCachedFilesSnapshot(phoneNumber).catch(() => []);
+            if (active && useAuthStore.getState().sessionString === sessionString && cachedSnapshot.length > 0) {
               setSplashProgress(65);
               useFileStore.getState().hydrateCachedFiles(cachedSnapshot);
             }

@@ -2,12 +2,12 @@
  * Pending index marker — a tiny, synchronous record that an optimistic file
  * state has not been committed to Telegram yet.
  *
- * The payload itself lives in the file cache (localStorage), flushed
- * synchronously before the marker is written. On the next bootstrap, the
- * marker tells us whether that cache is newer than the index loaded from
- * Telegram. This survives crashes and failed logout flushes.
+ * The payload lives in a separately written local file cache. The marker
+ * identifies which snapshot can be replayed if the cache write survived.
  */
 
+import { sha256 } from "@noble/hashes/sha256";
+import { bytesToHex } from "@noble/hashes/utils";
 import type { TeleFile } from "../types";
 import { logger } from "@/lib/logger";
 import { canonicalChannelId, channelKeyVariants } from "../telegram/peerId";
@@ -20,6 +20,11 @@ export interface PendingIndexMarker {
   baseSavedAt: number;
   /** Unix ms when the local change was recorded. */
   at: number;
+  snapshotDigest?: string;
+}
+
+export function pendingSnapshotDigest(files: TeleFile[]): string {
+  return bytesToHex(sha256(new TextEncoder().encode(JSON.stringify(files))));
 }
 
 export function writePendingMarker(marker: PendingIndexMarker): void {
@@ -59,6 +64,7 @@ export function readPendingMarker(channelId: string): PendingIndexMarker | null 
         channelId: canonical,
         baseSavedAt: parsed.baseSavedAt,
         at: parsed.at,
+        ...(typeof parsed.snapshotDigest === "string" && { snapshotDigest: parsed.snapshotDigest }),
       };
     }
     return null;
@@ -87,8 +93,7 @@ export type PendingIndexResolution =
 /**
  * Decide what to do with the local cache when Telegram's index has loaded.
  *
- * - Newer/equal base: the cache contains an uncommitted action -> keep it and
- *   replay one save.
+ * - Newer/equal base: replay only the snapshot paired with this marker.
  * - Older base: the remote epoch already includes (or supersedes) the change ->
  *   discard the marker.
  * - Unknown base (legacy queue, no epoch): additive merge only. Never remove
@@ -105,8 +110,13 @@ export function resolvePendingIndex(
     return { kind: "none", files: loadedFiles, replay: false };
   }
 
+  const verifiedCache = marker.snapshotDigest !== undefined &&
+    marker.snapshotDigest === pendingSnapshotDigest(cachedFiles);
+  if (marker.snapshotDigest !== undefined && !verifiedCache) {
+    return { kind: "discard", files: loadedFiles, replay: false };
+  }
   if (marker.baseSavedAt > 0) {
-    if (marker.baseSavedAt >= loadedSavedAt) {
+    if (marker.baseSavedAt >= loadedSavedAt && verifiedCache) {
       return { kind: "keep-cache", files: cachedFiles, replay: true };
     }
     return { kind: "discard", files: loadedFiles, replay: false };

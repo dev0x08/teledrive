@@ -1,3 +1,4 @@
+import { isTaggedUpload, recoverTaggedUploads } from "../telegram/uploadRecovery";
 /**
  * Index recovery — read-only scan of channel history for files that are no
  * longer reachable from the live index, plus an explicit, user-triggered
@@ -142,19 +143,8 @@ function uploadedFileFromMessage(
   if (!doc) return null;
 
   const caption = String((msg as any)?.message ?? (msg as any)?.text ?? "").trim();
-  const tagged = caption.startsWith("teledrive_file:");
-  // Never import index/catalog messages or individual split-file parts as user files.
-  if (!tagged && /^(?:teledrive[_:-]|\{\s*"teledrive_)/i.test(caption)) return null;
-  let folderPath = "/Telegram Imports";
-  if (tagged) {
-    try {
-      const meta = JSON.parse(caption.slice("teledrive_file:".length));
-      if (!meta || typeof meta.folder !== "string") return null;
-      folderPath = normalizeFolderPath(meta.folder);
-    } catch {
-      return null;
-    }
-  }
+  if (/^(?:teledrive[_:-]|\{\s*"teledrive_)/i.test(caption)) return null;
+  const folderPath = "/Telegram Imports";
 
   const attributes = Array.isArray(doc.attributes) ? doc.attributes : [];
   const filenameAttr = attributes.find(
@@ -165,11 +155,11 @@ function uploadedFileFromMessage(
   const originalName =
     (typeof filenameAttr?.fileName === "string" && filenameAttr.fileName.trim()) ||
     `file-${Number(msg?.id) || 0}`;
-  if (!tagged && /^(?:\.?teledrive[_-]|\.tdenc)/i.test(originalName)) return null;
+  if (/^(?:\.?teledrive[_-]|\.tdenc)/i.test(originalName)) return null;
   const safeName = originalName.replace(/[\\/\u0000-\u001f]/g, "_");
   const dot = safeName.lastIndexOf(".");
   // Stable message ID suffix preserves distinct Telegram messages with the same name.
-  const name = tagged ? originalName : dot > 0
+  const name = dot > 0
     ? `${safeName.slice(0, dot)} (${Number(msg.id)})${safeName.slice(dot)}`
     : `${safeName} (${Number(msg.id)})`;
 
@@ -202,6 +192,7 @@ async function scanChannelFileMessages(
   shouldSkip: (file: TeleFile) => boolean
 ): Promise<{ files: RecoverableFile[]; scanned: number; cancelled: boolean }> {
   const files: RecoverableFile[] = [];
+  const uploads: Parameters<typeof recoverTaggedUploads>[0] = [];
   let offsetId = 0;
   let scanned = 0;
   let cancelled = false;
@@ -239,6 +230,10 @@ async function scanChannelFileMessages(
       if (!Number.isFinite(id) || id <= 0) continue;
       oldest = oldest === 0 ? id : Math.min(oldest, id);
       scanned++;
+      if (isTaggedUpload(msg)) {
+        uploads.push(msg);
+        continue;
+      }
       const file = uploadedFileFromMessage(msg, channelId);
       if (!file || shouldSkip(file)) continue;
       files.push({
@@ -253,6 +248,9 @@ async function scanChannelFileMessages(
     if (page.length < PAGE_SIZE) break;
   }
 
+  for (const file of recoverTaggedUploads(uploads, channelId)) {
+    if (!shouldSkip(file)) files.push({ file, epochAt: -1, epochMsgIds: getFileMessageIds(file) });
+  }
   return {
     files,
     scanned,
@@ -415,12 +413,9 @@ export async function scanIndexHistory(
     channelId,
     signal,
     (file) => {
-      const messageId = Number(file.messageId);
       if (currentIds.has(file.id)) return true;
       if (currentPathKeys.has(pathKey(file))) return true;
-      if (Number.isFinite(messageId) && messageId > 0 && seenMessageIds.has(messageId)) {
-        return true;
-      }
+      if (getFileMessageIds(file).some((id) => seenMessageIds.has(id))) return true;
       return seenContent.has(contentKey(file));
     }
   );
@@ -429,7 +424,7 @@ export async function scanIndexHistory(
     const key = pathKey(entry.file);
     if (rawPaths.has(key)) continue;
     rawPaths.add(key);
-    seenMessageIds.add(Number(entry.file.messageId));
+    for (const id of getFileMessageIds(entry.file)) seenMessageIds.add(id);
     recoverable.push(entry);
   }
 
@@ -437,10 +432,9 @@ export async function scanIndexHistory(
   const visibleRecoverable =
     deleted.size === 0
       ? recoverable
-      : recoverable.filter((entry) => {
-          const messageId = Number(entry.file.messageId);
-          return !(Number.isFinite(messageId) && messageId > 0 && deleted.has(messageId));
-        });
+      : recoverable.filter((entry) =>
+          getFileMessageIds(entry.file).every((id) => !deleted.has(id))
+        );
 
   return {
     scannedEpochs: candidates.length,

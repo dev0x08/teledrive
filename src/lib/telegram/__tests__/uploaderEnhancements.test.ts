@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
+import { saveUploadCheckpoint } from "../../upload/uploadCheckpoints";
+import { installMemoryLocalStorage } from "../../backup/__tests__/helpers";
 
 const { invokeMock, sendFileMock, getMeMock } = vi.hoisted(() => ({
   invokeMock: vi.fn(),
@@ -22,6 +24,7 @@ vi.mock("../client", () => ({
 
 import {
   FREE_MAX_FILE_PARTS,
+  SAFE_FREE_SEGMENT_BYTES,
   PREMIUM_MAX_FILE_PARTS,
   resetCachedPremiumStatus,
   UPLOAD_CHUNK_SIZE,
@@ -124,3 +127,36 @@ describe("uploadFileToTelegram enhancements", () => {
   });
 });
 
+
+it("restarts an upload when the checkpoint contains a different version of the same source", async () => {
+  const restore = installMemoryLocalStorage();
+  try {
+    const size = UPLOAD_CHUNK_SIZE * 2;
+    const file = new File([new Uint8Array(size).fill(2)], "test.bin");
+    const checkpointKey = "same-source";
+    saveUploadCheckpoint({
+      key: checkpointKey,
+      sourceFingerprint: JSON.stringify([
+        createHash("sha256").update(Buffer.alloc(size, 1)).digest("hex"),
+        SAFE_FREE_SEGMENT_BYTES,
+      ]),
+      segmentIndex: 0,
+      fileIdStr: "42",
+      totalParts: 2,
+      completedParts: 1,
+      completedSegments: [],
+      encrypted: false,
+      updatedAt: Date.now(),
+    });
+
+    await uploadFileToTelegram(
+      "-100123", file.name, size, file, "/", undefined, undefined, true, null, { checkpointKey },
+    );
+
+    const requests = invokeMock.mock.calls.map(([request]) => request);
+    expect(requests.map((request) => request.filePart)).toEqual([0, 1]);
+    expect(requests[0].fileId.toString()).not.toBe("42");
+  } finally {
+    restore();
+  }
+});

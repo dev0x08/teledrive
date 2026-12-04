@@ -1,3 +1,4 @@
+import { Api } from "telegram";
 import { initClient, getClient } from "./client";
 import { logger } from "@/lib/logger";
 import { useAuthStore } from "../../stores/authStore";
@@ -72,51 +73,18 @@ export async function restoreSession(): Promise<boolean> {
     await initClient(apiId, apiHash, sessionString);
     const client = getClient();
 
-    const isAuthorized = await client.isUserAuthorized();
-    await logVaultState(`RESTORE_AUTH_CHECK: isAuthorized=${isAuthorized}`);
-
-    if (isAuthorized) {
-      useAuthStore.getState().setSession(sessionString, phoneNumber);
-      await logVaultState("RESTORE_SUCCESS: Session restored successfully.");
-      return true;
-    } else {
-      // Session is stale — clear it so the user is not stuck
-      await invoke("clear_session").catch(() => {});
-      useAuthStore.getState().logout();
-      await logVaultState("RESTORE_FAIL: Session not authorized. Cleared.");
-      return false;
-    }
+    await client.invoke(new Api.updates.GetState());
+    useAuthStore.getState().setSession(sessionString, phoneNumber);
+    await logVaultState("RESTORE_SUCCESS: Session restored successfully.");
+    return true;
   } catch (error: any) {
-    const errorStr = `RESTORE_EXC: ${error?.message ?? "no_msg"}\nStack: ${error?.stack ?? "no_stack"}`;
-    await logVaultState(errorStr);
-    
-    // Check if this error is due to a network connection failure (e.g. offline)
-    const errorMsg = (error?.message || "").toLowerCase();
-    const isNetworkError =
-      errorMsg.includes("timeout") ||
-      errorMsg.includes("network") ||
-      errorMsg.includes("fetch") ||
-      errorMsg.includes("connect") ||
-      errorMsg.includes("disconnect") ||
-      errorMsg.includes("socket") ||
-      errorMsg.includes("dns") ||
-      errorMsg.includes("resolve") ||
-      errorMsg.includes("etimedout") ||
-      errorMsg.includes("enotfound") ||
-      errorMsg.includes("econnrefused") ||
-      errorMsg.includes("econnreset") ||
-      errorMsg.includes("handshake") ||
-      errorMsg.includes("proxy") ||
-      errorMsg.includes("unreachable") ||
-      errorMsg.includes("socks") ||
-      errorMsg.includes("tls");
-
-    if (!isNetworkError) {
-      logger.warn("restoreSession: Authentication failure or invalid credentials, clearing session...", error);
+    const reason = error?.errorMessage;
+    if (["AUTH_KEY_UNREGISTERED", "AUTH_KEY_INVALID", "SESSION_REVOKED", "SESSION_EXPIRED", "USER_DEACTIVATED", "USER_DEACTIVATED_BAN"].includes(reason)) {
       await invoke("clear_session").catch(() => {});
       useAuthStore.getState().logout();
+      await logVaultState(`RESTORE_FAIL: ${reason}. Cleared.`);
     } else {
-      logger.warn("restoreSession: Network connection failure during restoration (offline launch?), keeping session active:", error);
+      logger.warn("restoreSession: Authorization check failed, keeping saved session:", error);
     }
     return false;
   }

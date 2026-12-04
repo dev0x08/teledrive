@@ -43,8 +43,9 @@ static void seekAudio(double time) {
     double duration=seconds(player.currentItem.duration);
     if(duration<=0)return;
     double target=fmax(0,fmin(time,duration));
-    [player seekToTime:CMTimeMakeWithSeconds(target,600) completionHandler:^(BOOL finished){
-        if(finished)dispatch_async(dispatch_get_main_queue(),^{publish();});
+    AVPlayer *seekingPlayer=player;
+    [seekingPlayer seekToTime:CMTimeMakeWithSeconds(target,600) completionHandler:^(BOOL finished){
+        if(finished)dispatch_async(dispatch_get_main_queue(),^{if(player==seekingPlayer)publish();});
     }];
 }
 static void stopAudio(void) {
@@ -100,16 +101,18 @@ bool teledrive_audio_command(const char *tokenUTF8,const char *actionUTF8,const 
                 currentToken=[token copy];trackTitle=[title copy];desiredRate=1;
                 AVPlayerItem *item=[AVPlayerItem playerItemWithURL:address];
                 item.preferredForwardBufferDuration=30;
-                player=[AVPlayer playerWithPlayerItem:item];
+                AVPlayer *startedPlayer=[AVPlayer playerWithPlayerItem:item];
+                player=startedPlayer;
+                __weak AVPlayer *observedPlayer=startedPlayer;
                 player.automaticallyWaitsToMinimizeStalling=YES;
                 installCommands();
-                timeObserver=[player addPeriodicTimeObserverForInterval:CMTimeMake(1,1) queue:dispatch_get_main_queue() usingBlock:^(CMTime time){publish();}];
-                endObserver=[[NSNotificationCenter defaultCenter] addObserverForName:AVPlayerItemDidPlayToEndTimeNotification object:item queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n){pauseAudio();}];
+                timeObserver=[player addPeriodicTimeObserverForInterval:CMTimeMake(1,1) queue:dispatch_get_main_queue() usingBlock:^(CMTime time){if(player&&player==observedPlayer)publish();}];
+                endObserver=[[NSNotificationCenter defaultCenter] addObserverForName:AVPlayerItemDidPlayToEndTimeNotification object:item queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n){if(player==startedPlayer)pauseAudio();}];
                 routeObserver=[[NSNotificationCenter defaultCenter] addObserverForName:AVAudioSessionRouteChangeNotification object:session queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n){
-                    if([n.userInfo[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue]==AVAudioSessionRouteChangeReasonOldDeviceUnavailable)pauseAudio();
+                    if(player==startedPlayer&&[n.userInfo[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue]==AVAudioSessionRouteChangeReasonOldDeviceUnavailable)pauseAudio();
                 }];
                 interruptionObserver=[[NSNotificationCenter defaultCenter] addObserverForName:AVAudioSessionInterruptionNotification object:session queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n){
-                    if([n.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue]==AVAudioSessionInterruptionTypeBegan)pauseAudio();
+                    if(player==startedPlayer&&[n.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue]==AVAudioSessionInterruptionTypeBegan)pauseAudio();
                 }];
                 if(!resumeAudio()){stopAudio();ok=NO;return;}
             }else if(!player||![currentToken isEqualToString:token]){

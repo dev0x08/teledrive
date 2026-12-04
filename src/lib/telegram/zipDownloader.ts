@@ -1,3 +1,4 @@
+import { beginDownloadWrite } from "../storage/downloadDestination";
 import { folderMutationBlocked } from "@/lib/secure/folderPrivacy";
 import { Zip, ZipPassThrough } from "fflate";
 import { logger } from "@/lib/logger";
@@ -203,6 +204,7 @@ export async function downloadSelectionAsZip(
     }
   }
 
+  const writer = targetPath ? beginDownloadWrite(targetPath) : null;
   const totalBytes = entries.reduce(
     (sum, e) => sum + Math.max(0, Number(e.file.enc?.plainSize ?? e.file.size) || 0),
     0
@@ -288,7 +290,7 @@ export async function downloadSelectionAsZip(
         writeChain = writeChain.then(async () => {
           if (streamWriteError) return;
           try {
-            await writeDownloadChunk(targetPath!, merged, append);
+            await writeDownloadChunk(targetPath!, merged, append, writer!.id);
           } catch (err: any) {
             streamWriteError = err instanceof Error ? err : new Error(String(err));
           }
@@ -376,8 +378,9 @@ export async function downloadSelectionAsZip(
     }
 
     if ((state as string) === "cancelling") {
-      if (inTauri && targetPath) {
-        await discardDownloadFile(targetPath);
+      if (writer && targetPath) {
+        await writeChain;
+        await discardDownloadFile(targetPath, writer.id);
       }
       browserChunks = [];
       return;
@@ -397,8 +400,8 @@ export async function downloadSelectionAsZip(
       eta: undefined,
     });
 
-    if (inTauri && targetPath) {
-      await finalizeDownloadFile(targetPath);
+    if (writer && targetPath) {
+      await finalizeDownloadFile(targetPath, writer.id);
     } else if (typeof document !== "undefined") {
       const blob = new Blob(browserChunks, { type: "application/zip" });
       browserChunks = [];
@@ -427,8 +430,9 @@ export async function downloadSelectionAsZip(
   } catch (err: any) {
     const cancelled = (state as string) === "cancelling";
     unregisterExternalTransferControl(jobId);
-    if (inTauri && targetPath) {
-      await discardDownloadFile(targetPath);
+    if (writer && targetPath) {
+      await writeChain.catch(() => {});
+      await discardDownloadFile(targetPath, writer.id);
     }
     browserChunks = [];
 
@@ -447,5 +451,7 @@ export async function downloadSelectionAsZip(
         })
       );
     }
+  } finally {
+    writer?.release();
   }
 }

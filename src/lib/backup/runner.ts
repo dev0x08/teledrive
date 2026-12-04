@@ -1045,8 +1045,7 @@ function computeUploadTarget(
  * corrupt file) from duplicating the whole backup.
  *
  * A candidate must sit at the same location with the same name and size.
- * When it carries a content hash, the local file must hash the same; without
- * one, it must have been uploaded after the local file was last modified.
+ * A matching content hash proves that the remote copy contains the local data.
  */
 async function adoptExistingUpload(
   channelId: string,
@@ -1070,17 +1069,15 @@ async function adoptExistingUpload(
     .sort((a, b) => b.uploadedAt - a.uploadedAt);
   if (candidates.length === 0) return null;
 
-  let localHash: string | null = null;
-  if (candidates.some((c) => c.hash) && file.size <= hashSizeCap) {
-    try {
-      localHash = await hashLocalFile(file.absPath);
-    } catch (err) {
-      logger.warn(`[backup.runner] could not hash ${fileName} for re-linking:`, err);
-    }
+  if (file.size > hashSizeCap || !candidates.some((c) => c.hash)) return null;
+  let localHash: string;
+  try {
+    localHash = await hashLocalFile(file.absPath);
+  } catch (err) {
+    logger.warn(`[backup.runner] could not hash ${fileName} for re-linking:`, err);
+    return null;
   }
-  const match = candidates.find((c) =>
-    c.hash && localHash ? c.hash === localHash : c.uploadedAt >= file.mtimeMs,
-  );
+  const match = candidates.find((c) => c.hash === localHash);
   if (!match) return null;
   return {
     mtimeMs: file.mtimeMs,
@@ -1122,6 +1119,7 @@ async function deleteBackedUpFiles(
       entry &&
       f.size > 0 &&
       entry.messageId > 0 &&
+      Boolean(entry.hash) &&
       entry.size === f.size &&
       entry.mtimeMs === f.mtimeMs &&
       indexed.has(entry.messageId)
@@ -1152,7 +1150,12 @@ async function deleteBackedUpFiles(
       skipped: { path: string; reason: string }[];
     }>("delete_backed_up_files", {
       roots,
-      files: confirmed.map((f) => ({ path: f.absPath, size: f.size, mtimeMs: f.mtimeMs })),
+      files: confirmed.map((f) => ({
+        path: f.absPath,
+        size: f.size,
+        mtimeMs: f.mtimeMs,
+        hash: manifest.entries[f.absPath].hash,
+      })),
     });
     if (result.skipped.length > 0) {
       logger.warn(

@@ -9,7 +9,6 @@ export const PRIVATE_VAULT_CHANNEL = "TeleDrive Private Vault";
 const PREFIX = "tdv1:";
 const LIMIT = 64 * 1024 * 1024;
 const HEADER_LIMIT = 64 * 1024;
-const MAX_RECORDS = 20000;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
 const bytes = (s: string) => new Uint8Array(base64ToBytes(s));
@@ -58,15 +57,18 @@ async function scan(channel:string,check:Check):Promise<Cloud>{
  const entity=await client.getEntity(channel);
  if(!isPrivateOwner(entity)||entity.title!==PRIVATE_VAULT_CHANNEL)throw Error("Vault channel is no longer private, owned or correctly named");
  const out:Cloud={channel,config:null,docs:new Map(),deletes:new Map()};
- let count=0;
+ let configId=Number.POSITIVE_INFINITY;
  for await(const msg of client.iterMessages(channel,{})){
   check();
-  if(++count>MAX_RECORDS)throw Error("Vault record limit reached; no changes made");
   const caption=msg.message??"";
   if(caption.startsWith(PREFIX+"config:")){
    const cfg=parseConfig(caption.slice((PREFIX+"config:").length));
-   if(out.config&&!equalConfig(out.config,cfg))throw Error("Conflicting vault configuration");
-   out.config=cfg;
+   // Message IDs provide a shared ordering even when both devices saw an
+   // empty channel. The first published configuration owns the vault.
+   if(!out.config || msg.id<configId){
+    out.config=cfg;
+    configId=msg.id;
+   }
   }else if(caption.startsWith(PREFIX+"file:")){
    const id=caption.slice((PREFIX+"file:").length);
    if(!uuid(id)||!(msg.media instanceof Api.MessageMediaDocument)||!(msg.media.document instanceof Api.Document))throw Error("Invalid vault document");

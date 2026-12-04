@@ -1,3 +1,4 @@
+import { beginDownloadWrite } from "../storage/downloadDestination";
 import { assertMessageAllowed } from "@/lib/secure/folderPrivacy";
 import { useFileStore as privacyFileStore } from "@/stores/fileStore";
 import { getClient } from "./client";
@@ -84,6 +85,7 @@ interface DownloadJob {
   messageId: number;
   name: string;
   targetPath: string;
+  writer: ReturnType<typeof beginDownloadWrite>;
   peer: any;
   media: any;
   segments: ResolvedDownloadSegment[];
@@ -117,7 +119,7 @@ async function flushDownloadBuffer(job: DownloadJob): Promise<void> {
   const merged = concatChunks(job.pending, job.pendingBytes);
   job.pending = [];
   job.pendingBytes = 0;
-  await writeDownloadChunk(job.targetPath, merged, job.written > 0);
+  await writeDownloadChunk(job.targetPath, merged, job.written > 0, job.writer.id);
   job.written += merged.length;
 }
 
@@ -202,7 +204,7 @@ async function runDownload(job: DownloadJob): Promise<void> {
     }
 
     if ((job.state as string) === "cancelling") {
-      await discardDownloadFile(job.targetPath);
+      await discardDownloadFile(job.targetPath, job.writer.id);
       activeDownloads.delete(job.id);
       useTransferStore.getState().updateDownload(job.id, {
         status: "cancelled",
@@ -232,7 +234,7 @@ async function runDownload(job: DownloadJob): Promise<void> {
     });
     job.onProgress?.(100);
 
-    await finalizeDownloadFile(job.targetPath);
+    await finalizeDownloadFile(job.targetPath, job.writer.id);
 
     activeDownloads.delete(job.id);
     useTransferStore.getState().updateDownload(job.id, {
@@ -245,7 +247,7 @@ async function runDownload(job: DownloadJob): Promise<void> {
       void useEncryptionStore.getState().evictDerivedKey(job.encSaltB64);
     }
     const cancelled = job.state === "cancelling";
-    await discardDownloadFile(job.targetPath);
+    await discardDownloadFile(job.targetPath, job.writer.id);
     activeDownloads.delete(job.id);
     useTransferStore.getState().updateDownload(job.id, {
       status: cancelled ? "cancelled" : "error",
@@ -258,6 +260,7 @@ async function runDownload(job: DownloadJob): Promise<void> {
       toast.error(error?.message || i18n.t("messages:download.failed"));
     }
   } finally {
+    job.writer.release();
     job.running = false;
     await releaseWakeLock();
   }
@@ -611,7 +614,8 @@ export async function downloadFileFromTelegram(
       return;
     }
 
-    const id = `${channelId}:${messageId}:${Date.now()}`;
+    const writer = beginDownloadWrite(targetPath);
+    const id = `${channelId}:${messageId}:${writer.id}`;
     useTransferStore.getState().addDownload({
       id,
       name: fileName,
@@ -629,6 +633,7 @@ export async function downloadFileFromTelegram(
       messageId,
       name: fileName,
       targetPath,
+      writer,
       peer,
       media: segments[0].media,
       segments,
@@ -701,12 +706,13 @@ export async function streamFileToLocalPath(
   let written = 0;
   let lastProgressPct = -1;
 
+  const writer = beginDownloadWrite(targetPath);
   const flushBatch = async () => {
     if (pendingBytes <= 0) return;
     const merged = concatChunks(pending, pendingBytes);
     pending = [];
     pendingBytes = 0;
-    await writeDownloadChunk(targetPath, merged, written > 0);
+    await writeDownloadChunk(targetPath, merged, written > 0, writer.id);
     written += merged.length;
   };
 
@@ -721,7 +727,6 @@ export async function streamFileToLocalPath(
       signal,
     })) {
       if (signal?.aborted) {
-        await discardDownloadFile(targetPath);
         throw new DOMException("Download aborted", "AbortError");
       }
       pending.push(chunk);
@@ -743,7 +748,6 @@ export async function streamFileToLocalPath(
     }
 
     if (signal?.aborted) {
-      await discardDownloadFile(targetPath);
       throw new DOMException("Download aborted", "AbortError");
     }
 
@@ -752,13 +756,14 @@ export async function streamFileToLocalPath(
     }
 
     await flushBatch();
-    await finalizeDownloadFile(targetPath);
+    await finalizeDownloadFile(targetPath, writer.id);
     onProgress?.(100);
     return received;
   } catch (err) {
-    await discardDownloadFile(targetPath);
+    await discardDownloadFile(targetPath, writer.id);
     throw err;
   } finally {
+    writer.release();
     await releaseWakeLock();
   }
 }

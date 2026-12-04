@@ -1,3 +1,4 @@
+import { version } from "../../../package.json";
 /**
  * Default Telegram Developer API credentials.
  *
@@ -35,5 +36,4 @@ export const DEFAULT_API_ID: number =
   Number.isFinite(_envId) && _envId > 0 ? _envId : parseInt(atob(_AID), 10);
 export const DEFAULT_API_HASH: string = _envHash || atob(_AHASH);
 
-/** Keep this in sync with package.json / tauri.conf.json on release. */
-export const APP_VERSION = "0.1.5";
+export const APP_VERSION = version;

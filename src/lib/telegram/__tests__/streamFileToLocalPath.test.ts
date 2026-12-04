@@ -68,9 +68,10 @@ describe("streamFileToLocalPath", () => {
     expect(writeDownloadChunkMock).toHaveBeenCalledWith(
       "/tmp/preview.mp4",
       new Uint8Array([1, 2, 3, 4, 5, 6]),
-      false
+      false,
+      expect.any(String),
     );
-    expect(finalizeDownloadFileMock).toHaveBeenCalledWith("/tmp/preview.mp4");
+    expect(finalizeDownloadFileMock).toHaveBeenCalledWith("/tmp/preview.mp4", expect.any(String));
     expect(discardDownloadFileMock).not.toHaveBeenCalled();
     expect(pcts[pcts.length - 1]).toBe(100);
   });
@@ -93,7 +94,7 @@ describe("streamFileToLocalPath", () => {
       )
     ).rejects.toThrow();
 
-    expect(discardDownloadFileMock).toHaveBeenCalledWith("/tmp/preview.mkv");
+    expect(discardDownloadFileMock).toHaveBeenCalledWith("/tmp/preview.mkv", expect.any(String));
     expect(finalizeDownloadFileMock).not.toHaveBeenCalled();
   });
 });

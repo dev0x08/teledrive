@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import { Api } from "telegram";
+import { getClient } from "@/lib/telegram/client";
 vi.mock("@/lib/telegram/client",()=>({getClient:vi.fn()}));
 vi.mock("@/lib/telegram/uploader",()=>({uploadFileToTelegram:vi.fn()}));
-import { encodeVaultRecord, decodeVaultRecord, makeVaultTombstone, checkTombstone } from "../cloudPrivateVault";
+import { encodeVaultRecord, decodeVaultRecord, makeVaultTombstone, checkTombstone, discoverCloudVault, PRIVATE_VAULT_CHANNEL } from "../cloudPrivateVault";
 import { bytesToBase64 } from "../appLock";
 const id="12345678-1234-4234-8234-123456789abc";
 const other="12345678-1234-4234-8234-123456789abd";
@@ -29,4 +31,52 @@ describe("encrypted cloud private vault",()=>{
   await expect(checkTombstone(id,mark,key)).resolves.toBeUndefined();
   await expect(checkTombstone(other,mark,key)).rejects.toThrow();
  });
+});
+
+
+it("discovers a valid cloud vault beyond 20,000 messages", async () => {
+  const channel = Object.assign(Object.create(Api.Channel.prototype), {
+    creator: true, broadcast: true, title: PRIVATE_VAULT_CHANNEL,
+  });
+  const config = {
+    salt: bytesToBase64(new Uint8Array(32)),
+    ivB64: bytesToBase64(new Uint8Array(12)),
+    ciphertextB64: bytesToBase64(new Uint8Array(16)),
+  };
+  vi.mocked(getClient).mockReturnValue({
+    async *iterDialogs({ folder }: { folder: number }) {
+      if (folder === 0) yield { title: channel.title, entity: channel, id: "-1001234" };
+    },
+    getEntity: async () => channel,
+    async *iterMessages() {
+      for (let i = 0; i < 20_000; i++) yield { message: "" };
+      yield { message: "tdv1:config:" + JSON.stringify(config) };
+    },
+  } as unknown as ReturnType<typeof getClient>);
+
+  await expect(discoverCloudVault(() => {})).resolves.toEqual(config);
+});
+
+it("uses the first cloud configuration even when a competing device publishes later", async () => {
+  const channel = Object.assign(Object.create(Api.Channel.prototype), {
+    creator: true, broadcast: true, title: PRIVATE_VAULT_CHANNEL,
+  });
+  const first = {
+    salt: bytesToBase64(new Uint8Array(32)),
+    ivB64: bytesToBase64(new Uint8Array(12)),
+    ciphertextB64: bytesToBase64(new Uint8Array(16)),
+  };
+  const second = { ...first, salt: bytesToBase64(new Uint8Array(32).fill(1)) };
+  vi.mocked(getClient).mockReturnValue({
+    async *iterDialogs({ folder }: { folder: number }) {
+      if (folder === 0) yield { title: channel.title, entity: channel, id: "-1001234" };
+    },
+    getEntity: async () => channel,
+    async *iterMessages() {
+      yield { id: 11, message: "tdv1:config:" + JSON.stringify(second) };
+      yield { id: 10, message: "tdv1:config:" + JSON.stringify(first) };
+    },
+  } as unknown as ReturnType<typeof getClient>);
+
+  await expect(discoverCloudVault(() => {})).resolves.toEqual(first);
 });

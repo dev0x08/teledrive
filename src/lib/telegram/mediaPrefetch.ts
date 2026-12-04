@@ -63,7 +63,9 @@ function beginLong(account:string,files:TeleFile[]){
 async function checkLong(){
  const batch=longBatch;if(!batch)return true;
  if(!await batch.ready||longBatch!==batch)return !document.hidden;
- if(await invoke<boolean>("media_background_task",{action:"longStatus"}).catch(()=>false))return true;
+ const allowed=await invoke<boolean>("media_background_task",{action:"longStatus"}).catch(()=>false);
+ if(longBatch!==batch)return false;
+ if(allowed)return true;
  // User cancellation or system expiration: persist blocks and require an explicit resume.
  endLong();paused=true;useMediaPrefetch.setState({paused:true});running?.abort();return false;
 }

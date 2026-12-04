@@ -164,6 +164,9 @@ export async function* iteratePipelinedDownloadParts(
       if (sliced.length > 0) yield sliced;
       if (effectiveEnd !== undefined && offset > effectiveEnd) break;
     }
+    if (resolvedSize > 0 && effectiveEnd !== undefined && offset <= effectiveEnd) {
+      throw new Error("Incomplete Telegram download");
+    }
     return;
   }
 
@@ -295,7 +298,9 @@ export async function* iteratePipelinedDownloadParts(
       !signal?.aborted
     ) {
       const idx = nextToSchedule++;
-      inFlight.set(idx, fetchPartWithRetries(idx));
+      const part = fetchPartWithRetries(idx);
+      void part.catch(() => {});
+      inFlight.set(idx, part);
     }
   };
 
@@ -318,6 +323,9 @@ export async function* iteratePipelinedDownloadParts(
       const bytes = await partPromise;
       const partOffset = cursor * requestSize;
       if (bytes.length < requestSize) {
+        if (effectiveEnd !== undefined && partOffset + bytes.length <= effectiveEnd) {
+          throw new Error("Incomplete Telegram download");
+        }
         reachedEof = true;
       }
 

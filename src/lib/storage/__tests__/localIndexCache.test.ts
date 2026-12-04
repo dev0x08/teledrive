@@ -185,3 +185,16 @@ describe("localIndexCache", () => {
   });
 });
 
+
+it("isolates startup snapshots and hints by account", async () => {
+  (globalThis as any).localStorage = new MemoryStorage();
+  (globalThis as any).indexedDB = createFakeIndexedDb().factory;
+  await saveCachedFilesSnapshot([makeFile(1)], "+111");
+  await saveCachedFilesSnapshot([makeFile(2)], "+222");
+
+  expect(hasCachedFilesHint("+333")).toBe(false);
+  await expect(loadCachedFilesSnapshot("+333")).resolves.toEqual([]);
+  await expect(loadCachedFilesSnapshot("+111")).resolves.toEqual([makeFile(1)]);
+  await clearCachedFilesSnapshot("+111");
+  await expect(loadCachedFilesSnapshot("+222")).resolves.toEqual([makeFile(2)]);
+});

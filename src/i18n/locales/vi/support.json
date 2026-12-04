@@ -19,6 +19,6 @@
     "starCta": "Bạn thích bản cập nhật? Hãy tặng chúng tôi một ⭐",
     "starButton": "⭐ Gắn sao trên GitHub",
     "close": "Đóng",
-    "subtitle": "Điểm nổi bật trong TeleDrive v0.1.4"
+    "subtitle": "Điểm nổi bật trong TeleDrive v{{version}}"
   }
 }

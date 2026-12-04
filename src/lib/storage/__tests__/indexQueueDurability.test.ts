@@ -73,8 +73,12 @@ describe("IndexQueue integrity", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(calls).toHaveLength(1);
 
+    let supersededCommitted = false;
+    void a.then(() => { supersededCommitted = true; });
     const b = enqueueSave(CHANNEL, [B]);
-    // The retry timer fires and commits B; A was superseded when B arrived.
+    await vi.advanceTimersByTimeAsync(0);
+    expect(supersededCommitted).toBe(false);
+    // The retry timer fires and commits B along with A's waiter.
     await vi.advanceTimersByTimeAsync(2_000);
 
     await expect(a).resolves.toBeUndefined();
@@ -136,6 +140,27 @@ describe("IndexQueue integrity", () => {
     expect(calls.length).toBe(before + 1);
     expect(committedStates(calls)[calls.length - 1]).toEqual(["a"]);
     expect(useFileStore.getState().indexQueueState).toBe("idle");
+  });
+
+  it("keeps destructive callers pending until a retry commits the index", async () => {
+    vi.useFakeTimers();
+    let fail = true;
+    setCommitImplForTests(CHANNEL, async () => {
+      if (fail) throw new Error("network timeout");
+    });
+    const deletion = enqueueSave(CHANNEL, [A], { waitForRetry: true });
+    const committed = vi.fn();
+    void deletion.then(committed);
+
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(useFileStore.getState().indexQueueState).toBe("failed");
+    expect(committed).not.toHaveBeenCalled();
+
+    fail = false;
+    retryQueue(CHANNEL);
+    await vi.advanceTimersByTimeAsync(0);
+    await deletion;
+    expect(committed).toHaveBeenCalledOnce();
   });
 
   it("flush commits the latest coalesced state", async () => {
@@ -213,4 +238,33 @@ describe("IndexQueue integrity", () => {
   async function flushWithFakeTimers() {
     return (await flushAllQueues())[0];
   }
+});
+
+it("commits a new write after an ongoing flush rather than before it", async () => {
+  vi.useFakeTimers();
+  let unblock!: () => void;
+  const hold = new Promise<void>((resolve) => { unblock = resolve; });
+  const finished: string[] = [];
+  let firstAttempt = true;
+  setCommitImplForTests(CHANNEL, async ([file]) => {
+    if (firstAttempt) {
+      firstAttempt = false;
+      throw new Error("network timeout");
+    }
+    if (file.id === "a") await hold;
+    finished.push(file.id);
+  });
+
+  const first = enqueueSave(CHANNEL, [A]);
+  await vi.advanceTimersByTimeAsync(0);
+  const flush = flushAllQueues();
+  await vi.advanceTimersByTimeAsync(0);
+  const newer = enqueueSave(CHANNEL, [B]);
+  await vi.advanceTimersByTimeAsync(0);
+  const beforeRelease = [...finished];
+
+  unblock();
+  await Promise.all([first, newer, flush]);
+  expect(beforeRelease).toEqual([]);
+  expect(finished).toEqual(["a", "b"]);
 });

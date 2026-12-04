@@ -379,7 +379,8 @@ describe("backup runner", () => {
     expect(deleteMock).not.toHaveBeenCalled();
   });
 
-  it("adopts an upload left by a crash instead of re-uploading", async () => {
+  it("adopts a hash-verified upload left by a crash", async () => {
+    h.backend!.hashFile = async () => "verified-hash";
     await seed({}, { lastAttemptAt: Date.now() - 60_000 });
     walkMock.mockResolvedValue(walk([{ relPath: "a.txt", size: 10, mtimeMs: 5 }]));
     const folderPath = "/TeleDrive Backups/Test Mac (macos)/root";
@@ -389,6 +390,7 @@ describe("backup runner", () => {
           name: "a.txt",
           size: 10,
           messageId: 77,
+          hash: "verified-hash",
           folderPath,
           uploadedAt: Date.now() - 10_000,
           channelId: CHANNEL,
@@ -482,10 +484,11 @@ describe("backup runner", () => {
         .mock.calls.filter(([command]) => command === "delete_backed_up_files");
 
     async function seedBackedUp() {
+      uploadMock.mockImplementation(async () => ({ message: { id: ++uploadId }, hash: "uploaded-hash" } as any));
       await seed({
-        [`${ROOT}/same.txt`]: { mtimeMs: 1000, size: 10, messageId: 10, folderPath: FOLDER, uploadedAt: new Date(1).toISOString() },
-        [`${ROOT}/edited.txt`]: { mtimeMs: 1, size: 10, messageId: 11, folderPath: FOLDER, uploadedAt: new Date(1).toISOString() },
-        [`${ROOT}/gone.txt`]: { mtimeMs: 1000, size: 10, messageId: 12, folderPath: FOLDER, uploadedAt: new Date(1).toISOString() },
+        [`${ROOT}/same.txt`]: { mtimeMs: 1000, size: 10, messageId: 10, folderPath: FOLDER, uploadedAt: new Date(1).toISOString(), hash: "verified-hash" },
+        [`${ROOT}/edited.txt`]: { mtimeMs: 1, size: 10, messageId: 11, folderPath: FOLDER, uploadedAt: new Date(1).toISOString(), hash: "verified-hash" },
+        [`${ROOT}/gone.txt`]: { mtimeMs: 1000, size: 10, messageId: 12, folderPath: FOLDER, uploadedAt: new Date(1).toISOString(), hash: "verified-hash" },
       });
       useFileStore.setState({
         files: [10, 11, 12].map((id) =>
@@ -501,6 +504,23 @@ describe("backup runner", () => {
         ]),
       );
     }
+
+    it("keeps a local file whose existing backup has no content hash", async () => {
+      useLicenseStore.setState({ autoDeleteAfterBackup: true });
+      await seed({
+        [`${ROOT}/same.txt`]: { mtimeMs: 1000, size: 10, messageId: 10, folderPath: FOLDER, uploadedAt: new Date(1).toISOString() },
+      });
+      useFileStore.setState({
+        files: [makeTeleFile("backup_10", { messageId: 10, channelId: CHANNEL, folderPath: FOLDER })],
+      });
+      walkMock.mockResolvedValue(walk([{ relPath: "same.txt" }]));
+      h.liveIds = new Set([10]);
+
+      const result = await runBackup({ triggeredBy: "manual" });
+
+      expect(result.filesDeleted).toBe(0);
+      expect(deleteCalls()).toHaveLength(0);
+    });
 
     it("is off by default", async () => {
       await seedBackedUp();

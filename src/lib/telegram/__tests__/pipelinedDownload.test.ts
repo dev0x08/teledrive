@@ -20,6 +20,18 @@ function makeFakeDocMedia(size: number, dcId = 2): Api.MessageMediaDocument {
 }
 
 describe("iteratePipelinedDownloadParts", () => {
+  it("rejects an early EOF for a document of known size", async () => {
+    const size = 1024 * 1024;
+    const client = {
+      getSender: vi.fn(async () => ({})),
+      invokeWithSender: vi.fn(async () => ({ bytes: Buffer.alloc(1024) })),
+    };
+    const parts = iteratePipelinedDownloadParts({
+      client, media: makeFakeDocMedia(size), fileSize: size, concurrency: 1,
+    });
+    await expect(parts.next()).rejects.toThrow("Incomplete Telegram download");
+  });
+
   it("downloads native Telegram photos and honors byte ranges", async () => {
     const media={photo:{id:123}};
     const client={downloadMedia:vi.fn(async()=>new Uint8Array([10,20,30,40,50]))};

@@ -87,13 +87,29 @@ export default function PrivateVaultSection(){
   if(!account||loadedAccount!==account||locked||busy||broken||password.length<12||(!vault&&password!==confirm))return;
   const token=++generation.current;setBusy(true);
   try{
-   const salt=vault?base64ToBytes(vault.salt):random(32);
-   const k=await derivePasscodeKey(password,salt,600000);
    let current=vault;
-   if(vault){
-    if(!await verifyCanary(k,vault.ivB64,vault.ciphertextB64))throw Error("Incorrect password");
+   const salt=vault?base64ToBytes(vault.salt):random(32);
+   let k=await derivePasscodeKey(password,salt,600000);
+   if(vault&&!remoteSeed&&!vault.cloudChannel&&!vault.items.length&&!Object.keys(vault.tombstones??{}).length){
+    // An empty device that lost cloud initialization can adopt the winning
+    // configuration after the user unlocks it with the cloud password.
+    const remote=await discoverCloudVault(()=>{if(token!==generation.current)throw Error("Vault locked");}).catch(()=>null);
+    if(token!==generation.current)return;
+    if(remote&&(remote.salt!==vault.salt||remote.ivB64!==vault.ivB64||remote.ciphertextB64!==vault.ciphertextB64)){
+     const remoteKey=await derivePasscodeKey(password,base64ToBytes(remote.salt),600000);
+     if(await verifyCanary(remoteKey,remote.ivB64,remote.ciphertextB64)){
+      if(token!==generation.current)return;
+      current={...vault,...remote,revision:vault.revision+1};
+      await savePrivateVault(account,current,vault.revision);
+      if(token!==generation.current)return;
+      setVault(current);k=remoteKey;
+     }
+    }
+   }
+   if(current){
+    if(!await verifyCanary(k,current.ivB64,current.ciphertextB64))throw Error("Incorrect password");
     const next:Record<string,string>={};
-    for(const f of vault.items){
+    for(const f of current.items){
      if(token!==generation.current)return;
      if(f.legacy)next[f.id]=legacyParts(await decryptEntry(account,f,k)).name;
      else{
@@ -103,7 +119,7 @@ export default function PrivateVaultSection(){
      }
     }
     if(token!==generation.current)return;
-    if(remoteSeed){await savePrivateVault(account,vault,null);if(token!==generation.current)return;setRemoteSeed(false);}
+    if(remoteSeed){await savePrivateVault(account,current,null);if(token!==generation.current)return;setRemoteSeed(false);}
     setNames(next);
    }else{
     const canary=await createCanary(k);if(token!==generation.current)return;

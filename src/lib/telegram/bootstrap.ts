@@ -1,8 +1,12 @@
+import { loadCachedFilesSnapshot } from "../storage/localIndexCache";
+import { recoverTaggedUploads } from "./uploadRecovery";
+import { getFileMessageIds } from "../files/segmentHelpers";
 import { getClient } from "./client";
 import { logger } from "@/lib/logger";
 import { ensureStorageChannel } from "./channelManager";
 import {
   loadIndexOutcome,
+  discoverIndex,
   saveIndex,
   deleteTelegramMessage,
   withTimeout,
@@ -24,7 +28,6 @@ import {
   isManifestCorrupt,
   manifestEntryToTeleFile,
 } from "../backup/manifest";
-import { normalizeFolderPath } from "../utils";
 import {
   readPendingMarker,
   clearPendingMarker,
@@ -33,6 +36,7 @@ import {
 import {
   filterDeletedMessages,
   getDeletedMessageIds,
+  getUnreferencedDeletedMessageIds,
 } from "../storage/tombstones";
 import i18n from "@/i18n";
 
@@ -42,11 +46,17 @@ import i18n from "@/i18n";
  * entries invisible; this reclaims the channel storage once Telegram accepts
  * the delete. Runs in the background after bootstrap.
  */
-async function flushDeletionTombstones(channelId: string): Promise<void> {
-  const ids = [...getDeletedMessageIds(channelId)];
-  if (ids.length === 0) return;
+async function flushDeletionTombstones(
+  channelId: string,
+  isCurrentSession: () => boolean,
+): Promise<void> {
+  if (!isCurrentSession() || !getDeletedMessageIds(channelId).size) return;
+  const live = await discoverIndex(channelId);
+  if (live.status !== "ready" || !isCurrentSession()) return;
+  const ids = getUnreferencedDeletedMessageIds(channelId, live.files);
   let deleted = 0;
   for (const id of ids) {
+    if (!isCurrentSession() || !getDeletedMessageIds(channelId).has(id)) return;
     try {
       await deleteTelegramMessage(channelId, id);
       deleted++;
@@ -104,6 +114,10 @@ async function bootstrapTeleDriveInner(
 ): Promise<string> {
   onStatusChange?.(i18n.t("messages:bootstrap.status.connecting"));
   const client = getClient();
+  const session = useAuthStore.getState().sessionString;
+  if (!session) useFileStore.setState({ files: [] });
+  const isCurrentSession = () =>
+    Boolean(session) && useAuthStore.getState().sessionString === session;
 
   onStatusChange?.(i18n.t("messages:bootstrap.status.verifyingChannel"));
   const channelId = await ensureStorageChannel(phone);
@@ -151,8 +165,10 @@ async function bootstrapTeleDriveInner(
   // A pending marker means the local cache may contain an action that never
   // reached Telegram (crash, failed logout, killed window). Resolve it before
   // overwriting the store with the loaded index.
-  const cachedFiles = useFileStore.getState().files;
   const marker = readPendingMarker(channelId);
+  const cachedFiles = marker && phone && !session
+    ? await loadCachedFilesSnapshot(phone).catch(() => [])
+    : useFileStore.getState().files;
   const resolution = resolvePendingIndex(
     marker,
     cachedFiles,
@@ -207,13 +223,10 @@ async function bootstrapTeleDriveInner(
   setFiles(files);
   useFileStore.getState().setBootstrapComplete(true);
 
-  if (resolution.replay) {
-    // The marker stays until this commits; a failure is retried by the queue
-    // and, if the app dies, by the next bootstrap.
-    saveIndex(channelId, files).catch((err) => {
-      logger.warn("[bootstrap] Pending local snapshot replay failed:", err);
-    });
-  }
+  const replay = resolution.replay ? saveIndex(channelId, files) : Promise.resolve();
+  replay.catch((err) => {
+    logger.warn("[bootstrap] Pending local snapshot replay failed:", err);
+  });
 
   // If the index was lost *and* there is no local cache to fall back on,
   // quietly scan channel history for older snapshots and offer recovery.
@@ -334,83 +347,10 @@ async function bootstrapTeleDriveInner(
     // Read current files from store
     const currentFiles = useFileStore.getState().files;
     const indexHighWater = useFileStore.getState().lastIndexMsgId;
-    const indexedMsgIds = new Set(
-      currentFiles
-        .map((f) => Number(f.messageId))
-        .filter((id) => Number.isFinite(id) && id > 0)
+    const indexedMsgIds = new Set(currentFiles.flatMap(getFileMessageIds));
+    const orphans = recoverTaggedUploads(recentMessages, channelId).filter((file) =>
+      file.messageId >= indexHighWater && getFileMessageIds(file).every((id) => !indexedMsgIds.has(id))
     );
-    const orphans: TeleFile[] = [];
-
-    for (const msg of recentMessages) {
-      if (!msg?.id) continue;
-      // Skip text-only index messages
-      if (msg.text?.includes("teledrive_index")) continue;
-
-      const msgId = Number(msg.id);
-      // Skip if already in the index
-      if (indexedMsgIds.has(msgId)) continue;
-
-      // Telegram ids increase monotonically. A file message older than the
-      // newest index chunk was already visible when the current index was
-      // written; its absence is an intentional permanent deletion, not a
-      // failed index save. Recovering it would resurrect deleted files.
-      if (indexHighWater > 0 && msgId < indexHighWater) continue;
-
-      // Only care about document media (uploaded files)
-      const media = (msg as any).media;
-      if (!media?.document) continue;
-
-      // CRITICAL: Only recover files that were actually uploaded by TeleDrive!
-      // TeleDrive always tags uploaded files with `teledrive_file:{"folder":"..."}` caption.
-      // Random files, bot messages, or channel noise without this caption must NEVER
-      // be injected into the drive as unknown files.
-      const captionText = (msg.message || msg.text || "").trim();
-      if (!captionText.startsWith("teledrive_file:")) {
-        continue;
-      }
-
-      let folderPath = "/";
-      try {
-        const jsonStr = captionText.substring("teledrive_file:".length);
-        const meta = JSON.parse(jsonStr);
-        if (meta && typeof meta.folder === "string") {
-          folderPath = normalizeFolderPath(meta.folder);
-        } else {
-          continue;
-        }
-      } catch {
-        // Corrupted or non-JSON metadata caption — do not inject unknown files
-        continue;
-      }
-
-      const doc = media.document;
-      const mimeType: string = doc.mimeType || "application/octet-stream";
-      const size: number = Number(doc.size) || 0;
-
-      // Resolve name from document attribute
-      let name = "Untitled";
-      const filenameAttr = (doc.attributes || []).find(
-        (a: any) => a.className === "DocumentAttributeFilename"
-      );
-      if (filenameAttr?.fileName) {
-        name = filenameAttr.fileName;
-      }
-
-      orphans.push({
-        id: `recovered_${msgId}`,
-        name,
-        size,
-        mime: mimeType,
-        folderPath,
-        messageId: msgId,
-        channelId,
-        uploadedAt: (msg.date || 0) * 1000,
-        starred: false,
-        trashed: false,
-        archived: false,
-      });
-    }
-
     if (orphans.length > 0) {
       // Read latest store state — DO NOT use the cached `files` from
       // outer scope. The user may have done a drag/drop/rename since the
@@ -420,10 +360,10 @@ async function bootstrapTeleDriveInner(
       // user reported: "the file comes back to the root folder because
       // it's still trying").
       const latestFiles = useFileStore.getState().files;
-      const existingMsgIds = new Set(latestFiles.map((f) => Number(f.messageId)));
+      const existingMsgIds = new Set(latestFiles.flatMap(getFileMessageIds));
       const newOrphans = filterDeletedMessages(
         channelId,
-        orphans.filter((o) => !existingMsgIds.has(Number(o.messageId))),
+        orphans.filter((o) => getFileMessageIds(o).every((id) => !existingMsgIds.has(id))),
       );
 
       if (newOrphans.length > 0) {
@@ -530,7 +470,9 @@ async function bootstrapTeleDriveInner(
       state: `BOOTSTRAP_ORPHAN_SCAN_DONE files=${useFileStore.getState().files.length}`,
     }).catch(() => {});
 
-    void flushDeletionTombstones(channelId);
+    void replay.then(() => flushDeletionTombstones(channelId, isCurrentSession)).catch((err) => {
+      logger.warn("[bootstrap] Deferred deletion cleanup failed:", err);
+    });
 
     // Record the highest Telegram message id observed during the scan so the
     // multi-device sync poller has a cursor to start from on its first tick.

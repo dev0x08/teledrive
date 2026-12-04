@@ -1,3 +1,4 @@
+import { useFileStore } from "@/stores/fileStore";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { logger } from "@/lib/logger";
 import { useNavigate, Link } from "react-router-dom";
@@ -650,6 +651,7 @@ export default function AuthPage() {
         );
         toast.success(t("toasts.ready"));
         setSession(sessionString, authPhone);
+        if (useFileStore.getState().indexLoadState === "ready") useFileStore.getState().flushFileCacheNow();
         navigate("/drive/my-drive");
       } catch (err: unknown) {
         logger.error("Bootstrap failed:", err);
@@ -695,6 +697,7 @@ export default function AuthPage() {
         toast.success(t("toasts.ready"));
         const sessionString = client.session.save() as unknown as string;
         setSession(sessionString, authPhone);
+        if (useFileStore.getState().indexLoadState === "ready") useFileStore.getState().flushFileCacheNow();
         navigate("/drive/my-drive");
       } catch (err: unknown) {
         logger.error("Failed to link custom channel:", err);

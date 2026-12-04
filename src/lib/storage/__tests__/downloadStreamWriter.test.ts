@@ -28,10 +28,11 @@ describe("uint8ToBase64", () => {
 
 describe("writeDownloadChunk", () => {
   it("streams local chunks through the native temp writer", async () => {
-    await writeDownloadChunk("/tmp/file.bin", new Uint8Array([1, 2]), false);
+    await writeDownloadChunk("/tmp/file.bin", new Uint8Array([1, 2]), false, "write-id");
 
     expect(invokeMock).toHaveBeenCalledWith("write_file_chunk", {
       path: "/tmp/file.bin",
+      writeId: "write-id",
       data: [1, 2],
       append: false,
       done: false,
@@ -41,10 +42,11 @@ describe("writeDownloadChunk", () => {
 
   it("streams Android SAF content:// URIs through native write_file_chunk with base64", async () => {
     const chunk = new Uint8Array([72, 105]);
-    await writeDownloadChunk("content://downloads/1", chunk, true);
+    await writeDownloadChunk("content://downloads/1", chunk, true, "write-id");
 
     expect(invokeMock).toHaveBeenCalledWith("write_file_chunk", {
       path: "content://downloads/1",
+      writeId: "write-id",
       dataB64: "SGk=",
       append: true,
       done: false,
@@ -55,9 +57,10 @@ describe("writeDownloadChunk", () => {
 
 describe("finalizeDownloadFile", () => {
   it("commits local temp files and closes Android SAF descriptors", async () => {
-    await finalizeDownloadFile("/tmp/file.bin");
+    await finalizeDownloadFile("/tmp/file.bin", "write-id");
     expect(invokeMock).toHaveBeenCalledWith("write_file_chunk", {
       path: "/tmp/file.bin",
+      writeId: "write-id",
       data: [],
       append: true,
       done: true,
@@ -65,9 +68,10 @@ describe("finalizeDownloadFile", () => {
     });
 
     invokeMock.mockClear();
-    await finalizeDownloadFile("content://downloads/1");
+    await finalizeDownloadFile("content://downloads/1", "write-id");
     expect(invokeMock).toHaveBeenCalledWith("write_file_chunk", {
       path: "content://downloads/1",
+      writeId: "write-id",
       data: [],
       append: true,
       done: true,
@@ -78,18 +82,20 @@ describe("finalizeDownloadFile", () => {
 
 describe("discardDownloadFile", () => {
   it("removes the native temp file or resets content URIs", async () => {
-    await discardDownloadFile("/tmp/file.bin");
+    await discardDownloadFile("/tmp/file.bin", "write-id");
     expect(invokeMock).toHaveBeenCalledWith("write_file_chunk", {
       path: "/tmp/file.bin",
+      writeId: "write-id",
       data: [],
       append: true,
       discard: true,
     });
 
     invokeMock.mockClear();
-    await discardDownloadFile("content://downloads/1");
+    await discardDownloadFile("content://downloads/1", "write-id");
     expect(invokeMock).toHaveBeenCalledWith("write_file_chunk", {
       path: "content://downloads/1",
+      writeId: "write-id",
       data: [],
       append: true,
       discard: true,
@@ -98,6 +104,6 @@ describe("discardDownloadFile", () => {
 
   it("does not throw when cleanup fails", async () => {
     invokeMock.mockRejectedValueOnce(new Error("boom"));
-    await expect(discardDownloadFile("/tmp/file.bin")).resolves.toBeUndefined();
+    await expect(discardDownloadFile("/tmp/file.bin", "write-id")).resolves.toBeUndefined();
   });
 });

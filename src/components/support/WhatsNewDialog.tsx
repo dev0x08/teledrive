@@ -170,7 +170,7 @@ export default function WhatsNewDialog() {
                   )}
                 </div>
                 <DialogDescription className="text-xs sm:text-[13px] text-slate-500 dark:text-slate-400 font-normal leading-snug">
-                  {t("whatsNew.subtitle", "Highlights in this release")}
+                  {t("whatsNew.subtitle", { version: version ?? APP_VERSION, defaultValue: "Highlights in TeleDrive v{{version}}" })}
                 </DialogDescription>
               </div>
             </div>

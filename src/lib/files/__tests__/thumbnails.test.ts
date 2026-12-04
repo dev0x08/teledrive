@@ -220,9 +220,10 @@ describe("thumbnail eligibility and caching", () => {
     expect(writeDownloadChunkMock).toHaveBeenCalledWith(
       "/app/cache/thumb_-100123_99.jpg",
       bytes,
-      false
+      false,
+      expect.any(String),
     );
-    expect(finalizeDownloadFileMock).toHaveBeenCalledWith("/app/cache/thumb_-100123_99.jpg");
+    expect(finalizeDownloadFileMock).toHaveBeenCalledWith("/app/cache/thumb_-100123_99.jpg", expect.any(String));
     expect(
       getCachedThumbnailUrl({ channelId: "-100123", messageId: 99 })
     ).toBe("asset://localhost/app/cache/thumb_-100123_99.jpg");

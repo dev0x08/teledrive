@@ -12,7 +12,7 @@ interface AuthState {
   logout: (options?: { preserveCache?: boolean }) => void;
 }
 
-export const useAuthStore = create<AuthState>((set) => ({
+export const useAuthStore = create<AuthState>((set, get) => ({
   isAuthenticated: false,
   phoneNumber: null,
   sessionString: null,
@@ -23,7 +23,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ sessionString, phoneNumber, isAuthenticated: true }),
   logout: (options) => {
     if (!options?.preserveCache) {
-      void clearCachedFilesSnapshot();
+      void clearCachedFilesSnapshot(get().phoneNumber);
     }
     set({
       sessionString: null,

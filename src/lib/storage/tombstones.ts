@@ -12,6 +12,7 @@
  * cross-device source of truth.
  */
 import type { TeleFile } from "../types";
+import { getFileMessageIds } from "../files/segmentHelpers";
 import { logger } from "@/lib/logger";
 import { canonicalChannelId, channelKeyVariants } from "../telegram/peerId";
 
@@ -105,15 +106,18 @@ export function getDeletedMessageIds(channelId: string): Set<number> {
   return deleted;
 }
 
+/** IDs safe to consider for cleanup after reading the complete remote index. */
+export function getUnreferencedDeletedMessageIds(channelId: string, remoteFiles: TeleFile[]): number[] {
+  const referenced = new Set(remoteFiles.flatMap(getFileMessageIds));
+  return [...getDeletedMessageIds(channelId)].filter((id) => !referenced.has(id));
+}
+
 /** Drop any file whose Telegram message was permanently deleted on this device. */
 export function filterDeletedMessages(channelId: string, files: TeleFile[]): TeleFile[] {
   if (!channelId || files.length === 0) return files;
   const deleted = getDeletedMessageIds(channelId);
   if (deleted.size === 0) return files;
-  return files.filter((file) => {
-    const messageId = Number(file.messageId);
-    return !(Number.isFinite(messageId) && messageId > 0 && deleted.has(messageId));
-  });
+  return files.filter((file) => getFileMessageIds(file).every((id) => !deleted.has(id)));
 }
 
 /** Test-only reset. */

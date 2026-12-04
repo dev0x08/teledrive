@@ -1,5 +1,5 @@
+import { useAuthStore } from "./authStore";
 import { create } from "zustand";
-import { logger } from "@/lib/logger";
 import { TeleFile, UploadItem } from "../lib/types";
 import { normalizeFolderPath } from "../lib/utils";
 import { filterDeletedMessages } from "../lib/storage/tombstones";
@@ -121,23 +121,6 @@ interface FileState {
   setLastBackupAt: (ms: number) => void;
 }
 
-const getInitialFiles = (): TeleFile[] => {
-  if (typeof localStorage === "undefined") return [];
-  try {
-    const cached = localStorage.getItem("teledrive_cached_files");
-    if (!cached) return [];
-    const parsed = JSON.parse(cached);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.map((f) => ({
-      ...f,
-      folderPath: normalizeFolderPath(f.folderPath),
-    }));
-  } catch (err) {
-    logger.warn("[fileStore] Failed to load cached files from localStorage:", err);
-    return [];
-  }
-};
-
 let cacheTimeout: ReturnType<typeof setTimeout> | null = null;
 let idleCallbackId: number | null = null;
 
@@ -166,12 +149,16 @@ const debouncedCacheFiles = (files: TeleFile[], hasActiveTransfers = false) => {
     return;
   }
   clearScheduledCacheWrite();
+  const { phoneNumber, sessionString } = useAuthStore.getState();
   const delayMs = hasActiveTransfers ? 1000 : 300;
   cacheTimeout = setTimeout(() => {
     cacheTimeout = null;
     const write = () => {
       idleCallbackId = null;
-      void saveCachedFilesSnapshot(files);
+      const current = useAuthStore.getState();
+      if (current.phoneNumber === phoneNumber && current.sessionString === sessionString) {
+        void saveCachedFilesSnapshot(files, phoneNumber);
+      }
     };
     const rIC = (globalThis as IdleCallbackHost).requestIdleCallback;
     if (typeof rIC === "function") {
@@ -190,13 +177,8 @@ function isFolderPathCanonical(path: string | undefined): boolean {
 
 const SNAPSHOT_RING_LIMIT = 3;
 
-const initialFiles = getInitialFiles();
-const wasBootstrapCompleted =
-  typeof sessionStorage !== "undefined" &&
-  sessionStorage.getItem("teledrive_bootstrap_done") === "true";
-
 export const useFileStore = create<FileState>((set, get) => ({
-  files: initialFiles,
+  files: [],
   currentFolder: "/",
   selectedIds: [],
   selectedIdsSet: new Set<string>(),
@@ -209,7 +191,7 @@ export const useFileStore = create<FileState>((set, get) => ({
   indexQueueState: "idle",
   indexQueueRetryInSec: 0,
   indexQueueError: null,
-  bootstrapComplete: initialFiles.length > 0 || wasBootstrapCompleted,
+  bootstrapComplete: false,
   indexLoadState: "loading",
   indexLoadError: null,
   lastIndexMsgId: 0,
@@ -290,19 +272,15 @@ export const useFileStore = create<FileState>((set, get) => ({
   setIndexQueueRetryInSec: (indexQueueRetryInSec) =>
     set({ indexQueueRetryInSec }),
   setIndexQueueError: (indexQueueError) => set({ indexQueueError }),
-  setBootstrapComplete: (bootstrapComplete) => {
-    if (bootstrapComplete && typeof sessionStorage !== "undefined") {
-      sessionStorage.setItem("teledrive_bootstrap_done", "true");
-    }
-    set({ bootstrapComplete });
-  },
+  setBootstrapComplete: (bootstrapComplete) => set({ bootstrapComplete }),
   setIndexLoadState: (indexLoadState, indexLoadError = null) =>
     set({ indexLoadState, indexLoadError }),
   flushFileCacheNow: () => {
     clearScheduledCacheWrite();
     const current = get().files;
-    syncSmallCacheFallback(current);
-    void saveCachedFilesSnapshot(current);
+    const account = useAuthStore.getState().phoneNumber;
+    syncSmallCacheFallback(current, account);
+    void saveCachedFilesSnapshot(current, account);
   },
   hydrateCachedFiles: (rawFiles) => {
     if (rawFiles.length === 0) return;

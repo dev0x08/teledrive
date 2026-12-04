@@ -246,7 +246,7 @@ describe("multi-segment E2EE upload -> resume -> decrypt stream roundtrip", () =
     );
 
     expect(writtenTotal).toBe(plain.length);
-    expect(finalizeDownloadFileMock).toHaveBeenCalledWith("/tmp/decrypted-video.mp4");
+    expect(finalizeDownloadFileMock).toHaveBeenCalledWith("/tmp/decrypted-video.mp4", expect.any(String));
 
     const decrypted = new Uint8Array(streamedOut.reduce((s, c) => s + c.length, 0));
     let off = 0;

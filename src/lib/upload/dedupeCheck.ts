@@ -132,6 +132,7 @@ export async function cloneTelegramFileMessages(
   const clonedSegments: TeleFileSegment[] = [];
   let primaryMessage: any = null;
 
+  const uploadId = segs.length > 1 ? crypto.randomUUID() : undefined;
   for (let i = 0; i < segs.length; i++) {
     const srcMsg = byId.get(segs[i].messageId);
     const doc = srcMsg?.media?.document;
@@ -139,18 +140,16 @@ export async function cloneTelegramFileMessages(
       throw new Error("Source document missing on Telegram; falling back to upload.");
     }
     const isMulti = segs.length > 1;
-    const caption =
-      i === 0
-        ? `teledrive_file:${JSON.stringify({
-            folder: destinationFolder,
-            ...(isMulti ? { name: fileName, seg: 0, totalSegs: segs.length } : {}),
-          })}`
-        : `teledrive_file_part:${JSON.stringify({
-            folder: destinationFolder,
-            name: fileName,
-            seg: i,
-            totalSegs: segs.length,
-          })}`;
+    const caption = `${i === 0 ? "teledrive_file:" : "teledrive_file_part:"}${JSON.stringify({
+      folder: destinationFolder,
+      ...(isMulti && {
+        uploadId, seg: i, totalSegs: segs.length,
+        ...(!existing.enc && { name: fileName }),
+      }),
+      ...(existing.enc && {
+        enc: { ...existing.enc, plainSize: existing.enc.plainSize ?? existing.size },
+      }),
+    })}`;
 
     const sent = await client.sendFile(peer, {
       file: doc,

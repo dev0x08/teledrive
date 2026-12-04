@@ -146,8 +146,8 @@ function rollbackToLastSnapshot(): boolean {
 async function applyOptimistic(
   channelId: string,
   nextFiles: TeleFile[],
-  options: { skipRollbackOnHardError?: boolean; eventType?: string; eventPayload?: Record<string, unknown> } = {}
-): Promise<void> {
+  options: { skipRollbackOnHardError?: boolean; waitForRetry?: boolean; eventType?: string; eventPayload?: Record<string, unknown> } = {}
+): Promise<boolean> {
   const store = useFileStore.getState();
 
   // Suppress writes unless discovery produced a complete index AND the initial
@@ -172,7 +172,7 @@ async function applyOptimistic(
   store.setSyncing(true);
 
   try {
-    await enqueueSave(channelId, nextFiles);
+    await enqueueSave(channelId, nextFiles, { waitForRetry: options.waitForRetry });
     // Commit succeeded (or is being transparently retried). Clear this
     // snapshot from the ring — the optimistic state is now canonical.
     useFileStore.getState().popSnapshot();
@@ -187,6 +187,7 @@ async function applyOptimistic(
         payload: { fileCount: nextFiles.length, ...options.eventPayload },
       });
     }
+    return true;
   } catch (err: unknown) {
     // Retry exhaustion is not a hard failure: the state was intentionally
     // kept and will be retried (60s timer / manual Retry). Never roll it back.
@@ -196,7 +197,7 @@ async function applyOptimistic(
       }
       await logVaultState(`ACTION_INDEX_STUCK kept=true: ${getErrorMessage(err, String(err))}`);
       toast.warning(i18n.t("files:actions.indexStuck"));
-      return;
+      return false;
     }
     if (options.skipRollbackOnHardError) {
       await logVaultState(`ACTION_HARD_ERR_NO_ROLLBACK: ${getErrorMessage(err, String(err))}`);
@@ -269,11 +270,11 @@ async function applyDeletion(
   remainingFiles: TeleFile[],
   targets: TeleFile[],
   options: { eventType: string; eventPayload?: Record<string, unknown> },
-): Promise<void> {
+): Promise<boolean> {
   const messageIds = messageIdsFor(targets);
   recordDeletedMessages(channelId, messageIds);
   try {
-    await applyOptimistic(channelId, remainingFiles, options);
+    return await applyOptimistic(channelId, remainingFiles, { ...options, waitForRetry: true });
   } catch (err) {
     const stillPresent = new Set(
       messageIdsFor(useFileStore.getState().files),
@@ -595,11 +596,11 @@ export function useFileActions() {
         active = allFiles.filter((f) => f.id !== fileId);
       }
 
-      toast.success(t("actions.delete.success"));
-      await applyDeletion(channelId, active, targets, {
+      if (!await applyDeletion(channelId, active, targets, {
         eventType: "file.deleted",
         eventPayload: { fileId },
-      });
+      })) return;
+      toast.success(t("actions.delete.success"));
       void forgetDeletedBackupEntries(channelId, targets);
 
       // After the index commits, asynchronously delete offline caches and
@@ -632,11 +633,11 @@ export function useFileActions() {
         return;
       }
 
-      toast.success(t("actions.emptyTrash.success", { count: trashed.length }));
-      await applyDeletion(channelId, active, trashed, {
+      if (!await applyDeletion(channelId, active, trashed, {
         eventType: "files.deleted",
         eventPayload: { count: trashed.length },
-      });
+      })) return;
+      toast.success(t("actions.emptyTrash.success", { count: trashed.length }));
       void forgetDeletedBackupEntries(channelId, trashed);
 
       // After the index commits, asynchronously clear cache & delete telegram messages in background
@@ -739,11 +740,11 @@ export function useFileActions() {
       const targets = files.filter(isTargetOrInFolder);
       const active = files.filter((f) => !isTargetOrInFolder(f));
 
-      toast.success(t("actions.bulk.deleted", { count: fileIds.length }));
-      await applyDeletion(channelId, active, targets, {
+      if (!await applyDeletion(channelId, active, targets, {
         eventType: "files.deleted",
         eventPayload: { count: fileIds.length },
-      });
+      })) return;
+      toast.success(t("actions.bulk.deleted", { count: fileIds.length }));
       void forgetDeletedBackupEntries(channelId, targets);
 
       // After the index commits, asynchronously clear cache & delete telegram messages in background

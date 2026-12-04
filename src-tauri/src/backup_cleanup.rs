@@ -22,6 +22,7 @@ pub struct CleanupFile {
     pub path: String,
     pub size: u64,
     pub mtime_ms: u64,
+    pub hash: String,
 }
 
 #[derive(Serialize, Default, Debug)]
@@ -74,6 +75,9 @@ fn check(file: &CleanupFile, roots: &[PathBuf]) -> Result<(PathBuf, PathBuf), St
     let mtime = unix_ms(meta.modified().unwrap_or(SystemTime::UNIX_EPOCH));
     if mtime != file.mtime_ms {
         return Err("modified since the backup".into());
+    }
+    if super::hash_file_sync(&path)? != file.hash {
+        return Err("content differs from the verified backup".into());
     }
     Ok((path, root))
 }
@@ -139,6 +143,7 @@ mod tests {
             path: path.to_string_lossy().into_owned(),
             size: meta.len(),
             mtime_ms: unix_ms(meta.modified().unwrap()),
+            hash: super::super::hash_file_sync(path).unwrap(),
         }
     }
 
@@ -166,6 +171,21 @@ mod tests {
         std::fs::write(&file, b"data").unwrap();
         let mut stale = entry(&file);
         stale.size += 1;
+
+        let result = delete_files(vec![root.to_string_lossy().into()], vec![stale]);
+
+        assert!(result.deleted.is_empty());
+        assert!(file.exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn keeps_files_without_matching_content_even_when_metadata_matches() {
+        let root = temp_dir("hash");
+        let file = root.join("f.txt");
+        std::fs::write(&file, b"data").unwrap();
+        let mut stale = entry(&file);
+        stale.hash = "0".repeat(64);
 
         let result = delete_files(vec![root.to_string_lossy().into()], vec![stale]);
 

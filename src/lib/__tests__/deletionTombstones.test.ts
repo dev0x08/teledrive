@@ -4,6 +4,7 @@ import {
   clearDeletedMessages,
   filterDeletedMessages,
   getDeletedMessageIds,
+  getUnreferencedDeletedMessageIds,
   recordDeletedMessages,
   resetDeletedMessagesForTests,
 } from "../storage/tombstones";
@@ -38,6 +39,15 @@ describe("deletion tombstones", () => {
       "c",
       "folder",
     ]);
+  });
+
+  it("excludes tombstones for files and segments still referenced by the remote index", () => {
+    recordDeletedMessages("chan", [10, 11, 12]);
+    const remote = [makeTeleFile("file", {
+      messageId: 10,
+      segments: [{ messageId: 11, size: 10 }],
+    })];
+    expect(getUnreferencedDeletedMessageIds("chan", remote)).toEqual([12]);
   });
 
   it("can remove a tombstone when a delete rolls back", () => {

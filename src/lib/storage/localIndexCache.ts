@@ -9,6 +9,10 @@ const IDB_STORE = "snapshots";
 const IDB_KEY = "files_snapshot";
 const SMALL_SYNC_CAP = 1500;
 
+function cacheKey(key: string, account?: string | null): string {
+  return account ? `${key}:${encodeURIComponent(account)}` : key;
+}
+
 function hasIndexedDb(): boolean {
   return (
     typeof globalThis !== "undefined" &&
@@ -16,13 +20,13 @@ function hasIndexedDb(): boolean {
   );
 }
 
-function setHintSafe(hasFiles: boolean): void {
+function setHintSafe(hasFiles: boolean, account?: string | null): void {
   if (typeof localStorage === "undefined") return;
   try {
     if (hasFiles) {
-      localStorage.setItem(CACHE_HINT_KEY, "1");
+      localStorage.setItem(cacheKey(CACHE_HINT_KEY, account), "1");
     } else {
-      localStorage.removeItem(CACHE_HINT_KEY);
+      localStorage.removeItem(cacheKey(CACHE_HINT_KEY, account));
     }
   } catch {
     // Ignore restricted/full localStorage when writing the 1-byte hint.
@@ -37,10 +41,10 @@ function normalizeEntries(entries: unknown): TeleFile[] {
   }));
 }
 
-function readLegacyLocalStorage(): TeleFile[] | null {
+function readLegacyLocalStorage(account?: string | null): TeleFile[] | null {
   if (typeof localStorage === "undefined") return null;
   try {
-    const raw = localStorage.getItem(LEGACY_CACHE_KEY);
+    const raw = localStorage.getItem(cacheKey(LEGACY_CACHE_KEY, account));
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? normalizeEntries(parsed) : null;
@@ -101,11 +105,11 @@ async function withIdbStore<T>(
  * Synchronous startup hint indicating whether a non-empty local snapshot is
  * expected on disk (IndexedDB or legacy localStorage).
  */
-export function hasCachedFilesHint(): boolean {
+export function hasCachedFilesHint(account?: string | null): boolean {
   if (typeof localStorage === "undefined") return false;
   try {
-    if (localStorage.getItem(CACHE_HINT_KEY) === "1") return true;
-    const legacy = readLegacyLocalStorage();
+    if (localStorage.getItem(cacheKey(CACHE_HINT_KEY, account)) === "1") return true;
+    const legacy = readLegacyLocalStorage(account);
     return Boolean(legacy && legacy.length > 0);
   } catch {
     return false;
@@ -117,13 +121,13 @@ export function hasCachedFilesHint(): boolean {
  * crash-pending-marker recovery when quota allows; drops stale large mirrors
  * cleanly if quota is exceeded so IndexedDB remains authoritative.
  */
-export function syncSmallCacheFallback(files: TeleFile[]): void {
+export function syncSmallCacheFallback(files: TeleFile[], account?: string | null): void {
   if (typeof localStorage === "undefined") return;
-  setHintSafe(files.length > 0);
+  setHintSafe(files.length > 0, account);
 
   if (hasIndexedDb() && files.length > SMALL_SYNC_CAP) {
     try {
-      localStorage.removeItem(LEGACY_CACHE_KEY);
+      localStorage.removeItem(cacheKey(LEGACY_CACHE_KEY, account));
     } catch {
       // Ignore cleanup errors
     }
@@ -131,31 +135,31 @@ export function syncSmallCacheFallback(files: TeleFile[]): void {
   }
 
   try {
-    localStorage.setItem(LEGACY_CACHE_KEY, JSON.stringify(files));
+    localStorage.setItem(cacheKey(LEGACY_CACHE_KEY, account), JSON.stringify(files));
   } catch {
     try {
-      localStorage.removeItem(LEGACY_CACHE_KEY);
+      localStorage.removeItem(cacheKey(LEGACY_CACHE_KEY, account));
     } catch {
       // Ignore cleanup errors
     }
   }
 }
 
-export async function saveCachedFilesSnapshot(files: TeleFile[]): Promise<void> {
-  syncSmallCacheFallback(files);
+export async function saveCachedFilesSnapshot(files: TeleFile[], account?: string | null): Promise<void> {
+  syncSmallCacheFallback(files, account);
   if (!hasIndexedDb()) return;
   try {
-    await withIdbStore("readwrite", (store) => store.put(files, IDB_KEY));
+    await withIdbStore("readwrite", (store) => store.put(files, cacheKey(IDB_KEY, account)));
   } catch (err) {
     logger.warn("[localIndexCache] Failed to save snapshot to IndexedDB:", err);
   }
 }
 
-export async function loadCachedFilesSnapshot(): Promise<TeleFile[]> {
+export async function loadCachedFilesSnapshot(account?: string | null): Promise<TeleFile[]> {
   if (hasIndexedDb()) {
     try {
       const stored = await withIdbStore<unknown>("readonly", (store) =>
-        store.get(IDB_KEY)
+        store.get(cacheKey(IDB_KEY, account))
       );
       if (Array.isArray(stored)) {
         return normalizeEntries(stored);
@@ -168,15 +172,15 @@ export async function loadCachedFilesSnapshot(): Promise<TeleFile[]> {
     }
   }
 
-  const legacy = readLegacyLocalStorage();
+  const legacy = readLegacyLocalStorage(account);
   if (!legacy) return [];
 
   if (hasIndexedDb()) {
     try {
-      await withIdbStore("readwrite", (store) => store.put(legacy, IDB_KEY));
-      setHintSafe(legacy.length > 0);
+      await withIdbStore("readwrite", (store) => store.put(legacy, cacheKey(IDB_KEY, account)));
+      setHintSafe(legacy.length > 0, account);
       if (typeof localStorage !== "undefined") {
-        localStorage.removeItem(LEGACY_CACHE_KEY);
+        localStorage.removeItem(cacheKey(LEGACY_CACHE_KEY, account));
       }
     } catch {
       // Keep legacy copy intact if migration write fails.
@@ -185,18 +189,18 @@ export async function loadCachedFilesSnapshot(): Promise<TeleFile[]> {
   return legacy;
 }
 
-export async function clearCachedFilesSnapshot(): Promise<void> {
+export async function clearCachedFilesSnapshot(account?: string | null): Promise<void> {
   if (typeof localStorage !== "undefined") {
     try {
-      localStorage.removeItem(CACHE_HINT_KEY);
-      localStorage.removeItem(LEGACY_CACHE_KEY);
+      localStorage.removeItem(cacheKey(CACHE_HINT_KEY, account));
+      localStorage.removeItem(cacheKey(LEGACY_CACHE_KEY, account));
     } catch {
       // Ignore localStorage cleanup errors
     }
   }
   if (!hasIndexedDb()) return;
   try {
-    await withIdbStore("readwrite", (store) => store.delete(IDB_KEY));
+    await withIdbStore("readwrite", (store) => store.delete(cacheKey(IDB_KEY, account)));
   } catch (err) {
     logger.warn(
       "[localIndexCache] Failed to clear snapshot from IndexedDB:",

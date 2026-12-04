@@ -63,7 +63,7 @@ export class IndexRetryExhaustedError extends Error {
 
 import type { RemoteVaultMetadata, TeleFile } from "../types";
 import {
-  writePendingMarker,
+  writePendingMarker, pendingSnapshotDigest,
   clearPendingMarker,
 } from "./pendingIndex";
 
@@ -159,13 +159,22 @@ function sleep(ms: number): Promise<void> {
  */
 const MAX_TRANSIENT_RETRIES = 5;
 
+type FlushResult = { status: "committed" | "empty" | "failed"; error?: unknown };
+
 interface QueueEntry {
   state: TeleFile[];
-  /** Resolve handler for the caller of `enqueue`. */
-  resolve: () => void;
-  reject: (err: any) => void;
+  waiters: { resolve: () => void; reject: (err: unknown) => void; waitForRetry: boolean }[];
   /** Whether this entry owns the pending-index marker. */
   recordPending: boolean;
+}
+
+function coalesceEntries(latest: QueueEntry, earlier: QueueEntry | null): QueueEntry {
+  if (!earlier) return latest;
+  return {
+    ...latest,
+    waiters: [...earlier.waiters, ...latest.waiters],
+    recordPending: earlier.recordPending || latest.recordPending,
+  };
 }
 
 interface EnqueueOptions {
@@ -174,6 +183,8 @@ interface EnqueueOptions {
    * writes (healing) pass false so they never masquerade as a user action.
    */
   recordPending?: boolean;
+  /** Keep destructive callers waiting for a durable commit across paused retries. */
+  waitForRetry?: boolean;
 }
 
 /**
@@ -199,6 +210,7 @@ class ChannelQueue {
    */
   private stuckEntry: QueueEntry | null = null;
   private inflight: Promise<void> | null = null;
+  private flushing: Promise<FlushResult> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private retryCountdownTimer: ReturnType<typeof setInterval> | null = null;
   private stuckTimer: ReturnType<typeof setTimeout> | null = null;
@@ -313,15 +325,15 @@ class ChannelQueue {
   }
 
   enqueue(state: TeleFile[], options: EnqueueOptions = {}): Promise<void> {
-    // Record the uncommitted state before anything async can fail. The file
-    // cache is flushed synchronously so a crash between here and the Telegram
-    // commit still leaves a complete optimistic snapshot on disk.
+    // Pair the marker with this exact state. Recovery verifies the digest
+    // before replaying a separately persisted cache snapshot.
     const recordPending = options.recordPending ?? true;
     if (recordPending) {
       writePendingMarker({
         channelId: this.channelId,
         baseSavedAt: this.known?.epoch ?? 0,
         at: Date.now(),
+        snapshotDigest: pendingSnapshotDigest(state),
       });
       useFileStore.getState().flushFileCacheNow();
     }
@@ -330,12 +342,11 @@ class ChannelQueue {
     // currently inflight (or waiting out a FLOOD_WAIT), this becomes the next
     // state to write.
     return new Promise<void>((resolve, reject) => {
-      // Resolve superseded pending and retrying entries: their callers were
-      // waiting on a snapshot that has been replaced, and leaving them
-      // unresolved leaks every action that overlaps a retry.
-      if (this.pending) this.pending.resolve();
-      if (this.retryingEntry) this.retryingEntry.resolve();
-      this.pending = null;
+      const superseded = coalesceEntries(
+        { state, waiters: [{ resolve, reject, waitForRetry: options.waitForRetry ?? false }], recordPending },
+        this.pending,
+      );
+      this.pending = coalesceEntries(coalesceEntries(superseded, this.retryingEntry), this.stuckEntry);
       this.retryingEntry = null;
 
       // A fresh action is a fresh attempt: drop a stuck state so the newest
@@ -350,19 +361,13 @@ class ChannelQueue {
         this.lastError = null;
       }
 
-      this.pending = {
-        state,
-        resolve,
-        reject,
-        recordPending,
-      };
       // Mirror the latest pending state to the store snapshot too — this is
       // what surfaces in the topbar's "Retrying" pill.
       this.updateStoreState();
 
       // Respect an active FLOOD_WAIT/backoff window: the timer will drain the
       // latest pending state when it fires instead of hammering Telegram now.
-      if (this.retryTimer || this.inflight) return;
+      if (this.retryTimer || this.inflight || this.flushing) return;
       if (this.serverRetryAt > Date.now()) {
         this.waitBeforeRetry(this.serverRetryAt - Date.now());
         return;
@@ -376,47 +381,59 @@ class ChannelQueue {
    * Failed flushes keep the state in `stuckEntry` (and keep the cached
    * Telegram ids/texts) so a later manual retry can still commit it.
    */
-  async flush(): Promise<{ status: "committed" | "empty" | "failed"; error?: any }> {
+  async flush(): Promise<FlushResult> {
+    if (!this.flushing) {
+      this.flushing = Promise.resolve().then(() => this.flushPending()).finally(() => {
+        this.flushing = null;
+      });
+    }
+    try {
+      // The timeout bounds the caller only. Keep the writer reserved until
+      // the outstanding RPC actually settles.
+      return await withTimeout(this.flushing, 15_000, "indexQueue.flush");
+    } catch (error) {
+      return { status: "failed", error };
+    }
+  }
+
+  canDispose(): boolean {
+    return !this.flushing && !this.inflight && !this.pending && !this.retryingEntry && !this.stuckEntry;
+  }
+
+  private async flushPending(): Promise<FlushResult> {
+    const before = this.successCount;
+    await this.inflight;
     if (this.serverRetryAt > Date.now()) {
       return { status: "failed", error: new Error("Telegram catalog cooldown is still active") };
     }
     this.clearTimers();
-    const before = this.successCount;
-    if (this.inflight) {
+
+    while (this.pending || this.retryingEntry || this.stuckEntry) {
+      const next = this.pending
+        ? coalesceEntries(this.pending, this.retryingEntry)
+        : this.retryingEntry;
+      const entry = next ? coalesceEntries(next, this.stuckEntry) : this.stuckEntry!;
+      this.pending = null;
+      this.retryingEntry = null;
+      this.stuckEntry = null;
       try {
-        await this.inflight;
-      } catch {
-        // Drain handles its own errors; ignore.
+        await this.commit(entry.state);
+        for (const waiter of entry.waiters) waiter.resolve();
+        this.successCount++;
+        this.retryAttempt = 0;
+        this.lastError = null;
+        this.clearMarkerIfSettled(entry);
+      } catch (error) {
+        this.lastError = error;
+        this.stuckEntry = entry;
+        for (const waiter of entry.waiters.splice(0)) waiter.reject(error);
+        this.scheduleStuckRetry();
+        this.updateStoreState();
+        return { status: "failed", error };
       }
     }
-
-    const entry =
-      this.pending ?? this.retryingEntry ?? this.stuckEntry;
-    this.pending = null;
-    this.retryingEntry = null;
-    this.stuckEntry = null;
-    if (!entry) {
-      this.updateStoreState();
-      // The inflight drain may have committed the captured state already.
-      return { status: this.successCount > before ? "committed" : "empty" };
-    }
-
-    try {
-      await withTimeout(this.commit(entry.state), 15_000, "indexQueue.flush");
-      entry.resolve();
-      this.successCount++;
-      this.retryAttempt = 0;
-      this.lastError = null;
-      this.clearMarkerIfSettled(entry);
-      this.updateStoreState();
-      return { status: "committed" };
-    } catch (err) {
-      this.lastError = err;
-      this.stuckEntry = entry;
-      entry.reject(err);
-      this.updateStoreState();
-      return { status: "failed", error: err };
-    }
+    this.updateStoreState();
+    return { status: this.successCount > before ? "committed" : "empty" };
   }
 
   private clearMarkerIfSettled(entry: QueueEntry): void {
@@ -482,18 +499,15 @@ class ChannelQueue {
   private async drain(): Promise<void> {
     // If already draining or waiting out a backoff, return — the pending entry
     // will be picked up by the timer/loop.
-    if (this.inflight || this.retryTimer) return;
+    if (this.inflight || this.retryTimer || this.flushing) return;
     this.inflight = (async () => {
       try {
         // Drain loop: keep committing while there's something to commit.
-        // Pending always wins: it is the newest snapshot. A retrying entry is
-        // superseded by it (and resolved so its caller doesn't hang).
+        // The newest snapshot carries the waiters for superseded writes.
         while (this.pending || this.retryingEntry) {
-          if (this.pending && this.retryingEntry) {
-            this.retryingEntry.resolve();
-            this.retryingEntry = null;
-          }
-          const entry = this.pending ?? this.retryingEntry;
+          const entry = this.pending
+            ? coalesceEntries(this.pending, this.retryingEntry)
+            : this.retryingEntry;
           if (!entry) break;
           this.pending = null;
           this.retryingEntry = null;
@@ -502,7 +516,7 @@ class ChannelQueue {
 
           try {
             await this.commit(entry.state);
-            entry.resolve();
+            for (const waiter of entry.waiters) waiter.resolve();
             this.successCount++;
             this.retryAttempt = 0;
             this.clearMarkerIfSettled(entry);
@@ -511,7 +525,7 @@ class ChannelQueue {
             if (isHardError(err)) {
               // Reject only this caller; a newer pending snapshot (if any)
               // still gets its turn.
-              entry.reject(err);
+              for (const waiter of entry.waiters) waiter.reject(err);
               this.retryAttempt = 0;
               this.updateStoreState();
               continue;
@@ -530,9 +544,9 @@ class ChannelQueue {
 
   retryNow(fallback: TeleFile[]): void {
     const state =
-      this.stuckEntry?.state ??
       this.pending?.state ??
       this.retryingEntry?.state ??
+      this.stuckEntry?.state ??
       fallback;
     if (this.stuckTimer) {
       clearTimeout(this.stuckTimer);
@@ -544,7 +558,7 @@ class ChannelQueue {
     }
     this.retryAttempt = 0;
     this.lastError = null;
-    void this.enqueue(state);
+    void this.enqueue(state).catch(() => {});
   }
 
   private scheduleRetry(err: any): void {
@@ -578,12 +592,15 @@ class ChannelQueue {
         }`
       );
       if (this.retryingEntry) {
-        // Keep the newest state instead of dropping it. The caller is
-        // rejected so uploads/backups can pause, but the UI keeps the
-        // optimistic state and a 60s/manual retry can still commit it.
+        // Pause uploads/backups while keeping destructive callers waiting
+        // for a later confirmed commit.
         this.stuckEntry = this.retryingEntry;
         this.retryingEntry = null;
-        this.stuckEntry.reject(wrapped);
+        this.stuckEntry.waiters = this.stuckEntry.waiters.filter((waiter) => {
+          if (waiter.waitForRetry) return true;
+          waiter.reject(wrapped);
+          return false;
+        });
       }
       this.retryAttempt = 0;
       this.lastError = wrapped;
@@ -646,7 +663,7 @@ class ChannelQueue {
         return;
       }
       if (this.pending) {
-        // A newer snapshot already won; the stuck one is obsolete.
+        this.pending = coalesceEntries(this.pending, this.stuckEntry);
         this.stuckEntry = null;
         this.updateStoreState();
         void this.drain();
@@ -1302,16 +1319,19 @@ export function enqueueSaveDuringRecovery(channelId: string, state: TeleFile[]):
 export async function flushAllQueues(): Promise<
   Array<{ channelId: string; status: "committed" | "empty" | "failed"; error?: any }>
 > {
+  const entries = Array.from(queues.entries());
   const results = await Promise.all(
-    Array.from(queues.entries()).map(async ([channelId, q]) => ({
+    entries.map(async ([channelId, q]) => ({
       channelId,
       ...(await q.flush()),
     }))
   );
   // Keep failed queues (and their stuck state) alive so a manual retry in the
   // same session can still commit them. Successful/empty ones are done.
-  for (const result of results) {
-    if (result.status !== "failed") queues.delete(result.channelId);
+  for (const [index, [channelId, queue]] of entries.entries()) {
+    if (results[index].status !== "failed" && queues.get(channelId) === queue && queue.canDispose()) {
+      queues.delete(channelId);
+    }
   }
   return results;
 }
