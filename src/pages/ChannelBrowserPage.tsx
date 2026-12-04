@@ -1,3 +1,4 @@
+import { isPrefetchMedia, telegramMediaSize } from "@/lib/telegram/mediaDiskCache";
 import { enqueueMedia } from "@/lib/telegram/mediaPrefetch";
 import { isTauriRuntime } from "@/lib/runtime/bridge";
 import TelegramThumbnail, { clearTelegramThumbnails } from "@/components/preview/TelegramThumbnail";
@@ -57,7 +58,7 @@ function toEntry(m: any, channelId: string): Entry | null {
   const mime = doc?.mimeType || (photo ? "image/jpeg" : "application/octet-stream");
   const name = doc?.attributes?.find((a: any) => typeof a.fileName === "string")?.fileName
     || (photo ? `photo-${id}.jpg` : `file-${id}`);
-  return { managed, channelId, id, name, size: Number(doc?.size || m.file?.size || 0), kind: mime, date: Number(m.date || 0) };
+  return { managed, channelId, id, name, size: telegramMediaSize(m), kind: mime, date: Number(m.date || 0) };
 }
 
 export default function ChannelBrowserPage() {
@@ -331,12 +332,12 @@ function ChannelBrowserContent({account}:{account:string}) {
   const mediaFiles=useMemo(()=>entries.filter(e=>!privacy.error&&!blockedMessages.has(entryKey(e))&&(!privacy.roots.length||(storageChannel&&(canonicalChannelId(storageChannel)!==e.channelId||(indexReady&&knownMessages.has(entryKey(e))))))).flatMap(e=>{
     const f=managedFiles.get(entryKey(e));
     if(e.managed&&!f)return [];
-    if(category(e)!=="audio"&&category(e)!=="video")return [];
+    if(!["audio","video","images"].includes(category(e)))return [];
     return [f??{id:"channel-preview-"+accountHash+"-"+e.channelId.replace(/[^\w-]/g,"_")+"-"+e.id,channelId:e.channelId,messageId:e.id,name:e.name,mime:e.kind,size:e.size,folderPath:"/",uploadedAt:e.date*1000}];
   }),[entries,managedFiles,accountHash,privacy.error,privacy.roots,blockedMessages,storageChannel,indexReady,knownMessages]);
   useEffect(()=>{
     if(!hydrated||!channel||!done||appLocked||!isTauriRuntime()||!mediaFiles.length)return;
-    try{enqueueMedia(account,channel,mediaFiles);}catch{/* Cache unavailable */}
+    try{enqueueMedia(account,channel,mediaFiles.filter(isPrefetchMedia));}catch(e){logger.warn("[ChannelBrowser] Prefetch enqueue failed",e);}
   },[hydrated,channel,done,appLocked,mediaFiles,account]);
   const channelTitle=(id:string)=>id==="me"?t("channels.savedMessages"):channels.find(c=>c.id===id)?.title??id;
   const tagOptions=["personal","work","important"].map(v=>({value:v,label:t("smart."+v),className:v==="important"?"text-red-600 dark:text-red-300":v==="work"?"text-green-600 dark:text-green-300":"text-blue-600 dark:text-blue-300"}));

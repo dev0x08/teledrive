@@ -14,12 +14,12 @@ import { useFolderPrivacy } from "@/lib/secure/folderPrivacy";
 import { useEncryptionStore } from "@/lib/secure/e2ee";
 import { loadBrowserCache, type BrowserCache } from "@/lib/telegram/channelBrowserCache";
 import { canonicalChannelId } from "@/lib/telegram/peerId";
-import { cacheAccount, diskCacheAllowed, mediaBudget, setMediaBudget, CACHE_BUDGETS, GIB } from "@/lib/telegram/mediaDiskCache";
-import { canStreamMedia, closeMedia } from "@/lib/telegram/mediaPlayback";
+import { cacheAccount, isPrefetchMedia, diskCacheAllowed, mediaBudget, setMediaBudget, CACHE_BUDGETS, GIB } from "@/lib/telegram/mediaDiskCache";
+import { closeMedia } from "@/lib/telegram/mediaPlayback";
 import { enqueueMedia, pauseMediaPrefetch, resumeMediaPrefetch, removeCachedMedia, labelKnownCache, readCacheRetention, saveCacheRetention, RETENTION_DAYS, type CacheRetention, useMediaPrefetch } from "@/lib/telegram/mediaPrefetch";
 import type { TeleFile } from "@/lib/types";
 
-const categories=[{id:'audio',color:'#ed4564'},{id:'video',color:'#4275ee'},{id:'other',color:'#f3a13b'}] as const;
+const categories=[{id:'image',color:'#22a06b'},{id:'audio',color:'#ed4564'},{id:'video',color:'#4275ee'},{id:'other',color:'#f3a13b'}] as const;
 type Kind=typeof categories[number]['id'];
 type Breakdown=Record<Kind,number>;
 function format(n:number){return n>=GIB?(n/GIB).toFixed(2)+" GB":n>=1024**2?(n/1024**2).toFixed(1)+" MB":n>=1024?(n/1024).toFixed(1)+" KB":n+" B";}
@@ -84,7 +84,7 @@ function CachePanel({account}:{account:string}){
    if(e.managed&&!f)continue;
    if(privacy.roots.length&&(!storageChannel||(canonicalChannelId(storageChannel)===e.channelId&&(!indexReady||!f))))continue;
    const candidate:TeleFile=f??{id:"cache-"+cacheAccount(account)+"-"+e.channelId+"-"+e.id,channelId:e.channelId,messageId:e.id,name:e.name,mime:e.kind,size:e.size,folderPath:"/",uploadedAt:e.date*1000};
-   if(candidate.size>0&&candidate.size<=16*GIB&&canStreamMedia(candidate)&&diskCacheAllowed(candidate))map.set(k,candidate);
+   if(isPrefetchMedia(candidate))map.set(k,candidate);
   }
   return [...map.values()];
  },[cache,source,files,privacy,storageChannel,indexReady,account]);

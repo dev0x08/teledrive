@@ -4,6 +4,7 @@ import { useFileStore as privacyFileStore } from "@/stores/fileStore";
 import { getClient } from "./client";
 import { logger } from "@/lib/logger";
 import { canonicalChannelId } from "./peerId";
+import { telegramMediaSize } from "./mediaDiskCache";
 import { save as tauriSaveDialog } from "@tauri-apps/plugin-dialog";
 import {
   discardDownloadFile,
@@ -386,12 +387,7 @@ export async function resolveDownloadSegments(
     if (!msg || !msg.media) {
       throw new Error(i18n.t("messages:download.errors.mediaNotFound"));
     }
-    const segSize = toNumber(
-      (msg as any).file?.size ??
-        (msg.media as any)?.document?.size ??
-        spec.size ??
-        0
-    );
+    const segSize = telegramMediaSize(msg) || toNumber(spec.size ?? 0);
     wireTotal += segSize;
     resolved.push({
       messageId: Number(spec.messageId),
