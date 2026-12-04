@@ -19,6 +19,8 @@ export interface RemoteVaultMetadata {
   vaultId: string;
   /** Base64 key salt / epoch identifier */
   saltB64: string;
+  /** PBKDF2 iterations for passphrase vaults; absent on legacy vaults (150,000). */
+  iterations?: number;
   /** Base64 AES-GCM IV for canary verification */
   canaryIvB64: string;
   /** Base64 AES-GCM ciphertext for canary verification */

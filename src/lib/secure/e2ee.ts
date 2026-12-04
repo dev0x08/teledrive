@@ -6,7 +6,25 @@ export const E2EE_MAGIC = [0x54, 0x44, 0x45, 0x31] as const; // "TDE1"
 export const E2EE_HEADER_BYTES = 32;
 export const E2EE_BLOCK_SIZE = 512 * 1024; // 512 KiB plaintext block
 export const E2EE_FRAME_OVERHEAD = 4 + 16; // 4-byte plainLen + 16-byte GCM auth tag
-const PBKDF2_ITERATIONS = 150_000;
+/** Iteration count used by every passphrase vault created before `iterations` was stored. */
+export const LEGACY_PBKDF2_ITERATIONS = 150_000;
+/** Iteration count for newly created passphrase vaults (OWASP 2023: 600k for PBKDF2-HMAC-SHA256). */
+export const PBKDF2_ITERATIONS = 600_000;
+const MAX_PBKDF2_ITERATIONS = 5_000_000;
+
+/**
+ * Validates an iteration count that came from storage or from channel
+ * metadata. Anything missing or implausible falls back to the legacy value,
+ * which also stops a tampered record from forcing a downgrade or a hang.
+ */
+export function sanitizePbkdf2Iterations(value: unknown): number {
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= LEGACY_PBKDF2_ITERATIONS &&
+    value <= MAX_PBKDF2_ITERATIONS
+    ? value
+    : LEGACY_PBKDF2_ITERATIONS;
+}
 const CANARY_PLAINTEXT = "TELEDRIVE_E2EE_V1_OK";
 
 const VAULT_KEY_E2EE_CONFIG = "teledrive_e2ee_config";
@@ -40,6 +58,8 @@ export interface StoredEncryptionConfig {
   v: 1 | 2;
   vaultId?: string;
   saltB64: string;
+  /** PBKDF2 iterations for passphrase vaults. Absent on legacy configs (150k). */
+  iterations?: number;
   canaryIvB64: string;
   canaryCtB64: string;
   mode?: "auto" | "passphrase";
@@ -106,7 +126,8 @@ export function encryptedSizeForPlainSize(
  */
 export async function deriveMasterKeyFromPassphrase(
   passphrase: string,
-  salt: Uint8Array
+  salt: Uint8Array,
+  iterations: number = LEGACY_PBKDF2_ITERATIONS
 ): Promise<CryptoKey> {
   if (!passphrase) {
     throw new EncryptionError("invalid_passphrase", "Passphrase cannot be empty.");
@@ -123,7 +144,7 @@ export async function deriveMasterKeyFromPassphrase(
     {
       name: "PBKDF2",
       salt: toStrictBytes(salt),
-      iterations: PBKDF2_ITERATIONS,
+      iterations: sanitizePbkdf2Iterations(iterations),
       hash: "SHA-256",
     },
     keyMaterial,
@@ -472,7 +493,11 @@ function parseStoredConfig(raw: string | null): StoredEncryptionConfig | null {
       typeof parsed.canaryIvB64 === "string" &&
       typeof parsed.canaryCtB64 === "string"
     ) {
-      return parsed as StoredEncryptionConfig;
+      const cfg = parsed as StoredEncryptionConfig;
+      if (cfg.iterations !== undefined) {
+        cfg.iterations = sanitizePbkdf2Iterations(cfg.iterations);
+      }
+      return cfg;
     }
   } catch {
     // ignore malformed config
@@ -625,6 +650,9 @@ function buildRemoteFromConfig(
     canaryCtB64: cfg.canaryCtB64,
     mode,
     ...(mode === "auto" && accountKeyB64 ? { accountKeyB64 } : {}),
+    ...(mode === "passphrase" && cfg.iterations
+      ? { iterations: sanitizePbkdf2Iterations(cfg.iterations) }
+      : {}),
     encryptNewUploads: false,
     updatedAt: cfg.updatedAt ?? Date.now(),
   };
@@ -781,6 +809,16 @@ export const useEncryptionStore = create<EncryptionState>((set, get) => ({
         v: remote.v,
         vaultId: remote.vaultId,
         saltB64: remote.saltB64,
+        // An older client may republish metadata without `iterations`; keep
+        // the local value when it describes the same salt so the key still derives.
+        ...(remote.mode === "passphrase"
+          ? (() => {
+              const it =
+                remote.iterations ??
+                (localCfg?.saltB64 === remote.saltB64 ? localCfg.iterations : undefined);
+              return it !== undefined ? { iterations: sanitizePbkdf2Iterations(it) } : {};
+            })()
+          : {}),
         canaryIvB64: remote.canaryIvB64,
         canaryCtB64: remote.canaryCtB64,
         mode: remote.mode,
@@ -793,6 +831,7 @@ export const useEncryptionStore = create<EncryptionState>((set, get) => ({
         !localCfg ||
         localCfg.vaultId !== nextCfg.vaultId ||
         localCfg.saltB64 !== nextCfg.saltB64 ||
+        localCfg.iterations !== nextCfg.iterations ||
         localCfg.canaryIvB64 !== nextCfg.canaryIvB64 ||
         localCfg.canaryCtB64 !== nextCfg.canaryCtB64 ||
         localCfg.mode !== nextCfg.mode ||
@@ -997,7 +1036,7 @@ export const useEncryptionStore = create<EncryptionState>((set, get) => ({
   setupPassphrase: async (passphrase, opts) => {
     const channelId = get().activeChannelId;
     const salt = randomBytes(16);
-    const key = await deriveMasterKeyFromPassphrase(passphrase, salt);
+    const key = await deriveMasterKeyFromPassphrase(passphrase, salt, PBKDF2_ITERATIONS);
     const canary = await encryptCanary(key);
     const rememberKey = opts?.rememberKey ?? true;
     const encryptNewUploads = opts?.encryptNewUploads ?? true;
@@ -1006,6 +1045,7 @@ export const useEncryptionStore = create<EncryptionState>((set, get) => ({
       v: 1,
       vaultId: generateVaultId(),
       saltB64: bytesToBase64(salt),
+      iterations: PBKDF2_ITERATIONS,
       canaryIvB64: canary.ivB64,
       canaryCtB64: canary.ctB64,
       mode: "passphrase",
@@ -1051,7 +1091,12 @@ export const useEncryptionStore = create<EncryptionState>((set, get) => ({
       // without mutating the active account vault configuration.
       const candidate = await deriveMasterKeyFromPassphrase(
         passphrase,
-        base64ToBytes(targetSalt)
+        base64ToBytes(targetSalt),
+        // Files only record the vault salt, so any epoch other than the
+        // active config predates `iterations` and uses the legacy count.
+        cfg && cfg.saltB64 === targetSalt
+          ? sanitizePbkdf2Iterations(cfg.iterations)
+          : LEGACY_PBKDF2_ITERATIONS
       );
       set({
         ...(cfg ? {} : { unlocked: true, masterKey: candidate }),
@@ -1068,7 +1113,8 @@ export const useEncryptionStore = create<EncryptionState>((set, get) => ({
     const activeSalt = cfg.saltB64;
     const candidate = await deriveMasterKeyFromPassphrase(
       passphrase,
-      base64ToBytes(activeSalt)
+      base64ToBytes(activeSalt),
+      sanitizePbkdf2Iterations(cfg.iterations)
     );
     const valid = await verifyCanary(candidate, cfg.canaryIvB64, cfg.canaryCtB64);
     if (!valid) {

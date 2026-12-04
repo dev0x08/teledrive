@@ -5,7 +5,7 @@
  *   - Opt-in app lock (disabled by default)
  *   - Device credentials / biometrics (Touch ID, Windows Hello, OS user password)
  *   - Custom TeleDrive PIN (4–6 digits) or alphanumeric passphrase
- *   - PBKDF2-HMAC-SHA256 (200,000 iterations) with 32-byte CSPRNG salt
+ *   - PBKDF2-HMAC-SHA256 (600,000 iterations; legacy configs keep 200,000) with 32-byte CSPRNG salt
  *   - AES-GCM-256 canary verification
  *   - Anti-brute-force rate limiting with exponential cooldowns
  */
@@ -15,7 +15,9 @@ import { logger } from "@/lib/logger";
 
 export const VAULT_KEY_APPLOCK_CONFIG = "teledrive_applock_config";
 export const CANARY_PLAINTEXT = "TELEDRIVE_LOCK_OK";
-export const DEFAULT_PBKDF2_ITERATIONS = 200_000;
+/** Iteration count used by app-lock configs created before it was raised. */
+export const LEGACY_PBKDF2_ITERATIONS = 200_000;
+export const DEFAULT_PBKDF2_ITERATIONS = 600_000;
 export const DEFAULT_AUTO_LOCK_MINUTES = 5;
 
 export type AppLockMode = "device_biometric" | "custom_passcode";
@@ -274,7 +276,7 @@ export async function verifyPasscode(
   }
 
   const salt = base64ToBytes(config.saltB64);
-  const iterations = config.iterations ?? DEFAULT_PBKDF2_ITERATIONS;
+  const iterations = config.iterations ?? LEGACY_PBKDF2_ITERATIONS;
   const key = await derivePasscodeKey(passcode, salt, iterations);
   return verifyCanary(key, config.canaryIvB64, config.canaryCiphertextB64);
 }

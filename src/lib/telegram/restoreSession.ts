@@ -16,9 +16,9 @@ import { logVaultState } from "../runtime/bridge";
  *
  * Session token is stored via a dedicated Rust command (save_session) which
  * writes a simple JSON file in the app data dir. This is reliable and survives
- * dev-server restarts without any Stronghold overhead.
+ * dev-server restarts without any extra overhead.
  *
- * Credentials (API ID / API Hash) are still read from the Stronghold vault so
+ * Credentials (API ID / API Hash) are still read from the local vault so
  * users who configure custom credentials retain that preference.
  */
 export async function restoreSession(): Promise<boolean> {

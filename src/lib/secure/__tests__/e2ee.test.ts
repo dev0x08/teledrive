@@ -301,3 +301,32 @@ describe("multi-device account vault sync & isolation", () => {
   });
 });
 
+
+describe("PBKDF2 iteration handling", () => {
+  it("derives different keys for different iteration counts", async () => {
+    const salt = new Uint8Array(16).fill(7);
+    const legacy = await deriveMasterKeyFromPassphrase("pw", salt);
+    const modern = await deriveMasterKeyFromPassphrase("pw", salt, 600_000);
+    const a = new Uint8Array(await crypto.subtle.exportKey("raw", legacy));
+    const b = new Uint8Array(await crypto.subtle.exportKey("raw", modern));
+    expect(Array.from(a)).not.toEqual(Array.from(b));
+  }, 20_000);
+
+  it("defaults to the legacy count so existing vaults still unlock", async () => {
+    const salt = new Uint8Array(16).fill(9);
+    const implicit = await deriveMasterKeyFromPassphrase("pw", salt);
+    const explicit = await deriveMasterKeyFromPassphrase("pw", salt, 150_000);
+    const a = new Uint8Array(await crypto.subtle.exportKey("raw", implicit));
+    const b = new Uint8Array(await crypto.subtle.exportKey("raw", explicit));
+    expect(Array.from(a)).toEqual(Array.from(b));
+  }, 20_000);
+
+  it("rejects missing or implausible counts from storage or metadata", async () => {
+    const { sanitizePbkdf2Iterations, LEGACY_PBKDF2_ITERATIONS } = await import("../e2ee");
+    expect(sanitizePbkdf2Iterations(undefined)).toBe(LEGACY_PBKDF2_ITERATIONS);
+    expect(sanitizePbkdf2Iterations(1)).toBe(LEGACY_PBKDF2_ITERATIONS);
+    expect(sanitizePbkdf2Iterations(1e12)).toBe(LEGACY_PBKDF2_ITERATIONS);
+    expect(sanitizePbkdf2Iterations(1.5)).toBe(LEGACY_PBKDF2_ITERATIONS);
+    expect(sanitizePbkdf2Iterations(600_000)).toBe(600_000);
+  });
+});

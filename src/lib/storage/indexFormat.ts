@@ -1,6 +1,7 @@
 import { gzipSync, gunzipSync, strFromU8, strToU8 } from "fflate";
 import type { RemoteVaultMetadata, TeleFile } from "../types";
 import { normalizeFolderPath } from "../files/pathUtils";
+import { sanitizePbkdf2Iterations } from "../secure/e2ee";
 
 export const INDEX_VERSION = 3;
 export const TELEGRAM_TEXT_LIMIT = 4096;
@@ -258,6 +259,9 @@ export function parseRemoteVaultMetadata(raw: unknown): RemoteVaultMetadata | un
     canaryCtB64: candidate.canaryCtB64,
     mode,
     ...(accountKeyB64 ? { accountKeyB64 } : {}),
+    ...(mode === "passphrase" && typeof candidate.iterations === "number"
+      ? { iterations: sanitizePbkdf2Iterations(candidate.iterations) }
+      : {}),
     ...(typeof candidate.encryptNewUploads === "boolean"
       ? { encryptNewUploads: candidate.encryptNewUploads }
       : {}),
