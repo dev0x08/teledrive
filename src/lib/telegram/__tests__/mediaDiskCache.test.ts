@@ -13,3 +13,5 @@ describe("cache classification",()=>{
  it("classifies audio, video and legacy media",()=>{expect(mediaCacheKind(file)).toBe("audio");expect(mediaCacheKind({...file,name:"clip.mp4",mime:"application/octet-stream"})).toBe("video");expect(mediaCacheKind({...file,name:"document.pdf",mime:"application/pdf"})).toBe("other");});
  it("distinguishes Saved Messages from channels",()=>{expect(mediaCacheSource(file)).toBe("saved");expect(mediaCacheSource({...file,channelId:"-100123"})).toBe("channel");});
 });
+
+it("classifies images and distinguishes photo identities",()=>{expect(mediaCacheKind({...file,name:"x.jpg",mime:"image/jpeg"})).toBe("image");expect(mediaContentKey(file,[{messageId:5,size:MEDIA_BLOCK,media:{photo:{id:"10"}}}])).not.toBe(mediaContentKey(file,[segment("10")]));});

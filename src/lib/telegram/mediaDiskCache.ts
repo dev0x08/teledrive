@@ -24,20 +24,42 @@ export function diskCacheAllowed(file:TeleFile){
 }
 export function mediaContentKey(file:TeleFile,segments:ReadonlyArray<{messageId:number;size:number;media:any}>):string|null{
  // Telegram document IDs identify the actual content, including edited messages.
- const docs=segments.map(s=>[s.messageId,s.size,String(s.media?.document?.id??"")]);
+ const docs=segments.map(s=>[s.messageId,s.size,s.media?.document?.id!=null?String(s.media.document.id):s.media?.photo?.id!=null?"photo:"+String(s.media.photo.id):""]);
  if(!docs.length||docs.some(d=>!d[2]))return null;
  return hash(JSON.stringify([canonicalChannelId(file.channelId),file.messageId,docs]));
 }
 export async function readMediaBlock(account:string,key:string,index:number,expected:number){
  try{const raw=await invoke<ArrayBuffer|number[]>("read_media_cache",{account:cacheAccount(account),key,index,expected});const data=raw instanceof ArrayBuffer?new Uint8Array(raw):Uint8Array.from(raw);return data.length===expected?data:null;}catch{return null;}
 }
-export function mediaCacheKind(file:TeleFile):"audio"|"video"|"other"{
+export function mediaCacheKind(file:TeleFile):"image"|"audio"|"video"|"other"{
  const mime=file.mime.toLowerCase(),ext=file.name.split('.').pop()?.toLowerCase()??'';
+ if(mime.startsWith('image/')||['jpg','jpeg','png','heic','heif','webp','gif','bmp','tiff','avif'].includes(ext))return 'image';
  if(mime.startsWith('video/')||['mp4','mov','mkv','webm','m4v'].includes(ext))return 'video';
  if(mime.startsWith('audio/')||['mp3','m4a','aac','wav','flac','ogg'].includes(ext))return 'audio';
  return 'other';
 }
+export function isPrefetchMedia(file:TeleFile){return mediaCacheKind(file)!=="other"&&file.size>0&&file.size<=16*GIB&&(mediaCacheKind(file)!=="image"||file.size<=32*1024**2)&&diskCacheAllowed(file);}
+export function telegramMediaSize(message:any):number{
+ const doc=Number(message?.media?.document?.size??0);
+ if(doc>0&&Number.isSafeInteger(doc))return doc;
+ const sizes=message?.media?.photo?.sizes;
+ if(Array.isArray(sizes)){
+  // GramJS selects the largest downloadable photo rendition by default.
+  for(const s of [...sizes].reverse()){
+   if(s?.className==="PhotoSizeProgressive"){const n=Math.max(0,...(s.sizes??[]).map(Number));if(Number.isSafeInteger(n)&&n>0)return n;}
+   if(s?.className==="PhotoSize"){const n=Number(s.size);if(Number.isSafeInteger(n)&&n>0)return n;}
+   if(s?.className==="PhotoCachedSize"&&s.bytes?.length)return Number(s.bytes.length);
+  }
+ }
+ const size=Number(message?.file?.size??0);return Number.isSafeInteger(size)&&size>0?size:0;
+}
 export const mediaCacheSource=(file:TeleFile)=>file.channelId==='me'?'saved':'channel';
 export async function writeMediaBlock(account:string,key:string,index:number,data:Uint8Array,file:TeleFile){
- try{return await invoke<boolean>("write_media_cache",data,{headers:{"x-cache-account":cacheAccount(account),"x-cache-key":key,"x-cache-index":String(index),"x-cache-budget":String(mediaBudget(account)),"x-cache-kind":mediaCacheKind(file),"x-cache-source":mediaCacheSource(file)}});}catch{return false;}
+ const identity={account:cacheAccount(account),key,index,budget:mediaBudget(account),kind:mediaCacheKind(file),source:mediaCacheSource(file)};
+ try{return await invoke<boolean>("write_media_cache",data,{headers:{"x-cache-account":identity.account,"x-cache-key":key,"x-cache-index":String(index),"x-cache-budget":String(identity.budget),"x-cache-kind":identity.kind,"x-cache-source":identity.source}});}
+ catch{
+  // Some mobile IPC implementations serialize binary bodies as JSON. Use
+  // the same validated native writer rather than treating this as disk full.
+  return await invoke<boolean>("write_media_cache_bytes",{...identity,data:Array.from(data)});
+ }
 }
