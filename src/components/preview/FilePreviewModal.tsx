@@ -1974,8 +1974,8 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
                   </button>
                 )}
 
-                {!loading && !error && (
-                  {!cacheOnlyActions&&(<button
+                {!loading && !error && !cacheOnlyActions && (
+                  <button
                     onClick={handleOpenInSystemApp}
                     title={t("topbar.openInSystemViewerTitle", "Open in System App")}
                     className="flex items-center gap-1.5 h-7 px-2.5 text-[12px] font-semibold rounded-lg cursor-pointer transition-colors duration-150 mr-1"
@@ -1989,7 +1989,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
                   >
                     <ExternalLink className="h-3.5 w-3.5 text-blue-500" />
                     <span className="hidden lg:inline">{t("topbar.openInSystemViewer", "Open in System App")}</span>
-                  </button>)}
+                  </button>
                 )}
 
                 {!cacheOnlyActions&&(<button
