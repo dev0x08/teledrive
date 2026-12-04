@@ -1,6 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
-import { emptyCache, emptyScan, scanTargets, peekBrowserCache, loadBrowserCache, saveBrowserCache, flushBrowserCache } from "../channelBrowserCache";
+import { emptyCache, emptyScan, channelSource, scanTargets, peekBrowserCache, loadBrowserCache, saveBrowserCache, flushBrowserCache } from "../channelBrowserCache";
 describe("channel browser cache",()=>{
+ it("uses stable keys for multiple explicitly selected sources and excludes private vault",()=>{
+  const selected=channelSource(["me","-100123","-100456","-100123"]);
+  expect(selected).toBe(channelSource(["-100456","-100123","me"]));
+  expect(scanTargets(selected,[{id:"-100456",title:"TeleDrive Private Vault"}])).toEqual(["-100123","me"]);
+  expect(channelSource([])).toBe("");
+  expect(channelSource(["me"])).toBe("me");
+  expect(scanTargets("multi:broken",[])).toEqual([]);
+  expect(channelSource(["*","not-a-peer"])).toBe("");
+ });
  it("includes Saved Messages in the all-sources scan without duplicate peers",()=>{
   expect(scanTargets("*",[{id:"-100123",title:"Files"},{id:"me",title:"Saved"}])).toEqual(["me","-100123"]);
   expect(scanTargets("me",[])).toEqual(["me"]);
