@@ -292,7 +292,7 @@ const FolderGridCard = React.memo(function FolderGridCard({
         onTouchCancel={onTouchCancelItem}
         onContextMenu={e=>onTouchContextMenu(e,folder)}
         data-folder-id={folder.id}
-        style={{ animationDelay: `${Math.min(index, 15) * 20}ms` }}
+        style={{ animationDelay: `${Math.min(index, 15) * 20}ms`, WebkitTouchCallout:isMobile?"none":undefined }}
         className={cn(
           "group relative flex items-center justify-between gap-2 h-11 sm:h-12 px-2.5 sm:px-3.5 rounded-xl transition-all duration-150 cursor-pointer select-none border border-transparent hover:border-slate-300/80 dark:hover:border-white/[0.08]",
           isSelected
@@ -443,7 +443,7 @@ const FileGridCard = React.memo(function FileGridCard({
         onTouchMove={onTouchMoveItem}
         onTouchCancel={onTouchCancelItem}
         onContextMenu={e=>onTouchContextMenu(e,file)}
-        style={{ animationDelay: `${Math.min(foldersCount + index, 15) * 20}ms` }}
+        style={{ animationDelay: `${Math.min(foldersCount + index, 15) * 20}ms`, WebkitTouchCallout:isMobile?"none":undefined }}
         className={cn(
           "group relative flex flex-col rounded-2xl transition-all duration-150 cursor-pointer overflow-hidden text-left select-none h-38 sm:h-48 md:h-52 bg-white dark:bg-[#111214] hover:bg-[#f8fafd] dark:hover:bg-card border border-slate-200/90 dark:border-white/[0.04] hover:border-slate-300 dark:hover:border-white/[0.08] hover:shadow-md [content-visibility:auto] [contain-intrinsic-size:auto_208px]",
           isSelected
@@ -630,7 +630,7 @@ const FileListRow = React.memo(function FileListRow({
         onTouchCancel={onTouchCancelItem}
         onContextMenu={e=>onTouchContextMenu(e,file)}
         {...(isDir ? { "data-folder-id": file.id } : {})}
-        style={{ animationDelay: `${Math.min(index, 15) * 20}ms` }}
+        style={{ animationDelay: `${Math.min(index, 15) * 20}ms`, WebkitTouchCallout:isMobile?"none":undefined }}
         className={cn(
           "group border-b border-slate-100 dark:border-white/[0.03] hover:bg-accent dark:hover:bg-card cursor-pointer transition-colors duration-100 h-11 sm:h-12 [content-visibility:auto] [contain-intrinsic-size:auto_48px]",
           isSelected && "bg-accent/40 dark:bg-accent/35 text-accent-foreground dark:text-accent-foreground",
@@ -684,7 +684,7 @@ const FileListRow = React.memo(function FileListRow({
         </td>
         <td className="py-2.5 sm:py-3 px-2 sm:px-4 text-center" data-no-drag onClick={(e) => e.stopPropagation()}>
           <div className={cn("transition-opacity", isMobile ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100")}>
-            {isMobile ? <button type="button" data-no-drag aria-label={file.name} aria-pressed={selectionMode?isSelected:undefined} onClick={e=>{e.stopPropagation();if(selectionMode)onItemClick(e,file);else onMobileMenu(file);}} className="size-8 rounded-lg flex items-center justify-center text-muted-foreground">{selectionMode?(isSelected?<CheckSquare className="size-5 text-primary"/>:<span className="size-5 rounded-md border border-muted-foreground/60"/>):<MoreVertical className="size-5"/>}</button> : <FileActionsMenu
+            {isMobile ? selectionMode ? null : <button type="button" data-no-drag aria-label={file.name} aria-pressed={selectionMode?isSelected:undefined} onClick={e=>{e.stopPropagation();if(selectionMode)onItemClick(e,file);else onMobileMenu(file);}} className="size-8 rounded-lg flex items-center justify-center text-muted-foreground">{selectionMode?(isSelected?<CheckSquare className="size-5 text-primary"/>:<span className="size-5 rounded-md border border-muted-foreground/60"/>):<MoreVertical className="size-5"/>}</button> : <FileActionsMenu
               file={file}
               onPreview={onPreview}
               onEdit={onEdit}
@@ -1105,6 +1105,7 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
   }, [dedupedActiveFiles, activeSortBy, filterType, dateRangeFilter, sizeRangeFilter, indexedFiles, mode, searchQuery]);
 
   const displayedIds=useMemo(()=>new Set(displayFiles.map(f=>f.id)),[displayFiles]);
+  useEffect(()=>{if(mobileContextFile&&(!displayedIds.has(mobileContextFile.id)||fileBlocked(mobileContextFile,privacy)))setMobileContextFile(null);},[mobileContextFile,displayedIds,privacy]);
   useEffect(()=>{const current=useFileStore.getState().selectedIds;const next=current.filter(id=>displayedIds.has(id));if(next.length!==current.length)setSelectedIds(next);},[displayedIds,setSelectedIds]);
   const allSelected=displayFiles.length>0&&displayFiles.every(f=>selectedIdsSet.has(f.id));
   const selectAllVisible=()=>{if(allSelected)clearSelection();else setSelectedIds(displayFiles.map(f=>f.id));};
@@ -1352,12 +1353,12 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
       e.preventDefault();
     }
     // A normal mobile tap opens files as well as folders. Only explicit selection toggles items.
-    if (isMobile && selectedIds.length === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+    if (isMobile && useFileStore.getState().selectedIds.length === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
       handleItemDoubleClick(file);
       return;
     }
     toggleSelect(file.id);
-  }, [isMobile, selectedIds.length, handleItemDoubleClick, toggleSelect, mobileContextFile, suppressClickRef]);
+  }, [isMobile, handleItemDoubleClick, toggleSelect, mobileContextFile, suppressClickRef]);
 
   // Dialog actions
   const handleCreateFolderSubmit = (e: React.FormEvent) => {
@@ -1464,7 +1465,7 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
   },[isMobile,clearTouchTimer,openMobileMenu]);
   const handleTouchMoveItem=useCallback((e:React.TouchEvent)=>{
     const origin=touchOrigin.current,touch=e.touches[0];
-    if(origin&&(!touch||e.touches.length!==1||Math.hypot(touch.clientX-origin.x,touch.clientY-origin.y)>10))clearTouchTimer();
+    if(origin&&(!touch||e.touches.length!==1||Math.hypot(touch.clientX-origin.x,touch.clientY-origin.y)>10)){clearTouchTimer();if(!longPressFired.current)suppressTapUntil.current=Date.now()+350;}
   },[clearTouchTimer]);
   const handleTouchEndItem=useCallback((_e:React.TouchEvent)=>{
     clearTouchTimer();
@@ -1485,9 +1486,12 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
   useEffect(()=>{
     const reset=()=>{clearTouchTimer();longPressFired.current=false;suppressTapUntil.current=0;setMobileContextFile(null);};
     const hide=()=>{if(document.hidden){reset();clearSelection();}};
+    const release=()=>{clearTouchTimer();if(longPressFired.current){longPressFired.current=false;suppressTapUntil.current=Date.now()+700;}};
+    // The sheet may receive the release instead of the original card.
+    window.addEventListener("touchend",release,true);window.addEventListener("touchcancel",release,true);
     document.addEventListener("visibilitychange",hide);
     reset();clearSelection();
-    return()=>{clearTouchTimer();document.removeEventListener("visibilitychange",hide);clearSelection();};
+    return()=>{clearTouchTimer();window.removeEventListener("touchend",release,true);window.removeEventListener("touchcancel",release,true);document.removeEventListener("visibilitychange",hide);clearSelection();};
   },[folderPath,mode,account,appLocked,clearTouchTimer,clearSelection]);
   const handleThumbError = useCallback((file: TeleFile, badSrc: string) => {
     invalidateThumbnailCache(file);
@@ -2000,7 +2004,7 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
                       onDownload={handleDownload}
                       onRename={openRenameDialog}
                       onStarToggle={toggleStar}
-                      onTrash={requestSingleTrash}
+                      onTrash={mode==="trash"?restoreFromTrash:requestSingleTrash}
                       onDeletePermanently={requestSingleDelete}
                       onArchive={archiveFile}
                       onUnarchive={unarchiveFile}
@@ -2059,7 +2063,7 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
                       onDownload={handleDownload}
                       onRename={openRenameDialog}
                       onStarToggle={toggleStar}
-                      onTrash={requestSingleTrash}
+                      onTrash={mode==="trash"?restoreFromTrash:requestSingleTrash}
                       onDeletePermanently={requestSingleDelete}
                       onArchive={archiveFile}
                       onUnarchive={unarchiveFile}
@@ -2143,7 +2147,7 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
                     onDownload={handleDownload}
                     onRename={openRenameDialog}
                     onStarToggle={toggleStar}
-                    onTrash={requestSingleTrash}
+                    onTrash={mode==="trash"?restoreFromTrash:requestSingleTrash}
                     onDeletePermanently={requestSingleDelete}
                     onArchive={archiveFile}
                     onUnarchive={unarchiveFile}
@@ -2355,7 +2359,7 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
         <SheetContent side="bottom" onOpenAutoFocus={e=>e.preventDefault()} onInteractOutside={e=>{if(longPressFired.current||Date.now()<suppressTapUntil.current)e.preventDefault();}} className="rounded-t-3xl px-4 pt-5 pb-[calc(var(--safe-area-bottom,0px)+1rem)] max-h-[85dvh] overflow-y-auto bg-white dark:bg-[#0d0e11]">
           {mobileContextFile&&(()=>{
             const f=mobileContextFile,dir=isDirectory(f),normal=!f.trashed&&!f.archived;
-            const act=(run:(file:TeleFile)=>void|Promise<void>)=>{setMobileContextFile(null);if(useAppLockStore.getState().isLocked||fileBlocked(f))return;void Promise.resolve(run(f)).catch(err=>logger.error("File action failed",err));};
+            const act=(run:(file:TeleFile)=>void|Promise<void>)=>{setMobileContextFile(null);if(useAppLockStore.getState().isLocked||fileBlocked(f)||!displayedIds.has(f.id))return;try{void Promise.resolve(run(f)).catch(err=>logger.error("File action failed",err));}catch(err){logger.error("File action failed",err);}};
             const cls="flex items-center gap-3 px-3 py-2.5 min-h-11 rounded-xl hover:bg-accent text-left text-sm font-medium w-full";
             const destructive=cls+" text-red-600 dark:text-red-400";
             return <div className="space-y-3 select-none">
