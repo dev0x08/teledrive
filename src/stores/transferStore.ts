@@ -11,6 +11,9 @@ export type DownloadStatus =
 export interface DownloadItem {
   id: string;
   name: string;
+  mime?: string;
+  /** Folder origins for local history privacy checks; never displayed. */
+  historyFolders?: string[];
   size: number;
   /** 0–100. */
   progress: number;
