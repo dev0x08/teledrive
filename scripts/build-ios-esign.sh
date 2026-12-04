@@ -7,6 +7,8 @@ mkdir -p "$OUT"
 VERSION=$(node -p "require('./package.json').version")
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
+BUILD_STARTED="$STAGE/build-started"
+touch "$BUILD_STARTED"
 # Use the installed Tauri CLI's supported flags; never compile a simulator.
 HELP=$(npx --no-install tauri ios build --help)
 ARGS=(ios build --target aarch64 --no-sign --ci)
@@ -22,6 +24,7 @@ valid_app() {
   [ -f "$app/Info.plist" ] || return 1
   exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist") || return 1
   [ -f "$app/$exe" ] || return 1
+  if [ "${2:-}" = fresh ] && [ ! "$app/$exe" -nt "$BUILD_STARTED" ]; then return 1; fi
   xcrun lipo -archs "$app/$exe" | grep -qw arm64 || return 1
   platform=$(xcrun vtool -arch arm64 -show-build "$app/$exe") || return 1
   grep -Eq '^[[:space:]]*platform[[:space:]]+(IOS|2)[[:space:]]*$' <<< "$platform"
@@ -30,11 +33,12 @@ valid_app() {
 APP=""
 # Prefer a validated app from the archive or device build.
 while IFS= read -r -d '' candidate; do
-  if valid_app "$candidate"; then APP="$candidate"; break; fi
+  if valid_app "$candidate" fresh; then APP="$candidate"; break; fi
 done < <(find "$ROOT/src-tauri/gen/apple" "$HOME/Library/Developer/Xcode/DerivedData" -type d -name TeleDrive.app -print0 2>/dev/null || true)
 
 if [ -z "$APP" ]; then
   while IFS= read -r -d '' ipa; do
+    [ "$ipa" -nt "$BUILD_STARTED" ] || continue
     rm -rf "$STAGE/extracted"
     mkdir -p "$STAGE/extracted"
     unzip -q "$ipa" -d "$STAGE/extracted" || continue
@@ -44,19 +48,7 @@ if [ -z "$APP" ]; then
   done < <(find "$ROOT/src-tauri/gen/apple" -type f -name '*.ipa' -print0)
 fi
 
-if [ -z "$APP" ]; then
-  echo "No verified physical iOS app from Tauri; attempting unsigned Xcode build."
-  xcodebuild -project src-tauri/gen/apple/teledrive.xcodeproj \
-    -scheme teledrive_iOS -configuration release -sdk iphoneos \
-    -destination 'generic/platform=iOS' -derivedDataPath "$STAGE/derived" \
-    ARCHS=arm64 IPHONEOS_DEPLOYMENT_TARGET=15.0 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-    CODE_SIGN_IDENTITY="" build 2>&1 | tee "$OUT/xcode-build.log"
-  while IFS= read -r -d '' candidate; do
-    if valid_app "$candidate"; then APP="$candidate"; break; fi
-  done < <(find "$STAGE/derived/Build/Products" -type d -name TeleDrive.app -print0)
-fi
-
-[ -n "$APP" ] && valid_app "$APP" || { echo "ERROR: No valid arm64 physical iOS application."; exit 1; }
+[ -n "$APP" ] && valid_app "$APP" || { echo "ERROR: No new valid arm64 device build. See tauri-build.log."; exit 1; }
 mkdir -p "$STAGE/package/Payload"
 ditto "$APP" "$STAGE/package/Payload/TeleDrive.app"
 PACKAGED="$STAGE/package/Payload/TeleDrive.app"

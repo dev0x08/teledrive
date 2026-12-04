@@ -252,7 +252,7 @@ pub async fn clear_media_cache(app:AppHandle,account:String)->Result<(),String>{
  if !valid(&account){return Err("Invalid account".into());}
  tauri::async_runtime::spawn_blocking(move||{
   let _lock=guard().lock().map_err(|_|"Cache lock")?;
-  let p=root(&app)?.join(account);
+  let p=root(&app)?.join(&account);
   if p.exists(){fs::remove_dir_all(p).map_err(|e|e.to_string())?;}
   usage().lock().map_err(|_|"Cache usage")?.remove(&account);Ok(())
  }).await.map_err(|e|e.to_string())?
