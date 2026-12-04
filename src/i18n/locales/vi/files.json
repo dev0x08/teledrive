@@ -1,5 +1,6 @@
 {
   "menu": {
+      "getInfo": "Thông tin tệp",
     "preview": "Xem trước",
     "openInSystemApp": "Mở bằng ứng dụng hệ thống",
     "edit": "Chỉnh sửa",
@@ -17,6 +18,7 @@
     "downloadAsZip": "Tải xuống dưới dạng ZIP"
   },
   "browser": {
+      "selectAll": "Chọn tất cả",
     "fileType": {
       "folder": "Thư mục",
       "pdf": "Tài liệu PDF",
@@ -133,6 +135,7 @@
       "items_other": "{{count}} mục"
     },
     "bulkBar": {
+      "downloadFailed": "Không tải được các tệp đã chọn",
       "selected_one": "đã chọn",
       "selected_other": "đã chọn",
       "restoreSelected": "Khôi phục mục đã chọn",
@@ -142,6 +145,8 @@
       "downloadSelected": "Tải xuống mục đã chọn"
     },
     "mobileMenu": {
+      "selectMultiple": "Chọn nhiều tệp",
+      "fileActions": "Tùy chọn tệp",
       "addToStarred": "Thêm vào mục gắn sao",
       "removeFromStarred": "Xóa khỏi mục gắn sao"
     },
