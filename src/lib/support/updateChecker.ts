@@ -1,6 +1,7 @@
 import { logger } from "@/lib/logger";
 
 export const GITHUB_REPO = "dev0x08/teledrive";
+export const GITHUB_URL = `https://github.com/${GITHUB_REPO}`;
 export const GITHUB_API_LATEST_RELEASE = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
 export const GITHUB_RELEASES_URL = `https://github.com/${GITHUB_REPO}/releases`;
 

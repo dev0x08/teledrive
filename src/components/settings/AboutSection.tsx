@@ -22,12 +22,14 @@ const GithubIcon = (props: SVGProps<SVGSVGElement>) => (
 );
 
 
+import { GITHUB_URL, GITHUB_REPO } from "@/lib/support/updateChecker";
 const UPSTREAM = "https://github.com/senapati484/teledrive";
 
 export default function AboutSection() {
   const { t } = useTranslation("settings");
   return (
     <section className="max-w-md mx-auto rounded-2xl border border-border bg-card p-5 space-y-5">
+      <Button type="button" variant="outline" className="min-h-11 w-full rounded-xl gap-2" onClick={async()=>{try{await runtimeOpenUrl(GITHUB_URL);}catch{toast.error(t("about.toasts.openLinkFailed"));}}}><GithubIcon className="size-4 shrink-0"/><span>{GITHUB_REPO}</span><ExternalLink className="size-3.5 shrink-0"/></Button>
       <p className="text-sm leading-relaxed text-muted-foreground">{t("about.upstreamThanks")}</p>
       <Button type="button" variant="outline" className="min-h-11 w-full rounded-full gap-2" onClick={async () => {
         try { await runtimeOpenUrl(UPSTREAM); }
