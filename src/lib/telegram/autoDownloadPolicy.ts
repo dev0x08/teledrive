@@ -33,10 +33,9 @@ export function allowedBytes(policy:Policy,network:NetworkKind,kind:MediaKind,si
  const p=policy[network];
  // Whole-source requests may exceed the normal cap but never override off.
  if(!p.enabled||p[kind]===0)return 0;
- if(manualFull)return network==="wifi"?size:0;
+ if(manualFull&&network==="wifi")return size;
  return Math.min(size,p[kind]*1024**2);
 }
 export function plannedBytes(policy:Policy,kind:MediaKind,size:number,manualFull=false){
- if(manualFull)return allowedBytes(policy,"wifi",kind,size,true);
- return Math.max(allowedBytes(policy,"wifi",kind,size),allowedBytes(policy,"cellular",kind,size));
+ return Math.max(allowedBytes(policy,"wifi",kind,size,manualFull),allowedBytes(policy,"cellular",kind,size));
 }

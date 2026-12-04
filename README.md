@@ -37,6 +37,8 @@ Nếu chạy trên iOS Simulator dùng Apple Silicon, cài thêm target `aarch64
 npm run ios:esign
 ```
 
+Chạy lệnh trên từ thư mục gốc trên macOS. Tauri khởi tạo build iOS và cung cấp cấu hình cho bước **Build Rust Code** của Xcode. Khi bước này báo thiếu `.tauri/cli-options-server.json`, hãy khởi động lại build bằng lệnh trên.
+
 Gói nằm ở `release-dist/ios/TeleDrive-v0.1.0-ESign.zip`. ZIP chứa IPA arm64 chưa ký. Ký IPA bằng chứng chỉ và provisioning profile phù hợp trước khi cài lên thiết bị. GitHub Actions có workflow thủ công **Build unsigned iOS IPA**. Codemagic dùng workflow `ios-esign` trong [codemagic.yaml](codemagic.yaml).
 
 ### Mã nguồn
@@ -81,6 +83,8 @@ For an Apple Silicon iOS Simulator, also install `aarch64-apple-ios-sim`. The re
 ```sh
 npm run ios:esign
 ```
+
+Run this command from the repository root on macOS. Tauri starts the iOS build and supplies configuration to the Xcode **Build Rust Code** phase. If that phase reports a missing `.tauri/cli-options-server.json`, restart the build with the command above.
 
 The output is `release-dist/ios/TeleDrive-v0.1.0-ESign.zip`, which contains an unsigned arm64 IPA. Sign it with an appropriate certificate and provisioning profile before installing it on a device. GitHub Actions provides the manual **Build unsigned iOS IPA** workflow. Codemagic uses the `ios-esign` workflow in [codemagic.yaml](codemagic.yaml).
 

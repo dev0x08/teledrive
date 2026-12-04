@@ -1,0 +1,65 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useAuthStore } from "@/stores/authStore";
+import { MEDIA_BLOCK, setMediaBudget } from "../mediaDiskCache";
+import { enqueueMedia, removeCachedMedia, useMediaPrefetch } from "../mediaPrefetch";
+import type { TeleFile } from "@/lib/types";
+
+vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tauri-apps/api/core")>()),
+  invoke: vi.fn(async () => []),
+}));
+vi.mock("@/lib/runtime/bridge", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/runtime/bridge")>()),
+  isTauriRuntime: () => true,
+}));
+vi.mock("@/lib/secure/folderPrivacy", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/secure/folderPrivacy")>()),
+  useFolderPrivacy: { getState: () => ({ account: "+15550000000", roots: [] }) },
+}));
+
+const file: TeleFile = {
+  id: "photo",
+  channelId: "me",
+  messageId: 51,
+  name: "photo.jpg",
+  mime: "image/jpeg",
+  size: MEDIA_BLOCK,
+  folderPath: "/",
+  uploadedAt: 1,
+};
+const account = "+15550000000";
+
+describe("media prefetch queue", () => {
+  beforeEach(() => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+    });
+    useAuthStore.setState({ phoneNumber: account, isAuthenticated: false });
+  });
+
+  afterEach(() => {
+    useAuthStore.setState({ phoneNumber: null });
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps cleared media out of automatic restores until explicitly requested", async () => {
+    enqueueMedia(account, "me", [file]);
+    expect(useMediaPrefetch.getState().files).toBe(1);
+    await removeCachedMedia(account, ["image"]);
+
+    enqueueMedia(account, "me", [file]);
+    expect(useMediaPrefetch.getState().files).toBe(0);
+
+    enqueueMedia(account, "me", [file], true);
+    expect(useMediaPrefetch.getState().files).toBe(1);
+  });
+
+  it("caps the queued bytes of a file at the disk budget", () => {
+    const gib = 1024 ** 3;
+    setMediaBudget(account, 2);
+    enqueueMedia(account, "me", [{ ...file, size: 3 * gib, mime: "video/mp4", name: "video.mp4" }]);
+    expect(useMediaPrefetch.getState().planned).toBe(2 * gib);
+  });
+});

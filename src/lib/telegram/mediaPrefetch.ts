@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getPlatform } from "@/lib/platform";
-import { allowedBytes, plannedBytes, readPolicy, refreshNetwork, useAutoDownload, type MediaKind } from "./autoDownloadPolicy";
+import { allowedBytes, plannedBytes, readPolicy, refreshNetwork, useAutoDownload, type MediaKind, type NetworkKind, type Policy } from "./autoDownloadPolicy";
 import { logger } from "@/lib/logger";
 import { reconcilePrefetchCheckpoint } from "./prefetchCheckpoint";
 import { createPrefetchPauseStore } from "./prefetchPause";
@@ -32,9 +32,12 @@ function read(account:string):Queue{
  if(volatileQueue?.account===account)return {jobs:{...volatileQueue.q.jobs},fullSources:[...volatileQueue.q.fullSources]};
  try{const raw=JSON.parse(localStorage.getItem(storage(account))||"null");return raw&&raw.jobs&&typeof raw.jobs==="object"&&Array.isArray(raw.fullSources)?raw:empty();}catch{return empty();}
 }
+function cacheableBytes(bytes:number,size:number){
+ return bytes>=size?size:Math.floor(bytes/MEDIA_BLOCK)*MEDIA_BLOCK;
+}
 function reconcile(account:string,q:Queue){
- const policy=readPolicy(account);
- for(const j of Object.values(q.jobs)){j.manualFull=Boolean(j.manualFull||q.fullSources.includes("*")||q.fullSources.includes(j.file.channelId));j.limit=plannedBytes(policy,kind(j.file),j.file.size,j.manualFull);j.done=j.next>=j.limit;}
+ const policy=readPolicy(account),budget=mediaBudget(account);
+ for(const j of Object.values(q.jobs)){j.manualFull=Boolean(j.manualFull||q.fullSources.includes("*")||q.fullSources.includes(j.file.channelId));j.limit=cacheableBytes(Math.min(budget,plannedBytes(policy,kind(j.file),j.file.size,j.manualFull)),j.file.size);j.done=j.next>=j.limit;}
  return q;
 }
 function save(account:string,q:Queue){
@@ -114,8 +117,11 @@ function update(account:string,q=read(account)){
  if(useAuthStore.getState().phoneNumber!==account)return;
  const jobs=Object.values(reconcile(account,q).jobs).filter(j=>j.limit>0&&!j.evicted&&isPrefetchMedia(j.file));
  const policy=readPolicy(account),network=useAutoDownload.getState().network;
- const networkEligible=jobs.some(j=>j.next<allowedBytes(policy,network,kind(j.file),j.file.size,j.manualFull));
+ const networkEligible=jobs.some(j=>j.next<networkCap(policy,network,j));
  useMediaPrefetch.setState({networkEligible,files:jobs.length,finished:jobs.filter(j=>j.done).length,cached:jobs.reduce((n,j)=>n+Math.min(j.next,j.limit),0),planned:jobs.reduce((n,j)=>n+j.limit,0)});
+}
+function networkCap(policy:Policy,network:NetworkKind,job:Job,limit=job.limit){
+ return cacheableBytes(Math.min(limit,allowedBytes(policy,network,kind(job.file),job.file.size,job.manualFull)),job.file.size);
 }
 export function enqueueMedia(account:string,source:string,files:TeleFile[],full=false){
  if(maintaining||useAuthStore.getState().phoneNumber!==account||!source)return;
@@ -133,7 +139,7 @@ export function enqueueMedia(account:string,source:string,files:TeleFile[],full=
  }
  // Preserve checkpoints and intentional eviction markers for small images too.
  // Removing them here would requeue already processed photos on every visit.
- save(account,q);update(account,q);verifyRequested=true;if(full&&policy.wifi.enabled){clearRetries();setPaused(false);useMediaPrefetch.setState({blocked:false});if(useAutoDownload.getState().network==="wifi")beginLong(account,eligible.filter(f=>allowedBytes(policy,"wifi",kind(f),f.size,true)>0));}void tick();
+ save(account,q);update(account,q);verifyRequested=true;if(full&&policy.wifi.enabled){clearRetries();setPaused(false);useMediaPrefetch.setState({blocked:false});if(useAutoDownload.getState().network==="wifi")beginLong(account,eligible.filter(f=>f.size<=mediaBudget(account)&&allowedBytes(policy,"wifi",kind(f),f.size,true)>0));}void tick();
 }
 export function pauseMediaPrefetch(){setPaused(true);endLong();running?.abort();}
 export function resumeMediaPrefetch(){setPaused(false);verifyRequested=true;nextVerification=0;clearRetries();useMediaPrefetch.setState({blocked:false});void tick();}
@@ -160,9 +166,12 @@ export async function removeCachedMedia(account:string,kinds:string[],retention?
   if(useAuthStore.getState().phoneNumber!==account)throw Error("Account changed");
   const removed=await invoke<string[]>("remove_media_cache",{account:cacheAccount(account),kinds,savedDays:retention?.saved??null,channelDays:retention?.channel??null});
   const keys=new Set(removed),q=read(account);
-  // Drop checkpoints for evicted data, retaining explicit source and network preferences.
-  // Do not immediately refill deleted data: the next channel visit or playback will fetch it.
-  for(const [k,j] of Object.entries(q.jobs))if((j.key&&keys.has(j.key))||kinds.includes(mediaCacheKind(j.file)))delete q.jobs[k];
+  // Preserve the deletion across automatic queue restores. An explicit download can refill it.
+  for(const j of Object.values(q.jobs)){
+   if((j.key&&keys.has(j.key))||kinds.includes(mediaCacheKind(j.file))){
+    Object.assign(j,{next:0,done:false,evicted:true,refill:false});
+   }
+  }
   save(account,q);update(account,q);
   useMediaPrefetch.setState({blocked:false});
  }finally{maintaining=false;verifyRequested=true;if(useAuthStore.getState().phoneNumber===account)update(account); }
@@ -215,7 +224,7 @@ async function runTick(){
  }
  if(maintaining||paused||(document.hidden&&!backgroundAllowed())||!lockAllowsActive()||useAuthStore.getState().phoneNumber!==account||useAuthStore.getState().sessionString!==session||useMediaPlayback.getState().loading)return;
  const q=reconcile(account,read(account));
- const cap=(j:Job)=>{const n=Math.min(j.limit,allowedBytes(readPolicy(account),useAutoDownload.getState().network,kind(j.file),j.file.size,j.manualFull));return n>=j.file.size?j.file.size:Math.floor(n/MEDIA_BLOCK)*MEDIA_BLOCK;};
+ const cap=(j:Job)=>networkCap(readPolicy(account),useAutoDownload.getState().network,j,Math.min(j.limit,mediaBudget(account)));
  const batch=longBatch;
  if(batch&&(batch.account!==account||batch.session!==session)){endLong();return;}
  if(batch){

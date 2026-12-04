@@ -330,6 +330,7 @@
       "image": "Hình ảnh"
     },
     "cacheUsage": {
+      "fileExceedsBudget": "Hãy tăng giới hạn bộ nhớ đệm để tải được tệp lớn nhất trong nguồn này.",
       "title": "Sử dụng bộ nhớ đệm",
       "cached": "Đã tải đệm",
       "chart": "Tổng bộ nhớ đệm {{size}}",

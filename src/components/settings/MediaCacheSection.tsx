@@ -66,7 +66,7 @@ function CachePanel({account}:{account:string}){
  const [refresh,setRefresh]=useState(0);
  const [budget,setBudget]=useState(()=>mediaBudget(account)/GIB);
  const changeBudget=(value:string)=>{const gb=Number(value);if(safe()&&CACHE_BUDGETS.some(v=>v===gb)&&gb!==budget)setBudgetRequest(gb);};
- const confirmBudget=()=>{const gb=budgetRequest;setBudgetRequest(null);if(gb===null||!safe())return;try{setMediaBudget(account,gb);setBudget(gb);if(gb>budget&&useMediaPrefetch.getState().blocked&&!useMediaPrefetch.getState().paused)resumeMediaPrefetch();}catch{toast.error(t("storage.autoDownload.saveFailed"));}};
+ const confirmBudget=()=>{const gb=budgetRequest;setBudgetRequest(null);if(gb===null||!safe())return;try{setMediaBudget(account,gb);setBudget(gb);if(!useMediaPrefetch.getState().paused)resumeMediaPrefetch();}catch{toast.error(t("storage.autoDownload.saveFailed"));}};
  useEffect(()=>{let alive=true;void loadBrowserCache(account).then(c=>{if(alive){setCache(c);setSource(c.selected&&Object.values(c.scans).some(scan=>scan.entries.some(e=>e.channelId===c.selected))?c.selected:"*");}});return()=>{alive=false;};},[account]);
  useEffect(()=>{let alive=true;let pending=false;
  const update=async()=>{if(pending)return;pending=true;try{const n=await invoke<Breakdown>("media_cache_breakdown",{account:cacheAccount(account)});if(alive)setBreakdown(n);}catch{}finally{pending=false;}};
@@ -99,6 +99,7 @@ function CachePanel({account}:{account:string}){
  const allowed=new Set(eligible.map(f=>JSON.stringify([f.channelId,f.messageId,f.size,f.uploadedAt,f.hash??""])));
  const candidates=request.files.filter(f=>allowed.has(JSON.stringify([f.channelId,f.messageId,f.size,f.uploadedAt,f.hash??""]))&&diskCacheAllowed(f));
  if(source!==request.source||!candidates.length)return;
+ if(candidates.some(f=>f.size>mediaBudget(account))){toast.error(t("storage.cacheUsage.fileExceedsBudget"));return;}
  setStarting(true);try{enqueueMedia(account,request.source,candidates,true);setBudget(mediaBudget(account)/GIB);setRefresh(v=>v+1);}catch{toast.error(t("drive:media.prefetchBlocked"));}finally{setStarting(false);}
  };
  const requestClear=()=>{

@@ -330,6 +330,7 @@
       "image": "Images"
     },
     "cacheUsage": {
+      "fileExceedsBudget": "Increase the cache limit to download the largest file in this source.",
       "title": "Cache usage",
       "cached": "Cached",
       "chart": "Total cached storage {{size}}",
