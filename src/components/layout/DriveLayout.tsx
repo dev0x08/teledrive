@@ -32,6 +32,7 @@ import { useFileActions } from "@/hooks/useFileActions";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import SearchBar from "./SearchBar";
 import { Button } from "@/components/ui/button";
+import { useTelegramProfile } from "@/lib/telegram/accountProfile";
 import { UserRound, Radio, ArrowDownUp } from "lucide-react";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useAppLockStore } from "@/stores/appLockStore";
@@ -213,6 +214,7 @@ export default function DriveLayout() {
   const appLockEnabled = useAppLockStore((s) => s.enabled);
   const lockNow = useAppLockStore((s) => s.lockNow);
   const phoneNumber = useAuthStore((state) => state.phoneNumber);
+  const telegramProfile=useTelegramProfile(s=>s.account===phoneNumber?s.profile:null);
   const modKey = useMemo(() => getModKey(), []);
   
   const {
@@ -797,8 +799,8 @@ export default function DriveLayout() {
                 </button>
 
                 {/* User avatar */}
-                <button type="button" aria-label={t("nav.settings")} title={t("nav.settings")} onClick={() => navigate("/settings")} className="h-10 w-10 rounded-full border border-border bg-primary text-primary-foreground flex items-center justify-center shrink-0 transition-colors hover:bg-primary/85 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#0b57d0]">
-                  <UserRound className="h-5 w-5" aria-hidden="true" />
+                <button type="button" aria-label={t("nav.settings")} title={t("nav.settings")} onClick={() => navigate("/settings?section=account")} className="h-10 w-10 overflow-hidden rounded-full border border-border bg-primary text-primary-foreground flex items-center justify-center shrink-0 transition-colors hover:bg-primary/85 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#0b57d0]">
+                  {telegramProfile?.avatar?<img src={telegramProfile.avatar} alt="" className="size-full object-cover"/>:telegramProfile?.name?<span className="font-semibold">{Array.from(telegramProfile.name)[0]?.toUpperCase()}</span>:<UserRound className="h-5 w-5" aria-hidden="true" />}
                 </button>
               </div>
             </div>
@@ -860,8 +862,8 @@ export default function DriveLayout() {
               <Settings className="h-5 w-5" />
             </Button>
 
-            <button type="button" aria-label={t("nav.settings")} title={t("nav.settings")} onClick={() => navigate("/settings")} className="h-10 w-10 rounded-full border border-border bg-primary text-primary-foreground flex items-center justify-center shrink-0 transition-colors hover:bg-primary/85 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#0b57d0]">
-                  <UserRound className="h-5 w-5" aria-hidden="true" />
+            <button type="button" aria-label={t("nav.settings")} title={t("nav.settings")} onClick={() => navigate("/settings?section=account")} className="h-10 w-10 overflow-hidden rounded-full border border-border bg-primary text-primary-foreground flex items-center justify-center shrink-0 transition-colors hover:bg-primary/85 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#0b57d0]">
+                  {telegramProfile?.avatar?<img src={telegramProfile.avatar} alt="" className="size-full object-cover"/>:telegramProfile?.name?<span className="font-semibold">{Array.from(telegramProfile.name)[0]?.toUpperCase()}</span>:<UserRound className="h-5 w-5" aria-hidden="true" />}
                 </button>
           </div>
         </header>
