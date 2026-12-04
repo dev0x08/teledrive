@@ -30,12 +30,13 @@ export async function refreshNetwork():Promise<NetworkKind>{
 }
 export function allowedBytes(policy:Policy,network:NetworkKind,kind:MediaKind,size:number,manualFull=false){
  if(network!=="wifi"&&network!=="cellular")return 0;
- // Explicit full-source downloads may run on Wi-Fi even with automatic download disabled.
- if(manualFull)return network==="wifi"?size:0;
  const p=policy[network];
- return p.enabled?Math.min(size,p[kind]*1024**2):0;
+ // Whole-source requests may exceed the normal cap but never override off.
+ if(!p.enabled||p[kind]===0)return 0;
+ if(manualFull)return network==="wifi"?size:0;
+ return Math.min(size,p[kind]*1024**2);
 }
 export function plannedBytes(policy:Policy,kind:MediaKind,size:number,manualFull=false){
- if(manualFull)return size;
+ if(manualFull)return allowedBytes(policy,"wifi",kind,size,true);
  return Math.max(allowedBytes(policy,"wifi",kind,size),allowedBytes(policy,"cellular",kind,size));
 }

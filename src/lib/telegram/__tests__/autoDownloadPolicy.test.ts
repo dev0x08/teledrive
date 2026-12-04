@@ -10,3 +10,5 @@ describe("automatic media policy",()=>{
 it("enables image prefetch on Wi-Fi and retains cellular opt-in",()=>{expect(allowedBytes(defaults(),"wifi","image",5*M)).toBe(5*M);expect(allowedBytes(defaults(),"cellular","image",5*M)).toBe(0);});
 
 it("never transfers explicit whole-source requests over mobile data even when automatic mobile is enabled",()=>{const p=defaults();p.cellular.enabled=true;expect(allowedBytes(p,"cellular","image",M,true)).toBe(0);expect(allowedBytes(p,"cellular","image",M)).toBe(M);});
+
+it("whole-source downloads obey Wi-Fi switch and disabled media",()=>{const p=defaults();p.wifi.enabled=false;expect(allowedBytes(p,"wifi","image",M,true)).toBe(0);expect(plannedBytes(p,"video",M,true)).toBe(0);p.wifi.enabled=true;p.wifi.image=0;expect(allowedBytes(p,"wifi","image",M,true)).toBe(0);expect(allowedBytes(p,"wifi","video",M,true)).toBe(M);});
