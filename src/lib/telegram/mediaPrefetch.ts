@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getPlatform } from "@/lib/platform";
 import { allowedBytes, plannedBytes, readPolicy, refreshNetwork, useAutoDownload, type MediaKind } from "./autoDownloadPolicy";
 import { logger } from "@/lib/logger";
+import { reconcilePrefetchCheckpoint } from "./prefetchCheckpoint";
 import { create } from "zustand";
 import { useEffect } from "react";
 import { useAuthStore } from "@/stores/authStore";
@@ -166,7 +167,7 @@ async function verifyCheckpoints(account:string,session:string|null){
   const latest=read(account);let changed=false;
   for(const [id,j] of batch){
    const current=latest.jobs[id],n=verified[j.key!];
-   if(current&&current.key===j.key&&current.next===j.next&&Number.isSafeInteger(n)&&n>=-1&&n<current.next){current.evicted=n===-1;current.next=Math.max(0,n);current.done=current.next>=current.limit;changed=true;}
+   if(current&&current.key===j.key&&current.next===j.next){const patch=reconcilePrefetchCheckpoint(current,n);if(patch){Object.assign(current,patch);changed=true;}}
   }
   if(changed){save(account,latest);update(account,latest);}
  }
