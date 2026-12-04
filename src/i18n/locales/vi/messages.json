@@ -29,7 +29,6 @@
   "backup": {
     "errors": {
       "noFolders": "Trước tiên hãy chọn ít nhất một thư mục trong Cài đặt → Sao lưu thiết bị.",
-      "androidStoragePermission": "Cần quyền truy cập bộ nhớ trên Android. Bật 'Truy cập mọi tệp' cho TeleDrive trong Cài đặt → Sao lưu, rồi đồng bộ lại.",
       "permissionDenied": "Bị từ chối truy cập \"{{path}}\". Kiểm tra quyền thư mục và thử lại.",
       "folderUnavailable": "Không thể đọc thư mục \"{{path}}\". Hãy kiểm tra thư mục tồn tại và có thể truy cập.",
       "channelNotReady": "Kênh lưu trữ chưa sẵn sàng. Vui lòng hoàn tất đăng nhập lần đầu.",

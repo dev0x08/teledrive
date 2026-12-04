@@ -265,7 +265,7 @@ describe("diagnostics privacy", () => {
       timeoutSeconds: 30,
       codeLength: 5,
       phone: "+911234567890",
-      platform: "android",
+      platform: "ios",
       appVersion: "0.1.4",
       errorCode: "FLOOD_WAIT",
     });

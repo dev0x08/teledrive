@@ -32,8 +32,8 @@
           "$APPLOCALDATA/offline_files/**"
         ]
       },
-      "csp": "default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' blob: data: asset: http://asset.localhost https://asset.localhost https://*.telegram.org; media-src 'self' http://127.0.0.1:* blob: data: asset: http://asset.localhost https://asset.localhost https://*.telegram.org; connect-src 'self' asset: http://asset.localhost https://asset.localhost wss://*.telegram.org https://*.telegram.org https://api.github.com https://raw.githubusercontent.com https://sourceforge.net; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
-      "devCsp": "default-src 'self' tauri: localhost: http://localhost:1420 http://127.0.0.1:1420; script-src 'self' 'unsafe-eval' 'unsafe-inline' localhost:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' blob: data: asset: http://asset.localhost https://asset.localhost https://*.telegram.org; media-src 'self' http://127.0.0.1:* blob: data: asset: http://asset.localhost https://asset.localhost https://*.telegram.org; connect-src 'self' asset: http://asset.localhost https://asset.localhost wss://*.telegram.org https://*.telegram.org ws://localhost:1420 ws://127.0.0.1:1420 http://localhost:1420 http://127.0.0.1:1420 https://api.github.com https://raw.githubusercontent.com https://sourceforge.net;"
+      "csp": "default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' blob: data: asset: http://asset.localhost https://asset.localhost https://*.telegram.org; media-src 'self' http://127.0.0.1:* blob: data: asset: http://asset.localhost https://asset.localhost https://*.telegram.org; connect-src 'self' asset: http://asset.localhost https://asset.localhost wss://*.telegram.org https://*.telegram.org https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
+      "devCsp": "default-src 'self' tauri: localhost: http://localhost:1420 http://127.0.0.1:1420; script-src 'self' 'unsafe-eval' 'unsafe-inline' localhost:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' blob: data: asset: http://asset.localhost https://asset.localhost https://*.telegram.org; media-src 'self' http://127.0.0.1:* blob: data: asset: http://asset.localhost https://asset.localhost https://*.telegram.org; connect-src 'self' asset: http://asset.localhost https://asset.localhost wss://*.telegram.org https://*.telegram.org ws://localhost:1420 ws://127.0.0.1:1420 http://localhost:1420 http://127.0.0.1:1420 https://api.github.com https://raw.githubusercontent.com;"
     }
   },
   "bundle": {
@@ -42,66 +42,14 @@
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
-      "icons/128x128@2x.png",
-      "icons/icon.icns",
-      "icons/icon.ico"
+      "icons/128x128@2x.png"
     ],
     "copyright": "Copyright © 2026 TeleDrive. All rights reserved.",
     "category": "Utility",
-    "shortDescription": "Fast, unlimited cloud storage powered by Telegram",
-    "longDescription": "TeleDrive is a modern, cross-platform desktop cloud storage client leveraging the Telegram API for secure, fast, and free storage.",
-    "macOS": {
-      "minimumSystemVersion": "10.15",
-      "dmg": {
-        "background": "icons/dmg-background.png",
-        "windowSize": {
-          "width": 660,
-          "height": 428
-        },
-        "appPosition": {
-          "x": 165,
-          "y": 215
-        },
-        "applicationFolderPosition": {
-          "x": 495,
-          "y": 215
-        }
-      }
-    },
-    "windows": {
-      "nsis": {
-        "sidebarImage": "icons/nsis-sidebar.bmp",
-        "headerImage": "icons/nsis-header.bmp",
-        "languages": [
-          "English"
-        ],
-        "displayLanguageSelector": false,
-        "installerHooks": "windows/hooks.nsh"
-      },
-      "wix": {
-        "language": "en-US"
-      },
-      "webviewInstallMode": {
-        "type": "downloadBootstrapper",
-        "silent": true
-      }
-    },
-    "linux": {
-      "deb": {
-        "depends": []
-      },
-      "rpm": {
-        "depends": []
-      },
-      "appimage": {
-        "bundleMediaFramework": false
-      }
-    },
+    "shortDescription": "Telegram-backed file manager for iOS",
+    "longDescription": "TeleDrive organizes files in a private Telegram channel on iPhone and iPad.",
     "iOS": {
       "minimumSystemVersion": "15.0"
-    },
-    "android": {
-      "minSdkVersion": 24
     }
   }
 }

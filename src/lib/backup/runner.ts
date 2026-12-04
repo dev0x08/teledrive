@@ -74,9 +74,6 @@ import { folderIdForPath, reconstructMissingFolders } from "../storage/metadataS
 import { isChannelQueueRateLimited } from "../storage/indexQueue";
 import { flushBackupIndexSave, queueBackupIndexSave } from "./indexSave";
 import { deleteMessages } from "./telegramOps";
-import { isWebRuntime } from "../runtime/bridge";
-import { getPlatform, isMobilePlatform } from "@/lib/platform";
-import { hasAndroidBackupStoragePermission } from "./androidStorage";
 import type { TeleFile } from "../types";
 import { buildUploadCheckpointKey } from "../upload/uploadCheckpoints";
 import i18n from "@/i18n";
@@ -192,7 +189,6 @@ export interface BackupRunResult {
   /** Files that failed to upload. */
   filesFailed: number;
   /** Local files deleted from disk after backup (auto-delete option). */
-  filesDeleted: number;
   /** Source folders that didn't exist on disk anymore. */
   missingFolders: string[];
   /** Audit-row id, if backend POST succeeded. */
@@ -289,7 +285,6 @@ async function runBackupInner(opts: RunBackupOptions): Promise<BackupRunResult> 
     filesUploaded: 0,
     filesSkipped: 0,
     filesFailed: 0,
-    filesDeleted: 0,
     missingFolders: [],
     auditJobId: null,
     status: "failed",
@@ -302,17 +297,6 @@ async function runBackupInner(opts: RunBackupOptions): Promise<BackupRunResult> 
     return {
       ...baseResult,
       error: i18n.t("messages:backup.errors.noFolders"),
-      status: "failed",
-      durationMs: Date.now() - startedAt,
-      finishedAt: Date.now(),
-    };
-  }
-
-  if (getPlatform() === "android" && !hasAndroidBackupStoragePermission()) {
-    return {
-      ...baseResult,
-      missingFolders: [...folders.paths],
-      error: i18n.t("messages:backup.errors.androidStoragePermission"),
       status: "failed",
       durationMs: Date.now() - startedAt,
       finishedAt: Date.now(),
@@ -901,25 +885,6 @@ async function runBackupInner(opts: RunBackupOptions): Promise<BackupRunResult> 
     await sweepGarbage(channelId, manifest);
   }
 
-  // Only once the index (the drive's file list) is safely saved to Telegram.
-  let filesDeleted = 0;
-  if (
-    flush.ok &&
-    !cancelled &&
-    !indexPaused &&
-    useLicenseStore.getState().autoDeleteAfterBackup &&
-    !isWebRuntime() &&
-    !isMobilePlatform()
-  ) {
-    filesDeleted = await deleteBackedUpFiles(
-      channelId,
-      folders.paths,
-      walk.files,
-      manifest,
-      verifyMessageIds,
-    );
-  }
-
   if (lastSuccessAt) {
     useFileStore.getState().setLastBackupAt(lastSuccessAt);
   }
@@ -945,7 +910,6 @@ async function runBackupInner(opts: RunBackupOptions): Promise<BackupRunResult> 
     filesUploaded,
     filesSkipped,
     filesFailed,
-    filesDeleted,
     missingFolders,
     auditJobId: null,
     status,
@@ -963,11 +927,9 @@ function describeWalkFailure(walk: WalkResult): string | null {
     errCode.includes("permission") ||
     errCode.includes("restricted")
   ) {
-    return getPlatform() === "android"
-      ? i18n.t("messages:backup.errors.androidStoragePermission")
-      : i18n.t("messages:backup.errors.permissionDenied", {
-          path: firstErr?.path ?? "",
-        });
+    return i18n.t("messages:backup.errors.permissionDenied", {
+      path: firstErr?.path ?? "",
+    });
   }
   const badRoot = walk.roots.find(
     (r) =>
@@ -1088,87 +1050,6 @@ async function adoptExistingUpload(
     ...(match.hash ? { hash: match.hash } : {}),
     ...(match.segments ? { segments: match.segments } : {}),
   };
-}
-
-/**
- * "Delete from disk after backup": remove local files whose current content
- * is safely in Telegram. A file qualifies only when
- *   - its manifest entry matches its size and modification time (the copy in
- *     Telegram is this exact content, not an older version),
- *   - that copy is in the drive's file list, and
- *   - Telegram confirms the message still exists, checked right now.
- * The native side re-checks each path is inside a backup folder and still
- * unchanged before deleting it. Any verification error deletes nothing.
- */
-async function deleteBackedUpFiles(
-  channelId: string,
-  roots: string[],
-  files: { absPath: string; size: number; mtimeMs: number }[],
-  manifest: BackupManifestV2,
-  verifyMessageIds: (ids: number[]) => Promise<Set<number>>,
-): Promise<number> {
-  const indexed = new Map(
-    useFileStore
-      .getState()
-      .files.filter((f) => f.channelId === channelId && !f.trashed)
-      .map((f) => [Number(f.messageId), f]),
-  );
-  const candidates = files.filter((f) => {
-    const entry = manifest.entries[f.absPath];
-    return (
-      entry &&
-      f.size > 0 &&
-      entry.messageId > 0 &&
-      Boolean(entry.hash) &&
-      entry.size === f.size &&
-      entry.mtimeMs === f.mtimeMs &&
-      indexed.has(entry.messageId)
-    );
-  });
-  if (candidates.length === 0) return 0;
-
-  const messageIdsFor = (entry: ManifestEntryV2) => [
-    entry.messageId,
-    ...(entry.segments ?? indexed.get(entry.messageId)?.segments ?? []).map((part) => part.messageId),
-  ];
-  const live = new Set<number>();
-  try {
-    const ids = [...new Set(candidates.flatMap((f) => messageIdsFor(manifest.entries[f.absPath])))];
-    for (let i = 0; i < ids.length; i += 100) {
-      for (const id of await verifyMessageIds(ids.slice(i, i + 100))) live.add(id);
-    }
-  } catch (err) {
-    logger.warn("[backup.runner] could not confirm copies in Telegram; nothing deleted:", err);
-    return 0;
-  }
-  const confirmed = candidates.filter((f) => messageIdsFor(manifest.entries[f.absPath]).every((id) => live.has(id)));
-  if (confirmed.length === 0) return 0;
-
-  try {
-    const result = await invoke<{
-      deleted: string[];
-      skipped: { path: string; reason: string }[];
-    }>("delete_backed_up_files", {
-      roots,
-      files: confirmed.map((f) => ({
-        path: f.absPath,
-        size: f.size,
-        mtimeMs: f.mtimeMs,
-        hash: manifest.entries[f.absPath].hash,
-      })),
-    });
-    if (result.skipped.length > 0) {
-      logger.warn(
-        `[backup.runner] kept ${result.skipped.length} local file(s):`,
-        result.skipped.slice(0, 5),
-      );
-    }
-    logger.info(`[backup.runner] deleted ${result.deleted.length} backed-up file(s) from disk`);
-    return result.deleted.length;
-  } catch (err) {
-    logger.warn("[backup.runner] deleting backed-up files failed:", err);
-    return 0;
-  }
 }
 
 /**

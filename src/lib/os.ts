@@ -9,16 +9,6 @@ export function isMac(): boolean {
   return /Mac|iPhone|iPod|iPad/i.test(navigator.platform || navigator.userAgent);
 }
 
-export function isWindows(): boolean {
-  if (typeof navigator === "undefined") return false;
-  return /Win/i.test(navigator.platform || navigator.userAgent);
-}
-
-export function isLinux(): boolean {
-  if (typeof navigator === "undefined") return false;
-  return /Linux/i.test(navigator.platform || navigator.userAgent);
-}
-
 /**
  * Returns the platform-appropriate primary modifier key prefix:
  * - "⌘" on macOS

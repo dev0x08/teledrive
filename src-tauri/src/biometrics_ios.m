@@ -8,11 +8,7 @@ bool teledrive_can_authenticate_biometrics(int *out_biometry_type) {
         // LAPolicyDeviceOwnerAuthentication checks for biometrics OR device passcode
         BOOL canAuth = [context canEvaluatePolicy:LAPolicyDeviceOwnerAuthentication error:&error];
         if (out_biometry_type) {
-            if (@available(macOS 10.15, iOS 11.0, *)) {
-                *out_biometry_type = (int)context.biometryType;
-            } else {
-                *out_biometry_type = 0;
-            }
+            *out_biometry_type = (int)context.biometryType;
         }
         return canAuth;
     }

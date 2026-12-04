@@ -48,7 +48,6 @@ export interface BackupProgressState {
     filesSkipped: number;
     filesFailed: number;
     /** Local files deleted from disk after backup (auto-delete option). */
-    filesDeleted: number;
     status: "success" | "partial" | "failed" | "cancelled";
     missingRoots: string[];
   } | null;
@@ -96,7 +95,6 @@ export interface BackupProgressState {
     filesUploaded: number;
     filesSkipped: number;
     filesFailed: number;
-    filesDeleted?: number;
     status: "success" | "partial" | "failed" | "cancelled";
     error: string | null;
     missingRoots?: string[];
@@ -172,7 +170,6 @@ export const useBackupProgressStore = create<BackupProgressState>((set) => ({
         filesUploaded: result.filesUploaded,
         filesSkipped: result.filesSkipped,
         filesFailed: result.filesFailed,
-        filesDeleted: result.filesDeleted ?? 0,
         status: result.status,
         missingRoots: result.missingRoots ?? [],
       },

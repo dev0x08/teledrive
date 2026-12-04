@@ -860,14 +860,7 @@ export default function AuthPage() {
           logger.warn("openUrl failed for Telegram URL:", openerErr);
         }
 
-        const isAndroid =
-          typeof navigator !== "undefined" && /android/i.test(navigator.userAgent);
-        if (isAndroid && url.startsWith("tg://login?token=")) {
-          const token = url.replace(/^tg:\/\/login\?token=/, "");
-          window.location.href = `intent://login?token=${token}#Intent;scheme=tg;package=org.telegram.messenger;end`;
-        } else {
-          window.location.href = url;
-        }
+        window.location.href = url;
         toast.info(toastMessage);
       } catch (err) {
         logger.error("Failed to open Telegram:", err);

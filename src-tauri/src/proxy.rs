@@ -1445,92 +1445,7 @@ pub(crate) fn parse_proxy_url_candidate(
     })
 }
 
-/// Parses `scutil --proxy` output into ordered SOCKS5 / HTTP proxy candidates.
-#[allow(dead_code)]
-pub(crate) fn parse_scutil_proxy_output(output: &str) -> Vec<ProxySettings> {
-    let mut map: HashMap<String, String> = HashMap::new();
-    for line in output.lines() {
-        let trimmed = line.trim();
-        if let Some((k, v)) = trimmed.split_once(':') {
-            map.insert(k.trim().to_string(), v.trim().to_string());
-        }
-    }
-
-    let mut out = Vec::new();
-    let specs = [
-        ("SOCKSEnable", "SOCKSProxy", "SOCKSPort", ProxyType::Socks5),
-        ("HTTPSEnable", "HTTPSProxy", "HTTPSPort", ProxyType::Http),
-        ("HTTPEnable", "HTTPProxy", "HTTPPort", ProxyType::Http),
-    ];
-
-    for (enable_key, host_key, port_key, ptype) in specs {
-        if map.get(enable_key).map(|v| v == "1").unwrap_or(false) {
-            if let (Some(host), Some(port_str)) = (map.get(host_key), map.get(port_key)) {
-                if let Ok(port) = port_str.parse::<u16>() {
-                    if !host.is_empty() && port > 0 {
-                        out.push(ProxySettings {
-                            enabled: true,
-                            proxy_type: ptype,
-                            host: host.clone(),
-                            port,
-                            secret: String::new(),
-                            username: String::new(),
-                            password: String::new(),
-                        });
-                    }
-                }
-            }
-        }
-    }
-    out
-}
-
-/// Parses Windows Registry `ProxyServer` value (`socks=...;http=...` or `host:port`).
-#[allow(dead_code)]
-pub(crate) fn parse_windows_proxy_server(proxy_server: &str) -> Vec<ProxySettings> {
-    let mut out = Vec::new();
-    let trimmed = proxy_server.trim();
-    if trimmed.is_empty() {
-        return out;
-    }
-
-    if trimmed.contains('=') {
-        // Explicit per-protocol entries: socks=127.0.0.1:1080;http=127.0.0.1:8080
-        let mut socks_list = Vec::new();
-        let mut http_list = Vec::new();
-        for part in trimmed.split(';') {
-            let Some((proto, addr)) = part.trim().split_once('=') else {
-                continue;
-            };
-            match proto.trim().to_ascii_lowercase().as_str() {
-                "socks" | "socks5" => {
-                    if let Some(cfg) = parse_proxy_url_candidate(addr, ProxyType::Socks5) {
-                        socks_list.push(cfg);
-                    }
-                }
-                "https" | "http" => {
-                    if let Some(cfg) = parse_proxy_url_candidate(addr, ProxyType::Http) {
-                        http_list.push(cfg);
-                    }
-                }
-                _ => {}
-            }
-        }
-        out.extend(socks_list);
-        out.extend(http_list);
-    } else {
-        // Single proxy string (`host:port`) — try both SOCKS5 and HTTP CONNECT
-        if let Some(s5) = parse_proxy_url_candidate(trimmed, ProxyType::Socks5) {
-            out.push(s5);
-        }
-        if let Some(http) = parse_proxy_url_candidate(trimmed, ProxyType::Http) {
-            out.push(http);
-        }
-    }
-    out
-}
-
-fn discover_os_and_env_proxies() -> Vec<ProxySettings> {
+fn discover_env_proxies() -> Vec<ProxySettings> {
     let mut raw_candidates = Vec::new();
 
     // 1. Standard proxy environment variables (SOCKS5 preferred over HTTP)
@@ -1548,50 +1463,6 @@ fn discover_os_and_env_proxies() -> Vec<ProxySettings> {
         if let Ok(val) = std::env::var(var) {
             if let Some(parsed) = parse_proxy_url_candidate(&val, default_type) {
                 raw_candidates.push(parsed);
-            }
-        }
-    }
-
-    // 2. macOS system network proxy (scutil --proxy)
-    #[cfg(target_os = "macos")]
-    {
-        if let Ok(out) = std::process::Command::new("scutil").arg("--proxy").output() {
-            if out.status.success() {
-                let text = String::from_utf8_lossy(&out.stdout);
-                raw_candidates.extend(parse_scutil_proxy_output(&text));
-            }
-        }
-    }
-
-    // 3. Windows system Internet Settings proxy registry
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        if let Ok(out) = std::process::Command::new("reg")
-            .args([
-                "query",
-                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
-            ])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-        {
-            if out.status.success() {
-                let text = String::from_utf8_lossy(&out.stdout);
-                let enabled = text.lines().any(|l| {
-                    l.contains("ProxyEnable") && (l.contains("0x1") || l.trim_end().ends_with('1'))
-                });
-                if enabled {
-                    for line in text.lines() {
-                        if let Some(idx) = line.find("ProxyServer") {
-                            let rest = &line[idx + "ProxyServer".len()..];
-                            // `reg query` format: ProxyServer    REG_SZ    value
-                            if let Some(val) = rest.split("REG_SZ").nth(1) {
-                                raw_candidates.extend(parse_windows_proxy_server(val));
-                            }
-                        }
-                    }
-                }
             }
         }
     }
@@ -1633,7 +1504,7 @@ fn collect_auto_route_candidates(saved: &ProxySettings) -> Vec<ProxySettings> {
     });
 
     // 3. Discovered OS/environment proxies (SOCKS5 first, then HTTP)
-    let discovered = discover_os_and_env_proxies();
+    let discovered = discover_env_proxies();
     for p in discovered.iter().filter(|p| p.proxy_type == ProxyType::Socks5) {
         push_unique(p.clone());
     }
@@ -1962,31 +1833,7 @@ mod tests {
         assert!(parse_proxy_url_candidate("", ProxyType::Http).is_none());
     }
 
-    #[test]
-    fn parses_scutil_and_windows_proxy_configs() {
-        let scutil = "\
-<dictionary> {
-  HTTPEnable : 1
-  HTTPPort : 7890
-  HTTPProxy : 127.0.0.1
-  SOCKSEnable : 1
-  SOCKSPort : 7891
-  SOCKSProxy : 127.0.0.1
-}";
-        let mac_list = parse_scutil_proxy_output(scutil);
-        assert_eq!(mac_list.len(), 2);
-        assert_eq!(mac_list[0].proxy_type, ProxyType::Socks5);
-        assert_eq!(mac_list[0].port, 7891);
-        assert_eq!(mac_list[1].proxy_type, ProxyType::Http);
-        assert_eq!(mac_list[1].port, 7890);
 
-        let win_list = parse_windows_proxy_server("http=10.1.0.1:8080;socks=10.1.0.1:1080");
-        assert_eq!(win_list.len(), 2);
-        assert_eq!(win_list[0].proxy_type, ProxyType::Socks5);
-        assert_eq!(win_list[0].port, 1080);
-        assert_eq!(win_list[1].proxy_type, ProxyType::Http);
-        assert_eq!(win_list[1].port, 8080);
-    }
 
     #[test]
     fn auto_route_candidates_prioritize_saved_then_direct_then_os_proxies() {

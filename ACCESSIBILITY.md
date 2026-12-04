@@ -4,7 +4,7 @@ TeleDrive is committed to ensuring digital accessibility for people with disabil
 
 ## Measures to Support Accessibility
 
-TeleDrive takes the following measures to ensure accessibility across its desktop, web, and mobile clients:
+TeleDrive takes the following measures to ensure accessibility on iPhone and iPad:
 
 - **Semantic HTML & ARIA Attributes:** Using native HTML interactive elements (`<button>`, `<input>`, `<dialog>`) and standard ARIA roles for assistive technology.
 - **Keyboard Navigation:** All interactive elements and core workflows (uploading, browsing, navigating settings, previewing files) are reachable and operable via keyboard alone.

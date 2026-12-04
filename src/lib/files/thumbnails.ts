@@ -1,4 +1,4 @@
-import { beginDownloadWrite } from "../storage/downloadDestination";
+import { createDownloadWriteId } from "../storage/downloadDestination";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { getClient } from "../telegram/client";
 import { canonicalChannelId } from "../telegram/peerId";
@@ -483,15 +483,13 @@ export async function seedThumbnailCache(
       const targetPath = await invoke<string>("get_preview_cache_path", {
         fileName: thumbnailCacheFilename(channelId, messageId),
       });
-      const writer = beginDownloadWrite(targetPath);
+      const writeId = createDownloadWriteId();
       try {
-        await writeDownloadChunk(targetPath, bytes, false, writer.id);
-        await finalizeDownloadFile(targetPath, writer.id);
+        await writeDownloadChunk(targetPath, bytes, false, writeId);
+        await finalizeDownloadFile(targetPath, writeId);
       } catch (err) {
-        await discardDownloadFile(targetPath, writer.id);
+        await discardDownloadFile(targetPath, writeId);
         throw err;
-      } finally {
-        writer.release();
       }
       const url = convertFileSrc(targetPath);
       thumbMemoryCache.set(key, url);

@@ -8,7 +8,6 @@ use tokio::sync::Mutex as AsyncMutex;
 
 pub mod biometrics;
 use biometrics::{authenticate_device_owner, check_biometrics_available};
-mod desktop_settings;
 mod proxy;
 mod media_stream;
 mod media_cache;
@@ -575,59 +574,6 @@ fn get_session_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 // changing the interval safe and idempotent.
 // ============================================================================
 
-#[cfg(desktop)]
-mod backup_watch;
-
-#[tauri::command]
-fn start_backup_watch(app: AppHandle, id: String, paths: Vec<String>) -> Result<Vec<String>, String> {
-    #[cfg(desktop)]
-    return backup_watch::start(app, id, paths);
-    #[cfg(not(desktop))]
-    {
-        let _ = (app, id, paths);
-        Err("Folder monitoring is only available on desktop".into())
-    }
-}
-
-#[cfg(desktop)]
-mod backup_cleanup;
-
-/// Deletes backed-up files from disk. Each file is re-validated in
-/// `backup_cleanup` (inside a backup folder, unchanged since the backup).
-#[tauri::command]
-async fn delete_backed_up_files(
-    roots: Vec<String>,
-    files: Vec<serde_json::Value>,
-) -> Result<serde_json::Value, String> {
-    #[cfg(desktop)]
-    {
-        let files: Vec<backup_cleanup::CleanupFile> = files
-            .into_iter()
-            .map(serde_json::from_value)
-            .collect::<Result<_, _>>()
-            .map_err(|e| format!("invalid file list: {e}"))?;
-        let result = tauri::async_runtime::spawn_blocking(move || {
-            backup_cleanup::delete_files(roots, files)
-        })
-        .await
-        .map_err(|e| format!("cleanup join failed: {e}"))?;
-        serde_json::to_value(result).map_err(|e| e.to_string())
-    }
-    #[cfg(not(desktop))]
-    {
-        let _ = (roots, files);
-        Err("Deleting backed-up files is only available on desktop".into())
-    }
-}
-
-#[tauri::command]
-fn stop_backup_watch(id: String) {
-    #[cfg(desktop)]
-    backup_watch::stop(&id);
-    #[cfg(not(desktop))]
-    let _ = id;
-}
-
 static SCHEDULED_BACKUP_HANDLE: OnceLock<AsyncMutex<Option<JoinHandle<()>>>> = OnceLock::new();
 
 fn handle_slot() -> &'static AsyncMutex<Option<JoinHandle<()>>> {
@@ -864,81 +810,20 @@ fn walk_recursive(root: &Path, current: &Path, run_id: &str, state: &mut WalkSta
     }
 }
 
-#[allow(dead_code)]
-fn is_allowed_android_storage_path(candidate: &Path, data_dir: &Path) -> bool {
-    if candidate
-        .components()
-        .any(|c| matches!(c, std::path::Component::ParentDir))
-    {
-        return false;
-    }
-    if !candidate.is_absolute() {
-        return false;
-    }
-    if candidate.starts_with(data_dir) {
-        return true;
-    }
-
-    let allowed_roots = [
-        Path::new("/storage"),
-        Path::new("/sdcard"),
-        Path::new("/mnt/sdcard"),
-    ];
-    if !allowed_roots.iter().any(|root| candidate.starts_with(root)) {
-        return false;
-    }
-    // Disallow walking the raw container mounts themselves; require an actual volume/subpath
-    // such as /storage/emulated/0/... or /storage/<volume>/... or /sdcard(/...).
-    if candidate == Path::new("/storage") || candidate == Path::new("/storage/emulated") {
-        return false;
-    }
-
-    // If the path already exists, ensure symlink resolution (e.g. /sdcard -> /storage/emulated/0)
-    // still lands inside app data or shared storage volumes rather than private OS directories.
-    if let Ok(canon) = std::fs::canonicalize(candidate) {
-        let canon_data = std::fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_path_buf());
-        return canon.starts_with(&canon_data)
-            || canon.starts_with(Path::new("/storage"))
-            || canon.starts_with(Path::new("/mnt/"));
-    }
-
-    true
-}
-
 #[tauri::command]
 async fn read_dir_recursive(
     app: tauri::AppHandle,
     path: String,
     run_id: Option<String>,
 ) -> Result<WalkOutput, String> {
-    #[cfg(target_os = "ios")]
+    let data_dir = app.path().app_data_dir()
+        .map_err(|e| format!("Failed to get app data dir: {e}"))?;
+    let requested = Path::new(&path);
+    if !requested.starts_with(&data_dir)
+        || requested.components().any(|part| matches!(part, std::path::Component::ParentDir))
     {
-        let data_dir = app
-            .path()
-            .app_data_dir()
-            .map_err(|e| format!("Failed to get app data dir: {e}"))?;
-        let requested = Path::new(&path);
-        if !requested.starts_with(&data_dir) {
-            return Err(format!(
-                "iOS: directory access is restricted to the app data directory. Requested: {path}"
-            ));
-        }
+        return Err(format!("iOS: directory access is restricted to the app data directory. Requested: {path}"));
     }
-    #[cfg(target_os = "android")]
-    {
-        let data_dir = app
-            .path()
-            .app_data_dir()
-            .map_err(|e| format!("Failed to get app data dir: {e}"))?;
-        let requested = Path::new(&path);
-        if !is_allowed_android_storage_path(requested, &data_dir) {
-            return Err(format!(
-                "Android: directory access is restricted to app data and shared storage (/storage/... or /sdcard/...). Requested: {path}"
-            ));
-        }
-    }
-    #[cfg(not(mobile))]
-    let _ = &app;
 
     let run_id = run_id.unwrap_or_else(|| "default".to_string());
     let root = Path::new(&path);
@@ -1131,188 +1016,6 @@ async fn write_file_binary(path: String, data: Vec<u8>) -> Result<(), String> {
     .map_err(|e| format!("write_file_binary task join error: {e}"))?
 }
 
-/// Pure-Rust RFC 4648 base64 decoder used for compact binary chunk IPC payloads
-/// (especially over Android WebView postMessage where raw binary bodies fall back to JSON).
-fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
-    fn val(b: u8) -> Option<u8> {
-        match b {
-            b'A'..=b'Z' => Some(b - b'A'),
-            b'a'..=b'z' => Some(b - b'a' + 26),
-            b'0'..=b'9' => Some(b - b'0' + 52),
-            b'+' => Some(62),
-            b'/' => Some(63),
-            _ => None,
-        }
-    }
-
-    let bytes: Vec<u8> = input
-        .bytes()
-        .filter(|b| !b.is_ascii_whitespace())
-        .collect();
-    if bytes.is_empty() {
-        return Ok(Vec::new());
-    }
-    if !bytes.len().is_multiple_of(4) {
-        return Err("Invalid base64 length".to_string());
-    }
-
-    let (chunks, _) = bytes.as_chunks::<4>();
-    let mut out = Vec::with_capacity(chunks.len() * 3);
-    for (idx, chunk) in chunks.iter().enumerate() {
-        let is_last = idx + 1 == chunks.len();
-        let a = val(chunk[0]).ok_or_else(|| "Invalid base64 character".to_string())?;
-        let b = val(chunk[1]).ok_or_else(|| "Invalid base64 character".to_string())?;
-        let c = if chunk[2] == b'=' {
-            if !is_last || chunk[3] != b'=' {
-                return Err("Invalid base64 padding".to_string());
-            }
-            None
-        } else {
-            Some(val(chunk[2]).ok_or_else(|| "Invalid base64 character".to_string())?)
-        };
-        let d = if chunk[3] == b'=' {
-            if !is_last {
-                return Err("Invalid base64 padding".to_string());
-            }
-            None
-        } else {
-            Some(val(chunk[3]).ok_or_else(|| "Invalid base64 character".to_string())?)
-        };
-
-        out.push((a << 2) | (b >> 4));
-        if let Some(c_val) = c {
-            out.push((b << 4) | (c_val >> 2));
-            if let Some(d_val) = d {
-                out.push((c_val << 6) | d_val);
-            }
-        }
-    }
-    Ok(out)
-}
-
-#[cfg(target_os = "android")]
-fn content_uri_handles() -> &'static Mutex<std::collections::HashMap<String, std::fs::File>> {
-    static HANDLES: OnceLock<Mutex<std::collections::HashMap<String, std::fs::File>>> =
-        OnceLock::new();
-    HANDLES.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
-}
-
-#[cfg(target_os = "android")]
-fn open_content_uri_modes(
-    app: &AppHandle,
-    url: &tauri::Url,
-    candidates: &[tauri_plugin_fs::OpenOptions],
-) -> Result<std::fs::File, String> {
-    use tauri_plugin_fs::FsExt;
-    let mut last_err = String::new();
-    for opts in candidates {
-        match app
-            .fs()
-            .open(tauri_plugin_fs::FilePath::Url(url.clone()), opts.clone())
-        {
-            Ok(file) => return Ok(file),
-            Err(e) => last_err = e.to_string(),
-        }
-    }
-    Err(format!(
-        "Failed to open content URI {}: {}",
-        url, last_err
-    ))
-}
-
-/// Streams a chunk directly to an Android SAF `content://` URI by holding one open
-/// descriptor per active transfer instead of repeatedly re-opening with `wa`/`wt`
-/// (which Android 11–16 Downloads/MediaProvider SAF frequently rejects).
-#[cfg(target_os = "android")]
-fn write_content_uri_chunk_sync(
-    app: &AppHandle,
-    uri_str: &str,
-    data: &[u8],
-    append: bool,
-    done: bool,
-    discard: bool,
-    sync: bool,
-) -> Result<(), String> {
-    use std::io::{Seek, SeekFrom, Write};
-
-    let url = tauri::Url::parse(uri_str)
-        .map_err(|e| format!("Invalid content URI {uri_str}: {e}"))?;
-    let handles = content_uri_handles();
-
-    if discard {
-        let existing = handles.lock().map(|mut m| m.remove(uri_str)).ok().flatten();
-        if let Some(file) = existing {
-            let _ = file.set_len(0);
-            drop(file);
-            return Ok(());
-        }
-        let mut trunc_opts = tauri_plugin_fs::OpenOptions::new();
-        trunc_opts.write(true).truncate(true);
-        let mut w_opts = tauri_plugin_fs::OpenOptions::new();
-        w_opts.write(true);
-        if let Ok(file) = open_content_uri_modes(app, &url, &[trunc_opts, w_opts]) {
-            let _ = file.set_len(0);
-        }
-        return Ok(());
-    }
-
-    let mut file = if append {
-        let existing = handles
-            .lock()
-            .map_err(|_| "Content URI lock poisoned".to_string())?
-            .remove(uri_str);
-        if let Some(f) = existing {
-            f
-        } else {
-            let mut wa_opts = tauri_plugin_fs::OpenOptions::new();
-            wa_opts.write(true).append(true);
-            let mut rw_opts = tauri_plugin_fs::OpenOptions::new();
-            rw_opts.read(true).write(true);
-            let mut w_opts = tauri_plugin_fs::OpenOptions::new();
-            w_opts.write(true);
-            let mut f = open_content_uri_modes(app, &url, &[wa_opts, rw_opts, w_opts])?;
-            let _ = f.seek(SeekFrom::End(0));
-            f
-        }
-    } else {
-        if let Ok(mut guard) = handles.lock() {
-            guard.remove(uri_str);
-        }
-        let mut w_opts = tauri_plugin_fs::OpenOptions::new();
-        w_opts.write(true);
-        let mut rw_opts = tauri_plugin_fs::OpenOptions::new();
-        rw_opts.read(true).write(true);
-        let mut wt_opts = tauri_plugin_fs::OpenOptions::new();
-        wt_opts.write(true).truncate(true);
-        let mut f = open_content_uri_modes(app, &url, &[w_opts, rw_opts, wt_opts])?;
-        let _ = f.seek(SeekFrom::Start(0));
-        let _ = f.set_len(0);
-        f
-    };
-
-    if !data.is_empty() {
-        file.write_all(data)
-            .map_err(|e| format!("Failed to write chunk to {uri_str}: {e}"))?;
-    }
-
-    if done {
-        file.flush()
-            .map_err(|e| format!("Failed to flush {uri_str}: {e}"))?;
-        // Some Android SAF DocumentProviders expose pipe-backed descriptors where fsync returns EINVAL/ENOTSUP.
-        let _ = file.sync_all();
-        drop(file);
-    } else {
-        if sync {
-            let _ = file.flush();
-        }
-        handles
-            .lock()
-            .map_err(|_| "Content URI lock poisoned".to_string())?
-            .insert(uri_str.to_string(), file);
-    }
-    Ok(())
-}
-
 /// Normalizes a filesystem path string, converting `file://` URLs into local paths.
 fn normalize_local_file_path(path: &str) -> Result<PathBuf, String> {
     if path.starts_with("file://") {
@@ -1388,11 +1091,9 @@ fn write_file_chunk_sync(
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn write_file_chunk(
-    #[allow(unused)] app: AppHandle,
     path: String,
     write_id: String,
-    data: Option<Vec<u8>>,
-    data_b64: Option<String>,
+    data: Vec<u8>,
     append: bool,
     done: Option<bool>,
     discard: Option<bool>,
@@ -1401,26 +1102,8 @@ async fn write_file_chunk(
     let done = done.unwrap_or(false);
     let discard = discard.unwrap_or(false);
     let sync = sync.unwrap_or(true);
-    let bytes = if let Some(b64) = data_b64 {
-        decode_base64(&b64)?
-    } else {
-        data.unwrap_or_default()
-    };
-
-    if path.starts_with("content://") {
-        #[cfg(target_os = "android")]
-        return tauri::async_runtime::spawn_blocking(move || {
-            write_content_uri_chunk_sync(&app, &path, &bytes, append, done, discard, sync)
-        })
-        .await
-        .map_err(|e| format!("write_file_chunk content URI task join error: {e}"))?;
-
-        #[cfg(not(target_os = "android"))]
-        return Err("content:// URIs are only supported on Android".to_string());
-    }
-
     tauri::async_runtime::spawn_blocking(move || {
-        write_file_chunk_sync(&path, &write_id, &bytes, append, done, discard, sync)
+        write_file_chunk_sync(&path, &write_id, &data, append, done, discard, sync)
     })
     .await
     .map_err(|e| format!("write_file_chunk task join error: {e}"))?
@@ -1563,7 +1246,6 @@ fn open_file_in_system_viewer(app: tauri::AppHandle, path: String) -> Result<(),
 }
 
 /// Launches the native Telegram app via its registered deep-link handler.
-/// Uses tauri-plugin-opener (ShellExecute on Windows) instead of `cmd`.
 #[tauri::command]
 fn open_telegram_app(app: tauri::AppHandle, url: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
@@ -1572,84 +1254,9 @@ fn open_telegram_app(app: tauri::AppHandle, url: String) -> Result<(), String> {
         .map_err(|e| format!("Failed to open Telegram app: {e}"))
 }
 
-#[cfg(not(mobile))]
-fn show_main_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("TeleDrive") {
-        let _ = window.show();
-        if window.is_minimized().unwrap_or(false) {
-            let _ = window.unminimize();
-        }
-        let _ = window.set_focus();
-    }
-}
-
-/// Desktop shell behaviour: closing the window keeps the process alive in the
-/// system tray so uploads/downloads and scheduled backups keep running.
-/// Quitting only happens through the tray menu (or Cmd+Q / app exit).
-#[cfg(not(mobile))]
-fn setup_desktop_shell(app: &tauri::App) -> tauri::Result<()> {
-    use tauri::menu::{Menu, MenuItem};
-    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-
-    let show_item = MenuItem::with_id(app, "show", "Open TeleDrive", true, None::<&str>)?;
-    let quit_item = MenuItem::with_id(app, "quit", "Quit TeleDrive", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
-
-    let mut tray = TrayIconBuilder::with_id("main")
-        .menu(&menu)
-        .tooltip("TeleDrive — Running in background")
-        .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id.as_ref() {
-            "show" => show_main_window(app),
-            "quit" => app.exit(0),
-            _ => {}
-        })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
-                show_main_window(tray.app_handle());
-            }
-        });
-
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
-    tray.build(app)?;
-
-    if let Some(window) = app.get_webview_window("TeleDrive") {
-        let handle = window.clone();
-        window.on_window_event(move |event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = handle.hide();
-            }
-        });
-    }
-
-    Ok(())
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Build the Tauri application.
-    // Some plugins are desktop-only (single-instance, shell, process) because they rely on
-    // desktop windowing or system APIs that are not available in Android/iOS sandboxes.
-    // The cfg(mobile) / cfg(not(mobile)) guards below ensure the correct
-    // plugin set is registered at compile time for each target platform.
-    let builder = tauri::Builder::default();
-
-    // Register single-instance FIRST on desktop so secondary launches focus the
-    // running instance and exit before Stronghold, tray icons, or file watchers initialize.
-    #[cfg(not(mobile))]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-        show_main_window(app);
-    }));
-
-    let builder = builder
+    tauri::Builder::default()
         .plugin(
             tauri_plugin_stronghold::Builder::new(|password| {
                 // Fixed salt for local vault key derivation
@@ -1665,20 +1272,7 @@ pub fn run() {
         )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
-        .plugin(tauri_plugin_opener::init());
-
-    // Desktop-only plugins: autostart, shell, and process are not available on Android/iOS
-    #[cfg(not(mobile))]
-    let builder = builder
-        .plugin(
-            tauri_plugin_autostart::Builder::new()
-                .app_name("TeleDrive")
-                .build(),
-        )
-        .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_process::init());
-
-    builder
+        .plugin(tauri_plugin_opener::init())
         .manage(proxy::ProxySocketState::default())
         .invoke_handler(tauri::generate_handler![
             log_vault_state,
@@ -1695,9 +1289,6 @@ pub fn run() {
             save_backup_manifest,
             append_backup_manifest_journal,
             quarantine_backup_manifest,
-            start_backup_watch,
-            stop_backup_watch,
-            delete_backed_up_files,
             start_backup_scheduler,
             stop_backup_scheduler,
             read_dir_recursive,
@@ -1716,9 +1307,6 @@ pub fn run() {
             authenticate_device_owner,
             request_transfer_notifications,
             notify_transfer_complete,
-            desktop_settings::get_desktop_startup_settings,
-            desktop_settings::set_launch_at_login,
-            desktop_settings::set_start_minimized_to_tray,
             proxy::get_proxy_settings,
             proxy::save_proxy_settings,
             proxy::test_proxy_connection,
@@ -1743,42 +1331,14 @@ pub fn run() {
             background_audio::native_audio_action,
         ])
         .setup(|app| {
-            #[cfg(not(mobile))]
-            let start_minimized = desktop_settings::load_sync(app.handle()).start_minimized_to_tray;
-            #[cfg(mobile)]
-            let start_minimized = false;
-
             if let Some(window_config) = app.config().app.windows.first().cloned() {
-                let mut window_builder =
-                    tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?;
-                if start_minimized {
-                    window_builder = window_builder.visible(false);
-                }
-                window_builder.build()?;
-            }
-
-            #[cfg(not(mobile))]
-            setup_desktop_shell(app)?;
-
-            #[cfg(debug_assertions)]
-            {
-                #[cfg(not(mobile))]
-                if !start_minimized {
-                    if let Some(window) = app.get_webview_window("TeleDrive") {
-                        window.open_devtools();
-                    }
-                }
+                tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?.build()?;
             }
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|_app_handle, _event| {
-            #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen { .. } = _event {
-                show_main_window(_app_handle);
-            }
-        })
+        .run(|_, _| {})
 }
 
 #[cfg(test)]
@@ -1907,17 +1467,6 @@ mod tests {
     }
 
     #[test]
-    fn decode_base64_decodes_valid_and_padded_inputs() {
-        assert_eq!(decode_base64("").unwrap(), b"");
-        assert_eq!(decode_base64("Zg==").unwrap(), b"f");
-        assert_eq!(decode_base64("Zm8=").unwrap(), b"fo");
-        assert_eq!(decode_base64("Zm9v").unwrap(), b"foo");
-        assert_eq!(decode_base64("SGVs bG8s\nIHdvcmxkIQ==").unwrap(), b"Hello, world!");
-        assert!(decode_base64("abc").is_err());
-        assert!(decode_base64("ab*=").is_err());
-    }
-
-    #[test]
     fn sanitize_preview_cache_filename_strips_traversal_and_unsafe_chars() {
         assert_eq!(sanitize_preview_cache_filename("../../etc/passwd"), "passwd");
         assert_eq!(
@@ -1927,53 +1476,4 @@ mod tests {
         assert_eq!(sanitize_preview_cache_filename("..."), "preview.bin");
     }
 
-    #[test]
-    fn android_storage_path_allows_shared_storage_and_blocks_private_paths() {
-        let data_dir = Path::new("/data/user/0/com.teledrive.app/files");
-        assert!(is_allowed_android_storage_path(
-            Path::new("/data/user/0/com.teledrive.app/files/backups"),
-            data_dir
-        ));
-        assert!(is_allowed_android_storage_path(
-            Path::new("/storage/emulated/0/DCIM/Camera"),
-            data_dir
-        ));
-        assert!(is_allowed_android_storage_path(
-            Path::new("/storage/emulated/0/Download"),
-            data_dir
-        ));
-        assert!(is_allowed_android_storage_path(
-            Path::new("/storage/1234-5678/Photos"),
-            data_dir
-        ));
-        assert!(is_allowed_android_storage_path(
-            Path::new("/sdcard/Documents"),
-            data_dir
-        ));
-
-        assert!(!is_allowed_android_storage_path(
-            Path::new("relative/folder"),
-            data_dir
-        ));
-        assert!(!is_allowed_android_storage_path(
-            Path::new("/storage/emulated/0/../system"),
-            data_dir
-        ));
-        assert!(!is_allowed_android_storage_path(
-            Path::new("/storage"),
-            data_dir
-        ));
-        assert!(!is_allowed_android_storage_path(
-            Path::new("/storage/emulated"),
-            data_dir
-        ));
-        assert!(!is_allowed_android_storage_path(
-            Path::new("/data/user/0/com.other.app/files"),
-            data_dir
-        ));
-        assert!(!is_allowed_android_storage_path(
-            Path::new("/etc/passwd"),
-            data_dir
-        ));
-    }
 }

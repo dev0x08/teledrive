@@ -1,10 +1,9 @@
-import { beginDownloadWrite } from "../storage/downloadDestination";
+import { createDownloadWriteId } from "../storage/downloadDestination";
 import { assertMessageAllowed } from "@/lib/secure/folderPrivacy";
 import { useFileStore as privacyFileStore } from "@/stores/fileStore";
 import { getClient } from "./client";
 import { logger } from "@/lib/logger";
 import { canonicalChannelId } from "./peerId";
-import { getPlatform } from "../platform";
 import { save as tauriSaveDialog } from "@tauri-apps/plugin-dialog";
 import {
   discardDownloadFile,
@@ -42,16 +41,12 @@ export interface DownloadFileOptions {
 }
 
 const DOWNLOAD_CHUNK_SIZE = 512 * 1024;
-const DESKTOP_WRITE_BATCH_BYTES = 2 * 1024 * 1024;
-// Keep Android WebView JNI IPC payloads compact (~682 KB base64 per flush).
-const ANDROID_WRITE_BATCH_BYTES = 512 * 1024;
+const WRITE_BATCH_BYTES = 2 * 1024 * 1024;
 const PROGRESS_THROTTLE_MS = 200;
 const PAUSE_POLL_MS = 100;
 
 export function getWriteBatchBytes(): number {
-  return getPlatform() === "android"
-    ? ANDROID_WRITE_BATCH_BYTES
-    : DESKTOP_WRITE_BATCH_BYTES;
+  return WRITE_BATCH_BYTES;
 }
 
 export interface ExternalTransferControl {
@@ -85,7 +80,7 @@ interface DownloadJob {
   messageId: number;
   name: string;
   targetPath: string;
-  writer: ReturnType<typeof beginDownloadWrite>;
+  writeId: string;
   peer: any;
   media: any;
   segments: ResolvedDownloadSegment[];
@@ -119,7 +114,7 @@ async function flushDownloadBuffer(job: DownloadJob): Promise<void> {
   const merged = concatChunks(job.pending, job.pendingBytes);
   job.pending = [];
   job.pendingBytes = 0;
-  await writeDownloadChunk(job.targetPath, merged, job.written > 0, job.writer.id);
+  await writeDownloadChunk(job.targetPath, merged, job.written > 0, job.writeId);
   job.written += merged.length;
 }
 
@@ -204,7 +199,7 @@ async function runDownload(job: DownloadJob): Promise<void> {
     }
 
     if ((job.state as string) === "cancelling") {
-      await discardDownloadFile(job.targetPath, job.writer.id);
+      await discardDownloadFile(job.targetPath, job.writeId);
       activeDownloads.delete(job.id);
       useTransferStore.getState().updateDownload(job.id, {
         status: "cancelled",
@@ -234,7 +229,7 @@ async function runDownload(job: DownloadJob): Promise<void> {
     });
     job.onProgress?.(100);
 
-    await finalizeDownloadFile(job.targetPath, job.writer.id);
+    await finalizeDownloadFile(job.targetPath, job.writeId);
 
     activeDownloads.delete(job.id);
     useTransferStore.getState().updateDownload(job.id, {
@@ -247,7 +242,7 @@ async function runDownload(job: DownloadJob): Promise<void> {
       void useEncryptionStore.getState().evictDerivedKey(job.encSaltB64);
     }
     const cancelled = job.state === "cancelling";
-    await discardDownloadFile(job.targetPath, job.writer.id);
+    await discardDownloadFile(job.targetPath, job.writeId);
     activeDownloads.delete(job.id);
     useTransferStore.getState().updateDownload(job.id, {
       status: cancelled ? "cancelled" : "error",
@@ -260,7 +255,6 @@ async function runDownload(job: DownloadJob): Promise<void> {
       toast.error(error?.message || i18n.t("messages:download.failed"));
     }
   } finally {
-    job.writer.release();
     job.running = false;
     await releaseWakeLock();
   }
@@ -509,7 +503,7 @@ export async function downloadFileFromTelegram(
       const BROWSER_DOWNLOAD_RAM_LIMIT = 1.5 * 1024 * 1024 * 1024;
       if (totalSize > BROWSER_DOWNLOAD_RAM_LIMIT) {
         throw new Error(
-          "Files larger than 1.5 GiB require the desktop or mobile app to stream directly to disk."
+          "Files larger than 1.5 GiB require the iOS app to stream directly to disk."
         );
       }
       const id = `${channelId}:${messageId}:${Date.now()}`;
@@ -614,8 +608,8 @@ export async function downloadFileFromTelegram(
       return;
     }
 
-    const writer = beginDownloadWrite(targetPath);
-    const id = `${channelId}:${messageId}:${writer.id}`;
+    const writeId = createDownloadWriteId();
+    const id = `${channelId}:${messageId}:${writeId}`;
     useTransferStore.getState().addDownload({
       id,
       name: fileName,
@@ -633,7 +627,7 @@ export async function downloadFileFromTelegram(
       messageId,
       name: fileName,
       targetPath,
-      writer,
+      writeId,
       peer,
       media: segments[0].media,
       segments,
@@ -706,13 +700,13 @@ export async function streamFileToLocalPath(
   let written = 0;
   let lastProgressPct = -1;
 
-  const writer = beginDownloadWrite(targetPath);
+  const writeId = createDownloadWriteId();
   const flushBatch = async () => {
     if (pendingBytes <= 0) return;
     const merged = concatChunks(pending, pendingBytes);
     pending = [];
     pendingBytes = 0;
-    await writeDownloadChunk(targetPath, merged, written > 0, writer.id);
+    await writeDownloadChunk(targetPath, merged, written > 0, writeId);
     written += merged.length;
   };
 
@@ -756,14 +750,13 @@ export async function streamFileToLocalPath(
     }
 
     await flushBatch();
-    await finalizeDownloadFile(targetPath, writer.id);
+    await finalizeDownloadFile(targetPath, writeId);
     onProgress?.(100);
     return received;
   } catch (err) {
-    await discardDownloadFile(targetPath, writer.id);
+    await discardDownloadFile(targetPath, writeId);
     throw err;
   } finally {
-    writer.release();
     await releaseWakeLock();
   }
 }

@@ -139,7 +139,6 @@ export function BackupProgressOverlay() {
       if (state.lastResult.filesUploaded > 0) parts.push(t("backup.summaryUploaded", { count: state.lastResult.filesUploaded }));
       if (state.lastResult.filesSkipped > 0) parts.push(t("backup.summaryUnchanged", { count: state.lastResult.filesSkipped }));
       if (state.lastResult.filesFailed > 0) parts.push(t("backup.summaryFailed", { count: state.lastResult.filesFailed }));
-      if (state.lastResult.filesDeleted > 0) parts.push(t("backup.summaryDeleted", { count: state.lastResult.filesDeleted }));
       if (state.lastResult.missingRoots.length > 0) {
         parts.push(t("backup.summaryMissing", { count: state.lastResult.missingRoots.length }));
       }

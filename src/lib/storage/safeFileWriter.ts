@@ -1,21 +1,12 @@
-import { beginDownloadWrite } from "./downloadDestination";
+import { createDownloadWriteId } from "./downloadDestination";
 import { invoke } from "@tauri-apps/api/core";
 import { logger } from "@/lib/logger";
 import i18n from "@/i18n";
-import {
-  discardDownloadFile,
-  finalizeDownloadFile,
-  writeDownloadChunk,
-} from "./downloadStreamWriter";
+import { discardDownloadFile } from "./downloadStreamWriter";
 
-// 512KB chunk size ensures fast, reliable serialization across all platforms
 const CHUNK_SIZE = 512 * 1024;
 
-/**
- * Safely writes a binary buffer to disk.
- * Bypasses @tauri-apps/plugin-fs bugs, capability scopes, and Windows WebView2
- * binary POST payload limitations ('unexpected invoke body').
- */
+/** Writes binary data in bounded chunks through the native temporary-file writer. */
 export async function saveBinaryFile(
   filePath: string,
   data: Uint8Array | ArrayBuffer | any
@@ -40,37 +31,7 @@ export async function saveBinaryFile(
     bytes = new Uint8Array(data);
   }
 
-  // Android's save dialog returns a Storage Access Framework URI (`content://…`).
-  // Stream through our native Rust FD writer so large files don't blow WebView
-  // postMessage limits and DocumentProviders never see unsupported `wa`/`wt` modes.
-  const writer = beginDownloadWrite(filePath);
-  if (filePath.startsWith("content://")) {
-    try {
-      if (bytes.byteLength === 0) {
-        await writeDownloadChunk(filePath, new Uint8Array(0), false, writer.id);
-        await finalizeDownloadFile(filePath, writer.id);
-        return;
-      }
-      let offset = 0;
-      let first = true;
-      while (offset < bytes.byteLength) {
-        const end = Math.min(offset + CHUNK_SIZE, bytes.byteLength);
-        await writeDownloadChunk(filePath, bytes.subarray(offset, end), !first, writer.id);
-        first = false;
-        offset = end;
-      }
-      await finalizeDownloadFile(filePath, writer.id);
-      return;
-    } catch (uriErr: any) {
-      await discardDownloadFile(filePath, writer.id);
-      logger.error("[safeFileWriter] Failed to write content URI:", uriErr);
-      throw new Error(
-        i18n.t("messages:storage.saveFailed", { path: filePath })
-      );
-    } finally {
-      writer.release();
-    }
-  }
+  const writeId = createDownloadWriteId();
 
   try {
     let offset = 0;
@@ -80,13 +41,13 @@ export async function saveBinaryFile(
         path: filePath,
         data: Array.from(bytes.subarray(offset, end)),
         append: offset > 0,
-        writeId: writer.id,
+        writeId: writeId,
         done: end >= bytes.byteLength,
       });
       offset = end;
     } while (offset < bytes.byteLength);
   } catch (nativeErr: any) {
-    await discardDownloadFile(filePath, writer.id);
+    await discardDownloadFile(filePath, writeId);
     logger.warn("[safeFileWriter] Native writer error, attempting fallback:", nativeErr);
 
     // Fallback: try plugin-fs if available in this environment

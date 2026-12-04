@@ -3,10 +3,10 @@ use serde::Serialize;
 #[derive(Serialize)]
 pub struct BiometricInfo {
     pub available: bool,
-    pub biometry_type: String, // "touch_id", "face_id", "optic_id", "windows_hello", "system_password", "none"
+    pub biometry_type: String, // "touch_id", "face_id", "optic_id", "system_password", "none"
 }
 
-#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[cfg(target_os = "ios")]
 extern "C" {
     fn teledrive_can_authenticate_biometrics(out_biometry_type: *mut i32) -> bool;
     fn teledrive_authenticate_device_owner(reason_utf8: *const std::os::raw::c_char) -> bool;
@@ -14,7 +14,7 @@ extern "C" {
 
 #[tauri::command]
 pub async fn check_biometrics_available() -> Result<BiometricInfo, String> {
-    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    #[cfg(target_os = "ios")]
     {
         let mut biometry_type_code: i32 = 0;
         let available = unsafe { teledrive_can_authenticate_biometrics(&mut biometry_type_code) };
@@ -36,7 +36,7 @@ pub async fn check_biometrics_available() -> Result<BiometricInfo, String> {
         })
     }
 
-    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    #[cfg(not(target_os = "ios"))]
     {
         Ok(BiometricInfo {
             available: false,
@@ -47,7 +47,7 @@ pub async fn check_biometrics_available() -> Result<BiometricInfo, String> {
 
 #[tauri::command]
 pub async fn authenticate_device_owner(reason: Option<String>) -> Result<bool, String> {
-    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    #[cfg(target_os = "ios")]
     {
         let reason_str = reason.unwrap_or_else(|| "Unlock TeleDrive".to_string());
         let c_reason = std::ffi::CString::new(reason_str)
@@ -62,7 +62,7 @@ pub async fn authenticate_device_owner(reason: Option<String>) -> Result<bool, S
         Ok(success)
     }
 
-    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    #[cfg(not(target_os = "ios"))]
     {
         let _ = reason;
         Ok(false)
@@ -77,14 +77,14 @@ mod tests {
     fn check_biometrics_returns_valid_info() {
         let info = tauri::async_runtime::block_on(check_biometrics_available())
             .expect("query succeeds");
-        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        #[cfg(target_os = "ios")]
         {
             assert!(matches!(
                 info.biometry_type.as_str(),
                 "touch_id" | "face_id" | "optic_id" | "system_password" | "none"
             ));
         }
-        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+        #[cfg(not(target_os = "ios"))]
         {
             assert_eq!(info.biometry_type, "none");
         }

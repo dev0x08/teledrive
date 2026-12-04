@@ -169,26 +169,11 @@
       "deleted_other": "{{count}} removed from disk"
     },
     "progressHint": "See the progress panel in the bottom-right corner.",
-    "autoDelete": {
-      "title": "Delete from disk after backup",
-      "description": "After each backup, files from your backup folders that are safely in Telegram are deleted from this computer. Only files inside the folders listed above are affected, and a file edited after its upload is kept until it is backed up again.",
-      "activeWarning": "On: backed-up files are being removed from this computer. Restore them from TeleDrive when needed.",
-      "confirmTitle": "Delete backed-up files from this computer?",
-      "confirmBody": "From the next backup on, every file in these folders that is already in Telegram will be deleted from your disk. This cannot be undone from TeleDrive's side: the only copy left will be the one in Telegram.",
-      "confirm": "Turn on and delete",
-      "cancel": "Cancel"
-    },
     "waitingTelegram": "Waiting for Telegram until {{time}} ({{remaining}} left). The backup resumes on its own.",
     "manifestCorrupt": "This device's backup record is damaged, so backups are paused.",
     "rebuildManifest": "Rebuild from Telegram",
     "rebuildManifestDone": "Backup record rebuilt. Files already in Telegram will be re-linked, not uploaded again.",
     "rebuildManifestFailed": "Could not rebuild the backup record.",
-    "watch": {
-      "error": "Folder monitoring is not working. Changes will be picked up by the periodic scan.",
-      "degraded_one": "{{count}} folder is not being monitored (missing or inaccessible). Trying again every 5 minutes.",
-      "degraded_other": "{{count}} folders are not being monitored (missing or inaccessible). Trying again every 5 minutes.",
-      "nextRetry": "Some files failed. Next automatic retry at {{time}}."
-    },
     "cancel": "Cancel",
     "running": "Backing up…",
     "runNow": "Run backup now",
@@ -201,13 +186,6 @@
       "maxExcludes_other": "At most {{count}} exclude patterns.",
       "pickerFailed": "Could not open folder picker",
       "noFolders": "Pick at least one source folder first"
-    },
-    "androidPermission": {
-      "title": "Android storage access required",
-      "description": "Allow TeleDrive to read shared device folders (Photos, Downloads, Documents) before running backup sync.",
-      "grant": "Grant storage access",
-      "settingsOpened": "Enable 'All files access' for TeleDrive, then return to start sync.",
-      "prompted": "Allow storage access when prompted to start syncing your folders."
     }
   },
   "appearance": {
@@ -380,7 +358,7 @@
     "description": "Learn more about the application, updates, and open-source project.",
     "logoAlt": "TeleDrive Logo",
     "tagline": "Virtual cloud storage client backed by Telegram",
-    "summary": "TeleDrive is an open-source, cross-platform cloud drive client powered by Telegram. It maps your file storage to a private Telegram channel and organizes your files into a virtual hierarchical drive with fast search, preview, and real-time synchronization.",
+    "summary": "TeleDrive is an open-source iOS file manager powered by Telegram. It maps your file storage to a private Telegram channel and organizes your files into a virtual hierarchical drive with fast search, preview, and real-time synchronization.",
     "starOnGithub": "Star on GitHub",
     "githubRepository": "GitHub Repository",
     "reportIssue": "Report an Issue",
@@ -467,7 +445,7 @@
     "methodHeader": "Unlock Method",
     "methods": {
       "biometricTitle": "Device Password & Biometrics",
-      "biometricDesc": "Unlock using Touch ID, Face ID, Windows Hello, or your computer login password. No new password to memorize.",
+      "biometricDesc": "Unlock with Face ID, Touch ID, or your device passcode.",
       "biometricRecommended": "Recommended",
       "customTitle": "Custom TeleDrive Passcode",
       "customDesc": "Set a dedicated 6- or 8-digit PIN or alphanumeric password for TeleDrive.",
@@ -525,7 +503,6 @@
       "lockedBadge": "Locked",
       "touchId": "Unlock with Touch ID",
       "faceId": "Unlock with Face ID",
-      "windowsHello": "Unlock with Windows Hello",
       "deviceCreds": "Unlock with Device Password",
       "biometricHint": "Touch your fingerprint sensor or enter your device password.",
       "enterPassphrase": "Enter master passphrase",
@@ -619,31 +596,6 @@
       "cloudVaultSynced": "Vault synchronized",
       "cloudVaultSyncFailed": "Sync failed. Local data is retained; retry or check your password and channel.",
       "cloudVaultProgress": "Syncing {{done}}/{{total}} files"
-    }
-  },
-  "general": {
-    "title": "General",
-    "description": "Configure how TeleDrive starts with your computer and runs in the system tray.",
-    "startup": {
-      "title": "Startup & System Tray",
-      "description": "Control login autostart and background tray behavior independently.",
-      "launchAtLogin": {
-        "title": "Launch at login",
-        "description": "Automatically start TeleDrive when you sign in so scheduled device backups and folder sync stay active."
-      },
-      "startMinimized": {
-        "title": "Start minimized to tray",
-        "description": "Keep the main window hidden in the system tray when TeleDrive launches instead of interrupting your desktop."
-      }
-    },
-    "callout": "<strong>Background Tray Operation:</strong> When TeleDrive starts silently, it remains active in your system tray with scheduled backups and sync running. Click the tray icon or launch TeleDrive again to bring the window forward.",
-    "toasts": {
-      "launchAtLoginEnabled": "TeleDrive will launch automatically at login.",
-      "launchAtLoginDisabled": "Removed TeleDrive from login startup.",
-      "launchAtLoginFailed": "Could not update launch at login setting.",
-      "startMinimizedEnabled": "TeleDrive will start minimized in the system tray.",
-      "startMinimizedDisabled": "TeleDrive will open the main window on startup.",
-      "startMinimizedFailed": "Could not update startup window setting."
     }
   }
 }

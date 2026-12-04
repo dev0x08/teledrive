@@ -20,7 +20,6 @@ const h = vi.hoisted(() => ({
   backend: null as MemoryBackend | null,
   /** Message ids Telegram reports as existing; null = none. */
   liveIds: null as Set<number> | null,
-  platform: "desktop" as "desktop" | "android" | "ios",
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -55,11 +54,6 @@ vi.mock("../../secure/vault", () => ({
 vi.mock("../../runtime/bridge", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   isWebRuntime: () => false,
-}));
-vi.mock("@/lib/platform", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  isMobilePlatform: () => h.platform !== "desktop",
-  getPlatform: () => h.platform,
 }));
 vi.mock("../../secure/deviceInfo", () => ({
   detectOS: () => "macos",
@@ -122,7 +116,6 @@ async function seed(entries: Record<string, ManifestEntryV2>, extra: Record<stri
 beforeEach(() => {
   resetBackupTestState();
   h.liveIds = null;
-  h.platform = "desktop";
   vi.unstubAllGlobals();
   h.backend = createMemoryBackend();
   walkMock.mockReset();
@@ -138,7 +131,6 @@ beforeEach(() => {
   useAuthStore.setState({ phoneNumber: "+111", isAuthenticated: true });
   useLicenseStore.setState({
     backupFolders: { paths: [ROOT], excludes: [] },
-    autoDeleteAfterBackup: false,
     license: {
       id: "local",
       plan: "PRO",
@@ -476,102 +468,7 @@ describe("backup runner", () => {
     expect(deleted.sort((a, b) => a - b)).toEqual([10, 12]);
   });
 
-  describe("delete from disk after backup", () => {
-    const FOLDER = "/TeleDrive Backups/Test Mac/root";
-    const deleteCalls = () =>
-      vi
-        .mocked(h.backend!.invoke)
-        .mock.calls.filter(([command]) => command === "delete_backed_up_files");
-
-    async function seedBackedUp() {
-      uploadMock.mockImplementation(async () => ({ message: { id: ++uploadId }, hash: "uploaded-hash" } as any));
-      await seed({
-        [`${ROOT}/same.txt`]: { mtimeMs: 1000, size: 10, messageId: 10, folderPath: FOLDER, uploadedAt: new Date(1).toISOString(), hash: "verified-hash" },
-        [`${ROOT}/edited.txt`]: { mtimeMs: 1, size: 10, messageId: 11, folderPath: FOLDER, uploadedAt: new Date(1).toISOString(), hash: "verified-hash" },
-        [`${ROOT}/gone.txt`]: { mtimeMs: 1000, size: 10, messageId: 12, folderPath: FOLDER, uploadedAt: new Date(1).toISOString(), hash: "verified-hash" },
-      });
-      useFileStore.setState({
-        files: [10, 11, 12].map((id) =>
-          makeTeleFile(`backup_${id}`, { messageId: id, channelId: CHANNEL, folderPath: FOLDER }),
-        ),
-      });
-      walkMock.mockResolvedValue(
-        walk([
-          { relPath: "same.txt" },
-          { relPath: "edited.txt", mtimeMs: 2000 }, // changed: uploaded this run as id 1
-          { relPath: "gone.txt" },
-          { relPath: "new.txt" }, // new: uploaded this run as id 2
-        ]),
-      );
-    }
-
-    it("keeps a local file whose existing backup has no content hash", async () => {
-      useLicenseStore.setState({ autoDeleteAfterBackup: true });
-      await seed({
-        [`${ROOT}/same.txt`]: { mtimeMs: 1000, size: 10, messageId: 10, folderPath: FOLDER, uploadedAt: new Date(1).toISOString() },
-      });
-      useFileStore.setState({
-        files: [makeTeleFile("backup_10", { messageId: 10, channelId: CHANNEL, folderPath: FOLDER })],
-      });
-      walkMock.mockResolvedValue(walk([{ relPath: "same.txt" }]));
-      h.liveIds = new Set([10]);
-
-      const result = await runBackup({ triggeredBy: "manual" });
-
-      expect(result.filesDeleted).toBe(0);
-      expect(deleteCalls()).toHaveLength(0);
-    });
-
-    it("is off by default", async () => {
-      await seedBackedUp();
-      h.liveIds = new Set([1, 2, 10, 11, 12]);
-
-      const result = await runBackup({ triggeredBy: "manual" });
-
-      expect(result.filesDeleted).toBe(0);
-      expect(deleteCalls()).toHaveLength(0);
-    });
-
-    it("deletes only files whose current content is confirmed in Telegram", async () => {
-      useLicenseStore.setState({ autoDeleteAfterBackup: true });
-      await seedBackedUp();
-      // Message 12 no longer exists in the channel.
-      h.liveIds = new Set([1, 2, 10, 11]);
-
-      const result = await runBackup({ triggeredBy: "manual" });
-
-      const [[, args]] = deleteCalls() as unknown as [[string, { roots: string[]; files: { path: string }[] }]];
-      expect(args.roots).toEqual([ROOT]);
-      expect(args.files.map((f) => f.path).sort()).toEqual(
-        [`${ROOT}/edited.txt`, `${ROOT}/new.txt`, `${ROOT}/same.txt`],
-      );
-      expect(result.filesDeleted).toBe(3);
-    });
-
-    it("deletes nothing when the index could not be saved to Telegram", async () => {
-      useLicenseStore.setState({ autoDeleteAfterBackup: true });
-      await seedBackedUp();
-      h.liveIds = new Set([1, 2, 10, 11, 12]);
-      saveMock.mockRejectedValue(new Error("network down"));
-
-      const result = await runBackup({ triggeredBy: "manual" });
-
-      expect(deleteCalls()).toHaveLength(0);
-      expect(result.filesDeleted).toBe(0);
-    });
-
-    it("deletes nothing when Telegram cannot confirm the copies", async () => {
-      useLicenseStore.setState({ autoDeleteAfterBackup: true });
-      await seedBackedUp();
-      h.liveIds = null;
-
-      await runBackup({ triggeredBy: "manual" });
-
-      expect(deleteCalls()).toHaveLength(0);
-    });
-  });
-
-  describe("walk failure diagnostics and Android storage access", () => {
+  describe("walk failure diagnostics", () => {
     it("surfaces permission error details when every configured folder is unreadable", async () => {
       walkMock.mockResolvedValue(
         walk([], {
@@ -588,56 +485,5 @@ describe("backup runner", () => {
       expect(result.error).toBe("messages:backup.errors.permissionDenied");
     });
 
-    it("fails fast on Android when shared storage access has not been granted", async () => {
-      h.platform = "android";
-      vi.stubGlobal("window", {
-        TeleDriveAndroidStorage: {
-          hasBackupStoragePermission: () => false,
-        },
-      });
-      useLicenseStore.setState({
-        backupFolders: { paths: ["/storage/emulated/0/DCIM/Camera"], excludes: [] },
-      });
-
-      const result = await runBackup({ triggeredBy: "manual" });
-
-      expect(result.status).toBe("failed");
-      expect(result.error).toBe("messages:backup.errors.androidStoragePermission");
-      expect(result.missingFolders).toEqual(["/storage/emulated/0/DCIM/Camera"]);
-      expect(walkMock).not.toHaveBeenCalled();
-    });
-
-    it("proceeds with folder walk on Android once storage access is granted", async () => {
-      h.platform = "android";
-      vi.stubGlobal("window", {
-        TeleDriveAndroidStorage: {
-          hasBackupStoragePermission: () => true,
-        },
-      });
-      const androidFolder = "/storage/emulated/0/DCIM/Camera";
-      useLicenseStore.setState({
-        backupFolders: { paths: [androidFolder], excludes: [] },
-      });
-      walkMock.mockResolvedValue({
-        files: [
-          {
-            absPath: `${androidFolder}/IMG_001.jpg`,
-            relPath: "IMG_001.jpg",
-            size: 1024,
-            mtimeMs: 1000,
-          },
-        ],
-        roots: [{ path: androidFolder, status: "ok", skipped: 0 }],
-        cancelled: false,
-        complete: true,
-        errors: [],
-      } as any);
-
-      const result = await runBackup({ triggeredBy: "manual" });
-
-      expect(walkMock).toHaveBeenCalledTimes(1);
-      expect(result.status).toBe("success");
-      expect(result.filesUploaded).toBe(1);
-    });
   });
 });

@@ -20,7 +20,7 @@ body:
     attributes:
       label: Environment
       description: TeleDrive version and operating system (if relevant).
-      placeholder: v0.1.4 on macOS / Windows
+      placeholder: TeleDrive 0.1.0 on iPhone or iPad
   - type: textarea
     id: context
     attributes:

@@ -1,20 +1,8 @@
 import { logger } from "@/lib/logger";
-import { getPlatform } from "@/lib/platform";
-import { isMac, isWindows, isLinux } from "@/lib/os";
 
-export const GITHUB_REPO = "senapati484/teledrive";
+export const GITHUB_REPO = "dev0x08/teledrive";
 export const GITHUB_API_LATEST_RELEASE = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
 export const GITHUB_RELEASES_URL = `https://github.com/${GITHUB_REPO}/releases`;
-export const SOURCEFORGE_PROJECT = "teledrive";
-export const SOURCEFORGE_BASE_URL = `https://sourceforge.net/projects/${SOURCEFORGE_PROJECT}/files`;
-export const SOURCEFORGE_RSS_URL = `https://sourceforge.net/projects/${SOURCEFORGE_PROJECT}/rss?path=/`;
-
-export interface PlatformDownloadInfo {
-  platformId: "macos" | "windows" | "linux" | "android" | "ios" | "unknown";
-  platformName: string;
-  fileName: string;
-  downloadUrl: string;
-}
 
 export interface UpdateCheckResult {
   success: boolean;
@@ -25,7 +13,6 @@ export interface UpdateCheckResult {
   releaseNotes: string;
   publishedAt?: string;
   githubReleaseUrl: string;
-  sourceforgeUrl: string;
   platformDownloadUrl: string;
   platformName: string;
   error?: string;
@@ -69,168 +56,61 @@ export function compareVersions(v1: string, v2: string): number {
   return 0;
 }
 
-/**
- * Detects client OS and architecture to construct the direct SourceForge and GitHub deliverable URLs.
- */
-export function getPlatformDownloadInfo(versionTag: string): PlatformDownloadInfo {
-  const tag = versionTag.startsWith("v") ? versionTag : `v${versionTag}`;
-  const runtimePlatform = getPlatform();
-
-  if (runtimePlatform === "android") {
-    return {
-      platformId: "android",
-      platformName: "Android (.apk)",
-      fileName: "teledrive.apk",
-      downloadUrl: `${SOURCEFORGE_BASE_URL}/${tag}/teledrive.apk/download`,
-    };
-  }
-
-  if (runtimePlatform === "ios") {
-    return {
-      platformId: "ios",
-      platformName: "iOS (.ipa)",
-      fileName: "teledrive.ipa",
-      downloadUrl: `${SOURCEFORGE_BASE_URL}/${tag}/teledrive.ipa/download`,
-    };
-  }
-
-  if (isMac()) {
-    return {
-      platformId: "macos",
-      platformName: "macOS (.dmg)",
-      fileName: "teledrive.dmg",
-      downloadUrl: `${SOURCEFORGE_BASE_URL}/${tag}/teledrive.dmg/download`,
-    };
-  }
-
-  if (isWindows()) {
-    return {
-      platformId: "windows",
-      platformName: "Windows (.exe)",
-      fileName: "teledrive-setup.exe",
-      downloadUrl: `${SOURCEFORGE_BASE_URL}/${tag}/teledrive-setup.exe/download`,
-    };
-  }
-
-  if (isLinux()) {
-    return {
-      platformId: "linux",
-      platformName: "Linux (.AppImage)",
-      fileName: "teledrive.AppImage",
-      downloadUrl: `${SOURCEFORGE_BASE_URL}/${tag}/teledrive.AppImage/download`,
-    };
-  }
-
-  // Fallback to SourceForge directory
-  return {
-    platformId: "unknown",
-    platformName: "Direct Download",
-    fileName: "",
-    downloadUrl: `${SOURCEFORGE_BASE_URL}/${tag}/`,
-  };
-}
-
-/**
- * Checks for available TeleDrive updates by querying GitHub Releases API
- * with automatic fallback to SourceForge release feeds.
- */
+/** Checks the latest published TeleDrive release on GitHub. */
 export async function checkForUpdates(
   currentVersion: string,
-  fetchFn: typeof fetch = globalThis.fetch
+  fetchFn: typeof fetch = globalThis.fetch,
 ): Promise<UpdateCheckResult> {
-  const cleanCurrent = currentVersion.replace(/^v/i, "").trim();
-
-  // 1. Primary: Attempt GitHub Releases API
+  const current = currentVersion.trim().replace(/^v/i, "");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 6000);
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 6000);
-
-    const res = await fetchFn(GITHUB_API_LATEST_RELEASE, {
+    const response = await fetchFn(GITHUB_API_LATEST_RELEASE, {
       signal: controller.signal,
-      headers: {
-        Accept: "application/vnd.github.v3+json",
-      },
+      headers: { Accept: "application/vnd.github+json" },
     });
-    clearTimeout(timeout);
-
-    if (res.ok) {
-      const data = await res.json();
-      const rawTag = (data.tag_name || "").trim();
-      const cleanLatest = rawTag.replace(/^v/i, "");
-
-      if (cleanLatest) {
-        const hasUpdate = compareVersions(cleanLatest, cleanCurrent) > 0;
-        const platformInfo = getPlatformDownloadInfo(rawTag);
-
+    if (response.ok) {
+      const release = await response.json();
+      const tag = typeof release.tag_name === "string" ? release.tag_name.trim() : "";
+      if (/^v?\d+\.\d+\.\d+(?:-[\w.-]+)?$/i.test(tag)) {
+        const latest = tag.replace(/^v/i, "");
+        const releaseUrl = `${GITHUB_RELEASES_URL}/tag/${tag}`;
+        const assets: Array<{ name?: unknown; browser_download_url?: unknown }> = Array.isArray(release.assets) ? release.assets : [];
+        const packageAsset = assets.find((asset) =>
+          typeof asset?.name === "string" && /(?:\.ipa|-esign\.zip)$/i.test(asset.name) &&
+          typeof asset.browser_download_url === "string" &&
+          asset.browser_download_url.startsWith(`${GITHUB_RELEASES_URL}/download/`),
+        );
         return {
           success: true,
-          hasUpdate,
-          currentVersion: cleanCurrent,
-          latestVersion: cleanLatest,
-          releaseName: data.name || `TeleDrive ${rawTag}`,
-          releaseNotes: data.body || "",
-          publishedAt: data.published_at || data.created_at,
-          githubReleaseUrl: data.html_url || `${GITHUB_RELEASES_URL}/tag/${rawTag}`,
-          sourceforgeUrl: `${SOURCEFORGE_BASE_URL}/${rawTag}/`,
-          platformDownloadUrl: platformInfo.downloadUrl,
-          platformName: platformInfo.platformName,
+          hasUpdate: compareVersions(latest, current) > 0,
+          currentVersion: current,
+          latestVersion: latest,
+          releaseName: release.name || `TeleDrive ${tag}`,
+          releaseNotes: release.body || "",
+          publishedAt: release.published_at || release.created_at,
+          githubReleaseUrl: releaseUrl,
+          platformDownloadUrl: typeof packageAsset?.browser_download_url === "string" ? packageAsset.browser_download_url : releaseUrl,
+          platformName: "iOS",
         };
       }
     }
-  } catch (err: any) {
-    logger.warn("[UpdateChecker] GitHub API check failed, falling back to SourceForge RSS:", err?.message || err);
-  }
-
-  // 2. Secondary Fallback: Attempt SourceForge RSS feed
-  try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 6000);
-
-    const res = await fetchFn(SOURCEFORGE_RSS_URL, {
-      signal: controller.signal,
-    });
+  } catch (error) {
+    logger.warn("[UpdateChecker] GitHub release check failed:", error);
+  } finally {
     clearTimeout(timeout);
-
-    if (res.ok) {
-      const text = await res.text();
-      // Match folder pattern like `/v0.1.4/` or `/v0.1.5/`
-      const match = text.match(/\/v?(\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?)\//);
-      if (match && match[1]) {
-        const cleanLatest = match[1];
-        const rawTag = `v${cleanLatest}`;
-        const hasUpdate = compareVersions(cleanLatest, cleanCurrent) > 0;
-        const platformInfo = getPlatformDownloadInfo(rawTag);
-
-        return {
-          success: true,
-          hasUpdate,
-          currentVersion: cleanCurrent,
-          latestVersion: cleanLatest,
-          releaseName: `TeleDrive ${rawTag}`,
-          releaseNotes: `New release ${rawTag} available on SourceForge and GitHub.`,
-          githubReleaseUrl: `${GITHUB_RELEASES_URL}/tag/${rawTag}`,
-          sourceforgeUrl: `${SOURCEFORGE_BASE_URL}/${rawTag}/`,
-          platformDownloadUrl: platformInfo.downloadUrl,
-          platformName: platformInfo.platformName,
-        };
-      }
-    }
-  } catch (err: any) {
-    logger.error("[UpdateChecker] SourceForge fallback check also failed:", err?.message || err);
   }
 
-  // If both failed, return graceful failure
   return {
     success: false,
     hasUpdate: false,
-    currentVersion: cleanCurrent,
-    latestVersion: cleanCurrent,
+    currentVersion: current,
+    latestVersion: current,
     releaseName: "",
     releaseNotes: "",
     githubReleaseUrl: GITHUB_RELEASES_URL,
-    sourceforgeUrl: SOURCEFORGE_BASE_URL,
     platformDownloadUrl: GITHUB_RELEASES_URL,
-    platformName: "Releases",
-    error: "Unable to reach update servers. Please check your internet connection.",
+    platformName: "iOS",
+    error: "Unable to check GitHub for updates.",
   };
 }

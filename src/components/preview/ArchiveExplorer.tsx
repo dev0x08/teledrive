@@ -30,7 +30,6 @@ import {
   ArchiveEntryInfo,
   extractDocumentPreview,
 } from "@/lib/files/richPreviewExtractors";
-import { getPlatform } from "@/lib/platform";
 import { isWebRuntime, triggerBrowserBlobDownload } from "@/lib/runtime/bridge";
 import { saveBinaryFile } from "@/lib/storage/safeFileWriter";
 
@@ -196,7 +195,7 @@ export function ArchiveExplorer({
     const baseName = (entry.path.split("/").pop() || "extracted.bin").replace(/[/\\?%*:|"<>]/g, "_");
     try {
       const bytes = entry.extract();
-      if (isWebRuntime() || getPlatform() === "android") {
+      if (isWebRuntime()) {
         const copy = new Uint8Array(bytes.length);
         copy.set(bytes);
         triggerBrowserBlobDownload(new Blob([copy.buffer]), baseName);

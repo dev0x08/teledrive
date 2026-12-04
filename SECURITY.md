@@ -19,7 +19,7 @@ If you discover a security vulnerability in TeleDrive:
 
 1. **Do not create a public issue.** Please do not report security-sensitive issues or vulnerabilities through public GitHub issues or public chat.
 2. **Submit via GitHub Private Vulnerability Reporting:**
-   - Go to the [Security Advisories](https://github.com/senapati484/teledrive/security/advisories) tab of this repository.
+   - Go to the [Security Advisories](https://github.com/dev0x08/teledrive/security/advisories) tab of this repository.
    - Click **"Report a vulnerability"** to open a private advisory draft.
 3. **Alternative Contact:**
    - If you cannot use GitHub Security Advisories, send an email to [sayansenapati2544@gmail.com](mailto:sayansenapati2544@gmail.com) with the subject `[TeleDrive Security Vulnerability]`.
@@ -31,7 +31,7 @@ Please provide as much information as possible to help us reproduce and fix the 
 - Type of vulnerability (e.g., token leakage, path traversal, injection, cryptographic flaw, memory safety)
 - Full step-by-step instructions to reproduce the issue
 - Proof of Concept (PoC) code, scripts, or network request samples (if applicable)
-- Affected platforms or configurations (macOS, Windows, Linux, Android, iOS)
+- Affected platforms or configurations (device model and iOS or iPadOS version)
 - Any proposed remediation or patches
 
 ### Response Process

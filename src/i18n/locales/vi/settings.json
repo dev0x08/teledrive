@@ -169,26 +169,11 @@
       "deleted_other": "{{count}} đã xóa khỏi thiết bị"
     },
     "progressHint": "Xem bảng tiến trình ở góc dưới bên phải.",
-    "autoDelete": {
-      "title": "Xóa khỏi thiết bị sau khi sao lưu",
-      "description": "Sau mỗi lần sao lưu, các tệp trong thư mục sao lưu đã được lưu an toàn trên Telegram sẽ bị xóa khỏi máy tính này. Chỉ các tệp trong những thư mục liệt kê ở trên bị ảnh hưởng; tệp được chỉnh sửa sau khi tải lên sẽ được giữ lại cho đến khi sao lưu lại.",
-      "activeWarning": "Đang bật: các tệp đã sao lưu sẽ bị xóa khỏi máy tính này. Khôi phục từ TeleDrive khi cần.",
-      "confirmTitle": "Xóa các tệp đã sao lưu khỏi máy tính này?",
-      "confirmBody": "Từ lần sao lưu tiếp theo, mọi tệp trong các thư mục này đã có trên Telegram sẽ bị xóa khỏi ổ đĩa. Không thể hoàn tác từ TeleDrive: bản sao duy nhất còn lại sẽ nằm trên Telegram.",
-      "confirm": "Bật và xóa",
-      "cancel": "Hủy"
-    },
     "waitingTelegram": "Đang chờ Telegram đến {{time}} (còn {{remaining}}). Sao lưu sẽ tự tiếp tục.",
     "manifestCorrupt": "Bản ghi sao lưu của thiết bị này bị hỏng nên sao lưu đang tạm dừng.",
     "rebuildManifest": "Tạo lại từ Telegram",
     "rebuildManifestDone": "Đã tạo lại bản ghi sao lưu. Các tệp đã có trên Telegram sẽ được liên kết lại thay vì tải lên lại.",
     "rebuildManifestFailed": "Không thể tạo lại bản ghi sao lưu.",
-    "watch": {
-      "error": "Theo dõi thư mục không hoạt động. Các thay đổi sẽ được phát hiện khi quét định kỳ.",
-      "degraded_one": "{{count}} thư mục không được theo dõi (bị thiếu hoặc không thể truy cập). Thử lại mỗi 5 phút.",
-      "degraded_other": "{{count}} thư mục không được theo dõi (bị thiếu hoặc không thể truy cập). Thử lại mỗi 5 phút.",
-      "nextRetry": "Một số tệp thất bại. Lần thử lại tự động tiếp theo lúc {{time}}."
-    },
     "cancel": "Hủy",
     "running": "Đang sao lưu…",
     "runNow": "Sao lưu ngay",
@@ -201,13 +186,6 @@
       "maxExcludes_other": "Tối đa {{count}} mẫu loại trừ.",
       "pickerFailed": "Không thể mở trình chọn thư mục",
       "noFolders": "Hãy chọn ít nhất một thư mục nguồn trước"
-    },
-    "androidPermission": {
-      "title": "Cần quyền truy cập bộ nhớ Android",
-      "description": "Cho phép TeleDrive đọc thư mục dùng chung trên thiết bị (Ảnh, Tải xuống, Tài liệu) trước khi đồng bộ sao lưu.",
-      "grant": "Cấp quyền truy cập bộ nhớ",
-      "settingsOpened": "Bật 'Truy cập mọi tệp' cho TeleDrive, sau đó quay lại để bắt đầu đồng bộ.",
-      "prompted": "Cho phép truy cập bộ nhớ khi được hỏi để bắt đầu đồng bộ thư mục."
     }
   },
   "appearance": {
@@ -467,7 +445,7 @@
     "methodHeader": "Phương thức mở khóa",
     "methods": {
       "biometricTitle": "Mật khẩu thiết bị và sinh trắc học",
-      "biometricDesc": "Mở khóa bằng Touch ID, Face ID, Windows Hello hoặc mật khẩu đăng nhập máy tính. Không cần nhớ mật khẩu mới.",
+      "biometricDesc": "Mở khóa bằng Face ID, Touch ID hoặc mật mã thiết bị.",
       "biometricRecommended": "Khuyên dùng",
       "customTitle": "Mật mã TeleDrive riêng",
       "customDesc": "Thiết lập PIN 6 hoặc 8 chữ số hoặc mật khẩu chữ và số dành riêng cho TeleDrive.",
@@ -525,7 +503,6 @@
       "lockedBadge": "Đã khóa",
       "touchId": "Mở khóa bằng Touch ID",
       "faceId": "Mở khóa bằng Face ID",
-      "windowsHello": "Mở khóa bằng Windows Hello",
       "deviceCreds": "Mở khóa bằng mật khẩu thiết bị",
       "biometricHint": "Chạm cảm biến vân tay hoặc nhập mật khẩu thiết bị.",
       "enterPassphrase": "Nhập cụm mật khẩu chính",
@@ -619,31 +596,6 @@
       "cloudVaultSynced": "Đã đồng bộ két sắt",
       "cloudVaultSyncFailed": "Chưa đồng bộ được. Dữ liệu cục bộ được giữ lại; hãy thử lại hoặc kiểm tra mật khẩu và kênh.",
       "cloudVaultProgress": "Đang đồng bộ {{done}}/{{total}} tệp"
-    }
-  },
-  "general": {
-    "title": "Cài đặt chung",
-    "description": "Cấu hình cách TeleDrive khởi động cùng máy tính và chạy trong khay hệ thống.",
-    "startup": {
-      "title": "Khởi động và khay hệ thống",
-      "description": "Điều khiển riêng việc tự khởi động khi đăng nhập và hoạt động nền trong khay hệ thống.",
-      "launchAtLogin": {
-        "title": "Khởi động khi đăng nhập",
-        "description": "Tự động khởi động TeleDrive khi bạn đăng nhập để sao lưu theo lịch và đồng bộ thư mục luôn hoạt động."
-      },
-      "startMinimized": {
-        "title": "Khởi động thu nhỏ vào khay",
-        "description": "Ẩn cửa sổ chính trong khay hệ thống khi TeleDrive khởi động để không làm gián đoạn công việc."
-      }
-    },
-    "callout": "<strong>Hoạt động nền trong khay:</strong> Khi TeleDrive khởi động ẩn, ứng dụng vẫn hoạt động trong khay hệ thống với sao lưu theo lịch và đồng bộ đang chạy. Nhấn biểu tượng khay hoặc mở lại TeleDrive để hiển thị cửa sổ.",
-    "toasts": {
-      "launchAtLoginEnabled": "TeleDrive sẽ tự động khởi động khi đăng nhập.",
-      "launchAtLoginDisabled": "Đã bỏ TeleDrive khỏi danh sách khởi động khi đăng nhập.",
-      "launchAtLoginFailed": "Không thể cập nhật cài đặt khởi động khi đăng nhập.",
-      "startMinimizedEnabled": "TeleDrive sẽ khởi động thu nhỏ trong khay hệ thống.",
-      "startMinimizedDisabled": "TeleDrive sẽ mở cửa sổ chính khi khởi động.",
-      "startMinimizedFailed": "Không thể cập nhật cài đặt cửa sổ khởi động."
     }
   }
 }

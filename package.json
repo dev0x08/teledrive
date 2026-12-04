@@ -2,12 +2,12 @@
   "name": "teledrive",
   "private": true,
   "version": "0.1.0",
-  "description": "A modern, cross-platform, zero-overhead cloud storage application that transforms a private Telegram channel into your own unlimited personal drive",
+  "description": "An iOS file manager backed by a private Telegram channel",
   "author": "Sayan Senapati <sayansenapati2544@gmail.com>",
   "homepage": "https://www.teledrive.space",
   "repository": {
     "type": "git",
-    "url": "https://github.com/senapati484/teledrive.git"
+    "url": "https://github.com/dev0x08/teledrive.git"
   },
   "license": "GPL-3.0-or-later",
   "type": "module",
@@ -17,17 +17,11 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "build:dmg": "bash release-dist/build_dmg.sh",
-    "build:exe": "node scripts/build-exe.cjs",
-    "build:linux": "tauri build --bundles deb,appimage,rpm",
-    "dist": "node scripts/organize-distribution.cjs",
     "postinstall": "node scripts/patch-telegram.cjs",
-    "android:dev": "node scripts/android-wrapper.cjs dev",
-    "android:build": "node scripts/android-wrapper.cjs build",
-    "android:init": "tauri android init",
     "ios:dev": "tauri ios dev",
     "ios:build": "tauri ios build",
-    "ios:init": "tauri ios init"
+    "ios:init": "tauri ios init",
+    "ios:esign": "bash scripts/build-ios-esign.sh"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
@@ -56,8 +50,6 @@
     "@tauri-apps/plugin-dialog": "^2.8.4",
     "@tauri-apps/plugin-fs": "^2.7.1",
     "@tauri-apps/plugin-opener": "^2.7.3",
-    "@tauri-apps/plugin-process": "^2.4.0",
-    "@tauri-apps/plugin-shell": "^2.6.0",
     "@tauri-apps/plugin-stronghold": "^2.4.0",
     "@types/marked": "^5.0.2",
     "big-integer": "^1.6.52",

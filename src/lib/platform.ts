@@ -1,14 +1,14 @@
 /**
- * Platform detection utilities for Tauri 2 mobile + desktop.
+ * Platform detection utilities for iOS and the browser development preview.
  *
  * Usage:
  *   import { getPlatform, isMobilePlatform, isTouchDevice } from '@/lib/platform';
  *
- *   const p = getPlatform();        // 'android' | 'ios' | 'desktop'
- *   const mobile = isMobilePlatform(); // true on Android / iOS
+ *   const p = getPlatform();        // 'ios' | 'desktop'
+ *   const mobile = isMobilePlatform(); // true on iOS
  */
 
-export type AppPlatform = "desktop" | "android" | "ios";
+export type AppPlatform = "desktop" | "ios";
 
 let _platform: AppPlatform | null = null;
 
@@ -21,10 +21,6 @@ export function detectPlatform(): AppPlatform {
   }
 
   const ua = window.navigator.userAgent.toLowerCase();
-
-  if (/android/.test(ua)) {
-    return "android";
-  }
 
   if (/iphone|ipad|ipod/.test(ua)) {
     return "ios";
@@ -43,7 +39,7 @@ export function detectPlatform(): AppPlatform {
 }
 
 /**
- * Returns the current platform ('android' | 'ios' | 'desktop').
+ * Returns the current platform ('ios' | 'desktop').
  */
 export function getPlatform(): AppPlatform {
   if (_platform === null) {
@@ -53,11 +49,10 @@ export function getPlatform(): AppPlatform {
 }
 
 /**
- * Returns true if running on a mobile OS (Android or iOS/iPadOS).
+ * Returns true if running on iOS/iPadOS.
  */
 export function isMobilePlatform(): boolean {
-  const p = getPlatform();
-  return p === "android" || p === "ios";
+  return getPlatform() === "ios";
 }
 
 /**
@@ -73,7 +68,7 @@ export async function initPlatform(): Promise<void> {
   if (typeof document !== "undefined") {
     const root = document.documentElement;
     root.classList.add(`platform-${p}`);
-    if (p === "android" || p === "ios") {
+    if (p === "ios") {
       root.classList.add("platform-mobile");
       root.style.setProperty("--safe-area-top", "max(env(safe-area-inset-top, 0px), 24px)");
       root.style.setProperty("--safe-area-bottom", "max(env(safe-area-inset-bottom, 0px), 16px)");

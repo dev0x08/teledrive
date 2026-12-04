@@ -5,12 +5,10 @@ import { LogOut } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, ChevronRight, Smartphone, Eye, HardDrive, Info, Shield, Languages, Lock, SlidersHorizontal } from "lucide-react";
+import { ArrowLeft, ChevronRight, Smartphone, Eye, HardDrive, Info, Shield, Languages, Lock } from "lucide-react";
 import { useIsMobile } from "@/hooks/useIsMobile";
-import { isDesktopStartupSupported } from "@/lib/runtime/desktopStartup";
 import { Button } from "@/components/ui/button";
 import TelegramAccountSection from "@/components/settings/TelegramAccountSection";
-import GeneralSection from "@/components/settings/GeneralSection";
 import AppearanceSection from "@/components/settings/AppearanceSection";
 import LanguageSection from "@/components/settings/LanguageSection";
 import StorageSection from "@/components/settings/StorageSection";
@@ -20,7 +18,7 @@ import SecuritySection from "@/components/settings/SecuritySection";
 import AboutSection from "@/components/settings/AboutSection";
 import RecoveryDialog from "@/components/settings/RecoveryDialog";
 
-type SectionType = "history" | "vault" | "account" | "backup" | "security" | "general" | "appearance" | "language" | "storage" | "about";
+type SectionType = "history" | "vault" | "account" | "backup" | "security" | "appearance" | "language" | "storage" | "about";
 
 export default function SettingsPage() {
   const { t } = useTranslation("settings");
@@ -54,16 +52,6 @@ export default function SettingsPage() {
     },
     { id: "history" as const, label: t("security.advanced.securityHistory"), icon: Shield, component: SecurityHistorySection },
     { id: "vault" as const, label: t("security.advanced.vaultTitle"), icon: Lock, component: PrivateVaultSection },
-    ...(isDesktopStartupSupported()
-      ? [
-          {
-            id: "general" as const,
-            label: t("nav.general", "General"),
-            icon: SlidersHorizontal,
-            component: GeneralSection,
-          },
-        ]
-      : []),
     {
       id: "appearance" as const,
       label: t("nav.appearance"),

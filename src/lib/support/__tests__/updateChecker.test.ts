@@ -2,7 +2,6 @@ import { describe, it, expect, vi } from "vitest";
 import {
   compareVersions,
   parseSemver,
-  getPlatformDownloadInfo,
   checkForUpdates,
 } from "../updateChecker";
 
@@ -28,12 +27,6 @@ describe("updateChecker - semver parser & comparison", () => {
     // Equal
     expect(compareVersions("0.1.5", "0.1.5")).toBe(0);
     expect(compareVersions("v0.1.5", "0.1.5")).toBe(0);
-  });
-
-  it("resolves platform download deliverables with valid URLs", () => {
-    const info = getPlatformDownloadInfo("v0.1.4");
-    expect(info.downloadUrl).toContain("sourceforge.net/projects/teledrive/files/v0.1.4/");
-    expect(info.platformName.length).toBeGreaterThan(0);
   });
 
   it("detects updates when latest GitHub release is newer", async () => {
@@ -74,21 +67,16 @@ describe("updateChecker - semver parser & comparison", () => {
     expect(result.latestVersion).toBe("0.1.4");
   });
 
-  it("falls back to SourceForge RSS if GitHub fails", async () => {
-    const mockFetch = vi
-      .fn()
-      // First call (GitHub) fails
-      .mockRejectedValueOnce(new Error("GitHub API rate limit exceeded"))
-      // Second call (SourceForge) succeeds
-      .mockResolvedValueOnce({
-        ok: true,
-        text: async () => `<rss><channel><item><title>/v0.1.7/teledrive.dmg</title></item></channel></rss>`,
-      });
-
-    const result = await checkForUpdates("0.1.5", mockFetch as any);
-    expect(result.success).toBe(true);
-    expect(result.hasUpdate).toBe(true);
-    expect(result.latestVersion).toBe("0.1.7");
+  it("selects an iOS artifact from the project release", async () => {
+    const ipa = "https://github.com/dev0x08/teledrive/releases/download/v0.1.7/TeleDrive.ipa";
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        tag_name: "v0.1.7",
+        assets: [{ name: "TeleDrive.ipa", browser_download_url: ipa }],
+      }),
+    });
+    expect((await checkForUpdates("0.1.0", mockFetch)).platformDownloadUrl).toBe(ipa);
   });
 
   it("handles offline state gracefully", async () => {

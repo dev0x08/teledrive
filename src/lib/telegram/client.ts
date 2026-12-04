@@ -68,13 +68,7 @@ async function connectWithRoute(
   const useNativeTcp = route !== null;
   normalizeStringSessionTransport(stringSession, useNativeTcp);
 
-  const platform = getPlatform();
-  const deviceModel =
-    platform === "android"
-      ? "TeleDrive Android"
-      : platform === "ios"
-      ? "TeleDrive iOS"
-      : "TeleDrive Desktop";
+  const deviceModel = getPlatform() === "ios" ? "TeleDrive iOS" : "TeleDrive Web Preview";
 
   const clientParams: Record<string, any> = {
     connectionRetries: useNativeTcp || fastAttempt ? 2 : 5,

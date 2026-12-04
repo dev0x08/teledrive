@@ -1,8 +1,8 @@
 {
-  "$schema": "../gen/schemas/desktop-schema.json",
+  "$schema": "../gen/schemas/mobile-schema.json",
   "identifier": "mobile",
-  "description": "Capability for Android and iOS mobile",
-  "platforms": ["android", "iOS"],
+  "description": "Capability for TeleDrive on iOS",
+  "platforms": ["iOS"],
   "windows": ["TeleDrive"],
   "permissions": [
     "core:default",

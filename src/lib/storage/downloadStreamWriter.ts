@@ -1,48 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { logger } from "@/lib/logger";
 
-function isContentUri(path: string): boolean {
-  return path.startsWith("content://");
-}
-
-/** Encodes bytes to RFC 4648 base64 with maximum performance and no call stack overflow. */
-export function uint8ToBase64(bytes: Uint8Array): string {
-  if (bytes.byteLength === 0) return "";
-  if (typeof Buffer !== "undefined") {
-    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
-  }
-  const SLICE = 0x8000;
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += SLICE) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + SLICE));
-  }
-  return btoa(binary);
-}
-
-/**
- * Writes one download chunk without keeping the whole file in memory.
- * Local paths use the native temp-file writer (atomic rename on finalize);
- * Android SAF `content://` URIs stream through the native Rust SAF FD pool
- * using compact base64 chunks (avoiding plugin-fs's unsupported `wa`/`wt` modes).
- */
+/** Writes one chunk to the temporary file for this transfer. */
 export async function writeDownloadChunk(
   targetPath: string,
   chunk: Uint8Array,
   append: boolean,
   writeId: string,
 ): Promise<void> {
-  if (isContentUri(targetPath)) {
-    await invoke("write_file_chunk", {
-      path: targetPath,
-      writeId,
-      dataB64: uint8ToBase64(chunk),
-      append,
-      done: false,
-      sync: false,
-    });
-    return;
-  }
-
   await invoke("write_file_chunk", {
     path: targetPath,
     writeId,
@@ -53,7 +18,7 @@ export async function writeDownloadChunk(
   });
 }
 
-/** Commits the temp file or flushes/closes the open Android SAF file descriptor. */
+/** Commits the temporary file to its destination. */
 export async function finalizeDownloadFile(targetPath: string, writeId: string): Promise<void> {
   await invoke("write_file_chunk", {
     path: targetPath,

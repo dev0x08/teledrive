@@ -259,8 +259,6 @@ export function LockScreen() {
       ? t("security.lockScreen.touchId", "Unlock with Touch ID")
       : biometricsType === "face_id"
       ? t("security.lockScreen.faceId", "Unlock with Face ID")
-      : biometricsType === "windows_hello"
-      ? t("security.lockScreen.windowsHello", "Unlock with Windows Hello")
       : t("security.lockScreen.deviceCreds", "Unlock with Device Password");
 
   return (

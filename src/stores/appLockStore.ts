@@ -19,7 +19,7 @@ import {
 
 export interface BiometricInfo {
   available: boolean;
-  biometry_type: "touch_id" | "face_id" | "windows_hello" | "system_password" | "generic_biometric" | "none";
+  biometry_type: "touch_id" | "face_id" | "system_password" | "generic_biometric" | "none";
 }
 
 export interface AppLockStoreState {
