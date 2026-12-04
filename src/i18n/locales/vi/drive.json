@@ -31,10 +31,7 @@
     "synced": "Đã đồng bộ",
     "backupInProgress": "Đang sao lưu",
     "syncing": "Đang đồng bộ",
-    "retry": "Thử lại",
-    "pagination": "Phân trang tệp trong kênh",
-    "previousPage": "Trang trước",
-    "nextPage": "Trang sau"
+    "retry": "Thử lại"
   },
   "dropOverlay": {
     "title": "Thả tệp để tải lên Drive của tôi",
@@ -186,7 +183,10 @@
     "listFailed": "Không tải được danh sách kênh. Các kênh đã lưu vẫn được giữ.",
     "syncFailed": "Chưa cập nhật được tin nhắn mới. Dữ liệu đã quét vẫn được giữ.",
     "scanFailed": "Quét kênh bị gián đoạn. Có thể tiếp tục từ vị trí đã lưu.",
-    "retry": "Thử lại"
+    "retry": "Thử lại",
+    "pagination": "Phân trang tệp trong kênh",
+    "previousPage": "Trang trước",
+    "nextPage": "Trang sau"
   },
   "smart": {
     "allChannels": "Tất cả kênh",
