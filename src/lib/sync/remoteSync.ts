@@ -20,6 +20,9 @@ import {
   loadIndexIncremental,
   loadIndexOutcome,
 } from "../storage/metadataStore";
+import { create } from "zustand";
+import { useAuthStore } from "../../stores/authStore";
+import { useAppLockStore } from "../../stores/appLockStore";
 import { logger } from "@/lib/logger";
 import { withTelegramRetry } from "../telegram/rateLimit";
 import { useFileStore } from "../../stores/fileStore";
@@ -28,7 +31,12 @@ import { logEvent } from "../events";
 import { isIndexReady } from "../telegram/indexReadiness";
 import { filterDeletedMessages } from "../storage/tombstones";
 
-export const DEFAULT_POLL_INTERVAL_MS = 30_000;
+export const DEFAULT_POLL_INTERVAL_MS = 600_000;
+export const useSyncStatus=create<{account:string|null;busy:boolean;lastSuccess:number;error:boolean}>(()=>({account:null,busy:false,lastSuccess:0,error:false}));
+let inFlight:Promise<boolean>|null=null;
+const successKey=(account:string)=>"td-last-sync-v1:"+account;
+export function readLastSync(account:string|null):number{try{const n=Number(account?localStorage.getItem(successKey(account)):0);return Number.isFinite(n)&&n>0?n:0;}catch{return 0;}}
+function markSuccess(){const account=useAuthStore.getState().phoneNumber;const at=Date.now();state.lastTickAt=at;if(account){try{localStorage.setItem(successKey(account),String(at));}catch{}useSyncStatus.setState({account,lastSuccess:at,error:false});}}
 export const MIN_POLL_INTERVAL_MS = 10_000;
 const SYNC_INDICATOR_MIN_MS = 800;
 
@@ -92,6 +100,7 @@ async function reloadAuthoritativeSnapshot(
   channelId: string,
   expectedGeneration: number | undefined,
   propagateErrors: boolean,
+  valid:()=>boolean,
 ): Promise<boolean> {
   const filesBefore = useFileStore.getState().files;
   const outcome = await loadIndexOutcome(channelId, {
@@ -101,7 +110,7 @@ async function reloadAuthoritativeSnapshot(
     if (propagateErrors) throw new Error(`Could not load the drive index (${outcome.reason})`);
     return false;
   }
-  if (!canReplaceLocalState()) return false;
+  if (!valid()||!canReplaceLocalState()) return false;
   // Stop/switch may have happened while we awaited Telegram. Never apply the
   // old channel's snapshot to the new session.
   if (expectedGeneration !== undefined && !isCurrent(channelId, expectedGeneration)) {
@@ -121,7 +130,7 @@ async function reloadAuthoritativeSnapshot(
  * nothing changed. Scheduled ticks tolerate transient errors so polling
  * continues. Manual ticks surface failures to their caller.
  */
-async function runOneTick(
+async function performTick(
   channelId: string,
   generation = state.generation,
   requireCurrentLoop = false,
@@ -131,8 +140,13 @@ async function runOneTick(
     if (propagateErrors) throw new Error("Drive index is not ready");
     return false;
   }
-  const stillCurrent = () =>
-    !requireCurrentLoop || isCurrent(channelId, generation);
+  const auth=useAuthStore.getState();
+  const stillCurrent = () => {
+    const now=useAuthStore.getState();
+    return now.phoneNumber===auth.phoneNumber&&now.sessionString===auth.sessionString&&now.isAuthenticated===auth.isAuthenticated&&!useAppLockStore.getState().isLocked&&(!requireCurrentLoop||isCurrent(channelId,generation));
+  };
+  if(!stillCurrent())return false;
+  if(!canReplaceLocalState())return false;
   // A ready index with no chunks is valid (empty drive). Start from 0 so the
   // first file uploaded by another device can still be discovered.
   const lastMsgId = useFileStore.getState().lastIndexMsgId;
@@ -151,8 +165,9 @@ async function runOneTick(
         channelId,
         requireCurrentLoop ? generation : undefined,
         propagateErrors,
+        stillCurrent,
       );
-      if (!stillCurrent()) return false;
+      if (!stillCurrent()||!mergedAny) return false;
       if (mergedAny) {
         logEvent({
           type: "sync.remoteDelta",
@@ -176,8 +191,9 @@ async function runOneTick(
           channelId,
           requireCurrentLoop ? generation : undefined,
           propagateErrors,
+          stillCurrent,
         );
-        if (!stillCurrent()) return false;
+        if (!stillCurrent()||!mergedAny) return false;
         if (mergedAny) {
           logEvent({
             type: "sync.remoteDelta",
@@ -204,14 +220,23 @@ async function runOneTick(
 
   // Briefly show the "syncing-remote" indicator so the user knows the
   // background loop is alive, then return to idle.
+  if(!canReplaceLocalState())return false;
+  markSuccess();
   if (mergedAny) {
-    state.lastTickAt = Date.now();
     flashSyncIndicator(
       channelId,
       requireCurrentLoop ? generation : undefined,
     );
   }
   return mergedAny;
+}
+
+async function runOneTick(channelId:string,generation=state.generation,requireCurrentLoop=false,propagateErrors=false):Promise<boolean>{
+ if(inFlight){if(propagateErrors)throw Error("Sync is already running");return false;}
+ const account=useAuthStore.getState().phoneNumber;
+ useSyncStatus.setState({account,busy:true,lastSuccess:readLastSync(account),error:false});
+ const task=performTick(channelId,generation,requireCurrentLoop,true);inFlight=task;
+ try{return await task;}catch(err){if(useAuthStore.getState().phoneNumber===account)useSyncStatus.setState({error:true});if(propagateErrors)throw err;logger.warn("[remoteSync] tick failed",err);return false;}finally{if(inFlight===task){inFlight=null;useSyncStatus.setState({busy:false});}}
 }
 
 function flashSyncIndicator(
@@ -246,7 +271,7 @@ function scheduleNext(channelId: string, generation: number): void {
   state.timerId = setTimeout(async () => {
     state.timerId = null;
     if (!isCurrent(channelId, generation)) return;
-    await runOneTick(channelId, generation, true);
+    if(typeof document==="undefined"||!document.hidden){if(typeof navigator==="undefined"||navigator.onLine!==false)await runOneTick(channelId, generation, true);}
     scheduleNext(channelId, generation);
   }, state.pollIntervalMs);
 }
@@ -304,7 +329,7 @@ export function startRemoteSync(channelId: string, intervalMs?: number): void {
   state.generation += 1;
   state.isRunning = true;
   state.currentChannelId = channelId;
-  state.lastTickAt = 0;
+  state.lastTickAt = readLastSync(useAuthStore.getState().phoneNumber);
 
   // Don't start the loop until discovery is ready. An empty index has cursor
   // 0; that is still pollable and must not leave the coordinator "running"
@@ -348,6 +373,14 @@ export function stopRemoteSync(): void {
  */
 export async function runSyncTickOnce(channelId: string): Promise<boolean> {
   return runOneTick(channelId, state.generation, false, true);
+}
+
+export async function syncIfDue():Promise<void>{
+ if(!state.isRunning||!state.currentChannelId||state.pollIntervalMs<=0||inFlight||useAppLockStore.getState().isLocked)return;
+ if(typeof document!=="undefined"&&document.hidden||typeof navigator!=="undefined"&&navigator.onLine===false)return;
+ if(Date.now()-state.lastTickAt<state.pollIntervalMs)return;
+ const channel=state.currentChannelId,generation=state.generation;
+ await runOneTick(channel,generation,true);scheduleNext(channel,generation);
 }
 
 /** Read-only — returns the last successful tick timestamp (0 if never). */
