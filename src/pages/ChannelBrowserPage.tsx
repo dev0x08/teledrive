@@ -18,7 +18,7 @@ import { OptionMenu } from "@/components/ui/option-menu";
 import { useFolderPrivacy, fileBlocked, assertMessageAllowed } from "@/lib/secure/folderPrivacy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshCw, Download, Radio, File, Loader2, Check, Play, Pause, Image as ImageIcon, Film, Search, ScanLine, Square, Tags, AlertCircle } from "lucide-react";
+import { RefreshCw, Download, Radio, File, Loader2, Check, Play, Pause, Image as ImageIcon, Film, Search, ScanLine, Square, Tags, AlertCircle, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useConfirmAction } from "@/components/ui/use-confirm-action";
 import { hasNewHistoryWindow, newHistoryPage } from "@/lib/telegram/channelHistoryPagination";
@@ -33,6 +33,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 
 type Channel = { id: string; title: string };
 type Entry = { managed: boolean; channelId: string; id: number; name: string; size: number; kind: string; date: number };
+const PAGE_SIZE = 40;
 const filters = ["all", "documents", "images", "video", "audio", "archives", "apps", "other"] as const;
 type Filter = typeof filters[number];
 function category(e: Entry): Exclude<Filter, "all"> {
@@ -77,7 +78,7 @@ function ChannelBrowserContent({account}:{account:string}) {
   const cache=useRef<BrowserCache>(peekBrowserCache(account)??emptyCache());
   const initial=cache.current;
   const initialScan=initial.scans[initial.selected]??emptyScan();
-  const [hydrated,setHydrated]=useState(Boolean(peekBrowserCache(account)));
+  const [hydrated,setHydrated]=useState(false);
   const [preview,setPreview]=useState<TeleFile|null>(null);
   const sectionRef=useRef<HTMLElement|null>(null);
   const restoreScroll=useRef(true);
@@ -145,6 +146,7 @@ function ChannelBrowserContent({account}:{account:string}) {
   const [channels, setChannels] = useState<Channel[]>(initial.channels.filter(c=>c.title!=="TeleDrive Private Vault"));
   const [channel, setChannel] = useState(initial.selected);
   const [entries, setEntries] = useState<Entry[]>(initialScan.entries);
+  const [pageIndex,setPageIndex]=useState(initialScan.pageIndex??0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<"scan"|"sync"|null>(null);
   const [channelError,setChannelError]=useState(false);
@@ -158,21 +160,23 @@ function ChannelBrowserContent({account}:{account:string}) {
   const alive=useRef(false);
   const running=useRef(false);
   const scrollHost=()=>sectionRef.current?.closest("main") ?? sectionRef.current?.parentElement;
-  const rememberScroll=()=>{const host=scrollHost();const id=cache.current.selected;const scan=cache.current.scans[id];if(host&&scan)storeScan(id,{...scan,scrollTop:host.scrollTop});};
+  const rememberScroll=()=>{const host=scrollHost();const id=cache.current.selected;const scan=cache.current.scans[id];if(host&&scan&&scan.scrollTop!==host.scrollTop)storeScan(id,{...scan,scrollTop:host.scrollTop});};
+  const changePage=(page:number)=>{setPageIndex(page);const id=cache.current.selected;const scan=cache.current.scans[id];if(scan)storeScan(id,{...scan,pageIndex:page,scrollTop:0});const host=scrollHost();if(host)host.scrollTop=0;};
   const showScan=(scan:BrowserScan)=>{setEntries(scan.entries);setScanned(scan.scanned);setDone(scan.done);};
   const loadChannels=async()=>{
     if(loadingRef.current||appLocked)return;
     loadingRef.current=true;setLoadingChannels(true);setChannelError(false);
     try{
       const client=getClient();if(!client.connected)await client.connect();
-      const result:Channel[]=[];
+      const result=new Map<string,Channel>();
       for await(const dialog of client.iterDialogs({})){
         if(!alive.current||useAuthStore.getState().phoneNumber!==account)return;
         const entity=dialog.entity as any;
         if(entity?.className!=="Channel"||dialog.title==="TeleDrive Private Vault")continue;
-        result.push({id:canonicalChannelId(String(entity.id)),title:dialog.title||String(entity.id)});
+        const id=canonicalChannelId(String(entity.id));
+        result.set(id,{id,title:dialog.title||String(entity.id)});
       }
-      if(alive.current){setChannels(result);updateCache({channels:result});}
+      if(alive.current){const list=[...result.values()];setChannels(list);updateCache({channels:list});}
     }catch(e){logger.warn("[ChannelBrowser] Channel list refresh failed",e);if(alive.current)setChannelError(true);}
     finally{loadingRef.current=false;if(alive.current)setLoadingChannels(false);}
   };
@@ -185,9 +189,9 @@ function ChannelBrowserContent({account}:{account:string}) {
       const safeChannels=value.channels.filter(c=>c.title!=="TeleDrive Private Vault");
       const vaultIds=new Set(value.channels.filter(c=>c.title==="TeleDrive Private Vault").map(c=>c.id));
       const selected=vaultIds.has(value.selected)?"":value.selected;
-      const scans=Object.fromEntries(Object.entries(value.scans).filter(([id])=>!vaultIds.has(id)).map(([id,scan])=>[id,{...scan,entries:scan.entries.filter(e=>!vaultIds.has(e.channelId)),targets:scan.targets.filter(id=>!vaultIds.has(id)),offset:scan.targets.some(id=>vaultIds.has(id))?0:scan.offset,cursor:scan.targets.some(id=>vaultIds.has(id))?0:scan.cursor}]));
-      cache.current={...value,channels:safeChannels,selected,scans};saveBrowserCache(account,cache.current);
-      setChannels(safeChannels);setChannel(selected);showScan(scans[selected]??emptyScan());
+      const scans=vaultIds.size?Object.fromEntries(Object.entries(value.scans).filter(([id])=>!vaultIds.has(id)).map(([id,scan])=>[id,{...scan,entries:scan.entries.filter(e=>!vaultIds.has(e.channelId)),targets:scan.targets.filter(id=>!vaultIds.has(id)),offset:scan.targets.some(id=>vaultIds.has(id))?0:scan.offset,cursor:scan.targets.some(id=>vaultIds.has(id))?0:scan.cursor}])):value.scans;
+      cache.current=vaultIds.size?{...value,channels:safeChannels,selected,scans}:value;if(vaultIds.size)saveBrowserCache(account,cache.current);
+      setChannels(safeChannels);setChannel(selected);showScan(scans[selected]??emptyScan());setPageIndex(scans[selected]?.pageIndex??0);
       setQuery(value.query);setFilter(filters.includes(value.filter as Filter)?value.filter as Filter:"all");
       setTagFilter(value.tagFilter);setDuplicates(value.duplicates);restoreScroll.current=true;setHydrated(true);
       if(!value.channels.length)void loadChannels();
@@ -206,10 +210,11 @@ function ChannelBrowserContent({account}:{account:string}) {
       restoreScroll.current=false;
       host.scrollTop=cache.current.scans[cache.current.selected]?.scrollTop??0;
     }
-    const onScroll=()=>rememberScroll();
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const onScroll=()=>{if(timer!==undefined)clearTimeout(timer);timer=setTimeout(()=>{timer=undefined;rememberScroll();},250);};
     host.addEventListener("scroll",onScroll,{passive:true});
-    return()=>host.removeEventListener("scroll",onScroll);
-  },[hydrated,channel,entries.length]);
+    return()=>{host.removeEventListener("scroll",onScroll);if(timer!==undefined)clearTimeout(timer);};
+  },[hydrated,channel]);
   useEffect(()=>{
     if(!preview)return;
     if(appLocked){setPreview(null);return;}
@@ -217,14 +222,17 @@ function ChannelBrowserContent({account}:{account:string}) {
     catch{setPreview(null);}
   },[privacy,driveFiles,preview,appLocked]);
   const scan=async(id:string,reset:boolean)=>{
-    if(!id||running.current||appLocked||document.hidden)return;
+    if(!id||running.current||useAppLockStore.getState().isLocked||document.hidden)return;
     const token=++generation.current;running.current=true;setBusy(true);setError(null);
+    const valid=()=>alive.current&&generation.current===token&&useAuthStore.getState().phoneNumber===account&&!useAppLockStore.getState().isLocked;
+    if(reset)changePage(0);
+    let lastPaint=0;
     let current:BrowserScan=reset?{...emptyScan(),targets:scanTargets(id,cache.current.channels)}:cache.current.scans[id]??emptyScan();
     if(!current.targets.length)current={...current,targets:scanTargets(id,cache.current.channels)};
     storeScan(id,current);showScan(current);
     try{
       const client=getClient();if(!client.connected)await client.connect();
-      const valid=()=>alive.current&&generation.current===token&&useAuthStore.getState().phoneNumber===account;
+      if(!valid())return;
       const map=new Map(current.entries.map(e=>[entryKey(e),e]));
       while(current.offset<current.targets.length&&valid()){
         const target=current.targets[current.offset];const peer=await client.getInputEntity(target);
@@ -235,26 +243,31 @@ function ChannelBrowserContent({account}:{account:string}) {
           const oldest=Math.min(...page.map(m=>Number(m.id)).filter(n=>n>0));
           if(!Number.isFinite(oldest)||(current.cursor&&oldest>=current.cursor))throw Error("History pagination did not advance");
           for(const m of page){const e=toEntry(m,target);if(e)map.set(entryKey(e),e);}
-          current={...current,entries:[...map.values()],heads:{...current.heads,[target]:Math.max(current.heads?.[target]??0,...page.map(m=>Number(m.id)||0))},cursor:oldest,scanned:current.scanned+page.length,scrollTop:cache.current.scans[id]?.scrollTop??0};
-          storeScan(id,current);showScan(current);
+          current={...current,entries:[...map.values()],heads:{...current.heads,[target]:Math.max(current.heads?.[target]??0,...page.map(m=>Number(m.id)||0))},cursor:oldest,scanned:current.scanned+page.length,scrollTop:cache.current.scans[id]?.scrollTop??0,pageIndex:cache.current.scans[id]?.pageIndex??0};
+          storeScan(id,current);
+          if(Date.now()-lastPaint>=250){lastPaint=Date.now();showScan(current);}
+          // Yield between Telegram pages so WebKit can handle taps and scrolling.
+          await new Promise<void>(resolve=>setTimeout(resolve,0));
         }
       }
-      if(valid()){current={...current,done:true,lastSync:Date.now(),scrollTop:cache.current.scans[id]?.scrollTop??0};storeScan(id,current);showScan(current);}
-    }catch(e){logger.warn("[ChannelBrowser] History scan failed",e);if(generation.current===token&&alive.current)setError("scan");}
+      if(valid()){current={...current,done:true,lastSync:Date.now(),scrollTop:cache.current.scans[id]?.scrollTop??0,pageIndex:cache.current.scans[id]?.pageIndex??0};storeScan(id,current);showScan(current);}
+    }catch(e){logger.warn("[ChannelBrowser] History scan failed",e);if(valid()){showScan(cache.current.scans[id]??current);setError("scan");}}
     finally{if(generation.current===token&&alive.current){running.current=false;setBusy(false);flushBrowserCache(account);}}
   };
   const syncNew=async(id:string,force=false)=>{
     const old=cache.current.scans[id];
-    if(!old?.done||running.current||appLocked||document.hidden||!navigator.onLine||(!force&&Date.now()-(old.lastSync??0)<60_000))return;
+    if(!old?.done||running.current||useAppLockStore.getState().isLocked||document.hidden||!navigator.onLine||(!force&&Date.now()-(old.lastSync??0)<60_000))return;
     const token=++generation.current;running.current=true;setBusy(true);setError(null);
-    const valid=()=>alive.current&&generation.current===token&&useAuthStore.getState().phoneNumber===account;
+    const valid=()=>alive.current&&generation.current===token&&useAuthStore.getState().phoneNumber===account&&!useAppLockStore.getState().isLocked;
     try{
       const client=getClient();if(!client.connected)await client.connect();
+      if(!valid())return;
       const map=new Map(old.entries.map(e=>[entryKey(e),e]));
       const heads={...old.heads};let count=0;
       for(const target of scanTargets(id,cache.current.channels)){
         if(!valid())return;
         const peer=await client.getInputEntity(target);
+        if(!valid())return;
         const minId=heads[target]??old.entries.reduce((max,e)=>e.channelId===target?Math.max(max,e.id):max,0);
         let cursor=0,newest=minId;
         while(valid()&&hasNewHistoryWindow(cursor,minId)){
@@ -266,34 +279,36 @@ function ChannelBrowserContent({account}:{account:string}) {
           newest=Math.max(newest,...step.ids);cursor=step.cursor;count+=step.ids.length;
           for(const m of page){const e=toEntry(m,target);if(e&&step.ids.includes(e.id))map.set(entryKey(e),e);}
           if(step.done)break;
+          await new Promise<void>(resolve=>setTimeout(resolve,0));
         }
         heads[target]=newest;
       }
       if(valid()){
-        const current={...old,entries:[...map.values()].sort((a,b)=>b.date-a.date||b.id-a.id),heads,scanned:old.scanned+count,lastSync:Date.now(),scrollTop:cache.current.scans[id]?.scrollTop??0};
+        const current={...old,entries:[...map.values()].sort((a,b)=>b.date-a.date||b.id-a.id),heads,scanned:old.scanned+count,lastSync:Date.now(),scrollTop:cache.current.scans[id]?.scrollTop??0,pageIndex:cache.current.scans[id]?.pageIndex??0};
         storeScan(id,current);showScan(current);
       }
     }catch(e){logger.warn("[ChannelBrowser] Incremental sync failed",e);if(valid())setError("sync");}
-    finally{if(valid()){running.current=false;setBusy(false);flushBrowserCache(account);}}
+    finally{if(generation.current===token&&alive.current){running.current=false;setBusy(false);flushBrowserCache(account);}}
   };
   useEffect(()=>{
     if(!hydrated||!channel||appLocked)return;
-    const run=()=>{if(!document.hidden){const saved=cache.current.scans[channel];if(saved&&!saved.done&&!running.current)void scan(channel,false);else void syncNew(channel);}};
-    run();window.addEventListener("online",run);document.addEventListener("visibilitychange",run);
-    return()=>{window.removeEventListener("online",run);document.removeEventListener("visibilitychange",run);};
+    const run=()=>{if(!document.hidden&&cache.current.selected===channel&&!running.current){const saved=cache.current.scans[channel];if(!saved)void scan(channel,true);else if(!saved.done)void scan(channel,false);else void syncNew(channel);}};
+    // Let selection and cached rows paint before any network/history work begins.
+    const timer=setTimeout(run,150);window.addEventListener("online",run);document.addEventListener("visibilitychange",run);
+    return()=>{clearTimeout(timer);window.removeEventListener("online",run);document.removeEventListener("visibilitychange",run);};
   },[hydrated,channel,appLocked]);
+  useEffect(()=>{if(appLocked){generation.current++;running.current=false;setBusy(false);flushBrowserCache(account);}},[appLocked,account]);
   const select=(id:string)=>{
     if(id===cache.current.selected)return;
-    rememberScroll();generation.current++;running.current=false;setBusy(false);setError(null);
+    rememberScroll();generation.current++;running.current=false;setBusy(false);setError(null);setPreview(null);
     setFilter("all");setQuery("");setTagFilter("");setDuplicates(false);setChannel(id);
     updateCache({selected:id,filter:"all",query:"",tagFilter:"",duplicates:false});
-    const previous=cache.current.scans[id];restoreScroll.current=true;showScan(previous??emptyScan());
-    if(id&&!previous)void scan(id,true);
+    const previous=cache.current.scans[id];restoreScroll.current=true;setPageIndex(previous?.pageIndex??0);showScan(previous??emptyScan());
   };
   useEffect(()=>{
     if(!hydrated||new URLSearchParams(location.search).get("source")!=="me")return;
     if(cache.current.selected!=="me")select("me");
-    else if(!cache.current.scans.me)void scan("me",true);
+    
     navigate("/drive/channels",{replace:true});
   },[hydrated,location.search]);
   const previewEntry=(e:Entry)=>{
@@ -333,6 +348,9 @@ function ChannelBrowserContent({account}:{account:string}) {
     (!duplicates || duplicateKeys.has(entryKey(e)) || exactDuplicateKeys.has(entryKey(e))) &&
     (managedFiles.get(entryKey(e))?.name??e.name).toLowerCase().includes(query.trim().toLowerCase())
   ), [entries, filter, query, tagFilter, tags, duplicates, duplicateKeys, exactDuplicateKeys,blockedMessages,privacy.error,privacy.roots,storageChannel,indexReady,knownMessages,managedFiles]);
+  const totalPages=Math.max(1,Math.ceil(visible.length/PAGE_SIZE));
+  const activePage=Math.min(pageIndex,totalPages-1);
+  const pageEntries=visible.slice(activePage*PAGE_SIZE,(activePage+1)*PAGE_SIZE);
   const navigatePhoto=(direction:-1|1)=>{if(!preview)return;const photos=visible.filter(e=>category(e)==="images");const index=photos.findIndex(e=>canonicalChannelId(preview.channelId)===e.channelId&&preview.messageId===e.id);if(index>=0&&photos[index+direction])previewEntry(photos[index+direction]);};
   const mediaFiles=useMemo(()=>entries.filter(e=>!privacy.error&&!blockedMessages.has(entryKey(e))&&(!privacy.roots.length||(storageChannel&&(canonicalChannelId(storageChannel)!==e.channelId||(indexReady&&knownMessages.has(entryKey(e))))))).flatMap(e=>{
     const f=managedFiles.get(entryKey(e));
@@ -342,9 +360,11 @@ function ChannelBrowserContent({account}:{account:string}) {
   }),[entries,managedFiles,accountHash,privacy.error,privacy.roots,blockedMessages,storageChannel,indexReady,knownMessages]);
   useEffect(()=>{
     if(!hydrated||!channel||!done||appLocked||!isTauriRuntime()||!mediaFiles.length)return;
-    try{enqueueMedia(account,channel,mediaFiles.filter(isPrefetchMedia));}catch(e){logger.warn("[ChannelBrowser] Prefetch enqueue failed",e);}
+    const timer=setTimeout(()=>{if(useAuthStore.getState().phoneNumber!==account||useAppLockStore.getState().isLocked||cache.current.selected!==channel)return;try{enqueueMedia(account,channel,mediaFiles.filter(isPrefetchMedia));}catch(e){logger.warn("[ChannelBrowser] Prefetch enqueue failed",e);}},600);
+    return()=>clearTimeout(timer);
   },[hydrated,channel,done,appLocked,mediaFiles,account]);
-  const channelTitle=(id:string)=>id==="me"?t("channels.savedMessages"):channels.find(c=>c.id===id)?.title??id;
+  const titles=useMemo(()=>new Map(channels.map(c=>[c.id,c.title])),[channels]);
+  const channelTitle=(id:string)=>id==="me"?t("channels.savedMessages"):titles.get(id)??id;
   const tagOptions=["personal","work","important"].map(v=>({value:v,label:t("smart."+v),className:v==="important"?"text-red-600 dark:text-red-300":v==="work"?"text-green-600 dark:text-green-300":"text-blue-600 dark:text-blue-300"}));
   if(!hydrated)return <div className="p-6 flex justify-center"><Loader2 className="animate-spin size-6"/></div>;
   const retry=()=>{if(channelError)void loadChannels();if(error==="sync")void syncNew(channel,true);else if(error==="scan")void scan(channel,false);};
@@ -352,20 +372,26 @@ function ChannelBrowserContent({account}:{account:string}) {
     <h1 className="text-lg font-semibold flex items-center gap-2"><Radio className="size-5 text-primary"/>{t("channels.title")}</h1>
     <div className="rounded-2xl border border-border/70 bg-card p-2.5 space-y-2">
       <div className="flex items-center gap-2 min-w-0">
-        <OptionMenu label={t("channels.choose")} value={channel} onChange={select} disabled={appLocked} className="flex-1 !min-h-11 !h-11" options={[{value:"",label:t("channels.choose")},{value:"me",label:t("channels.savedMessages")},{value:"*",label:t("smart.allChannels")},...channels.map(c=>({value:c.id,label:c.title}))]}/>
+        <label className="relative flex-1 min-w-0 h-11">
+          <select aria-label={t("channels.choose")} value={channel} disabled={appLocked} onChange={e=>select(e.currentTarget.value)} className="block w-full h-full appearance-none rounded-xl border border-border bg-background pl-3 pr-9 text-base font-medium outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 truncate">
+            <option value="">{t("channels.choose")}</option><option value="me">{t("channels.savedMessages")}</option><option value="*">{t("smart.allChannels")}</option>
+            {channel&&channel!=="me"&&channel!=="*"&&!titles.has(channel)&&<option value={channel}>{channel}</option>}
+            {channels.map(c=><option key={c.id} value={c.id}>{c.title}</option>)}
+          </select><ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 size-4 opacity-60"/>
+        </label>
         <Button type="button" variant="outline" size="icon" disabled={loadingChannels||appLocked} onClick={()=>void loadChannels()} className="size-11 rounded-xl" title={t("channels.reload")} aria-label={t("channels.reload")}><RefreshCw className={loadingChannels?"size-4 animate-spin":"size-4"}/></Button>
-        <Button type="button" variant="outline" size="icon" disabled={!channel||appLocked} onClick={()=>{if(busy){generation.current++;running.current=false;setBusy(false);flushBrowserCache(account);}else void scan(channel,true);}} className="size-11 rounded-xl" title={t(busy?"channels.stop":"channels.scan")} aria-label={t(busy?"channels.stop":"channels.scan")}>{busy?<Square className="size-4"/>:<ScanLine className="size-5"/>}</Button>
+        <Button type="button" variant="outline" size="icon" disabled={!channel||appLocked} onClick={()=>{if(busy){generation.current++;running.current=false;setBusy(false);showScan(cache.current.scans[channel]??emptyScan());flushBrowserCache(account);}else void scan(channel,true);}} className="size-11 rounded-xl" title={t(busy?"channels.stop":"channels.scan")} aria-label={t(busy?"channels.stop":"channels.scan")}>{busy?<Square className="size-4"/>:<ScanLine className="size-5"/>}</Button>
         {!busy&&!done&&channel&&Boolean(cache.current.scans[channel])&&<Button type="button" size="icon" variant="outline" className="size-11 rounded-xl" disabled={appLocked} title={t("channels.resume")} aria-label={t("channels.resume")} onClick={()=>void scan(channel,false)}><Play className="size-4"/></Button>}
       </div>
       {channel&&<>
         <div className="flex items-center gap-2 min-w-0">
-          <label className="flex flex-1 min-w-0 items-center gap-2 rounded-xl border border-border bg-background px-3 h-11 focus-within:ring-2 focus-within:ring-primary/30"><Search className="size-4 shrink-0 text-muted-foreground"/><input className="w-full min-w-0 bg-transparent outline-none text-base placeholder:text-muted-foreground" aria-label={t("channels.search")} placeholder={t("channels.search")} value={query} onChange={e=>setQuery(e.target.value)}/></label>
-          <OptionMenu label={t("channels.filterLabel")} value={filter} onChange={v=>{if(filters.includes(v as Filter))setFilter(v as Filter);}} options={filters.map(f=>({value:f,label:t("channels.filters."+f)}))} className="w-[38%] max-w-36 !h-11 !min-h-11"/>
+          <label className="flex flex-1 min-w-0 items-center gap-2 rounded-xl border border-border bg-background px-3 h-11 focus-within:ring-2 focus-within:ring-primary/30"><Search className="size-4 shrink-0 text-muted-foreground"/><input className="w-full min-w-0 bg-transparent outline-none text-base placeholder:text-muted-foreground" aria-label={t("channels.search")} placeholder={t("channels.search")} value={query} onChange={e=>{changePage(0);setQuery(e.target.value);}}/></label>
+          <OptionMenu label={t("channels.filterLabel")} value={filter} onChange={v=>{if(filters.includes(v as Filter)){changePage(0);setFilter(v as Filter);}}} options={filters.map(f=>({value:f,label:t("channels.filters."+f)}))} className="w-[38%] max-w-36 !h-11 !min-h-11"/>
         </div>
         <div className="flex items-center gap-2 min-w-0">
           <Tags className="size-4 text-muted-foreground shrink-0" aria-hidden="true"/>
-          <OptionMenu label={t("smart.tags")} value={tagFilter} onChange={setTagFilter} options={[{value:"",label:t("smart.allTags")},{value:"__untagged",label:t("smart.noTag")},...tagOptions]} className="flex-1 !h-11 !min-h-11"/>
-          <Button type="button" variant={duplicates?"default":"outline"} aria-pressed={duplicates} onClick={()=>setDuplicates(v=>!v)} className="!h-11 rounded-xl px-2 text-xs">{duplicates&&<Check className="size-3.5"/>}{t("smart.duplicates")}</Button>
+          <OptionMenu label={t("smart.tags")} value={tagFilter} onChange={v=>{changePage(0);setTagFilter(v);}} options={[{value:"",label:t("smart.allTags")},{value:"__untagged",label:t("smart.noTag")},...tagOptions]} className="flex-1 !h-11 !min-h-11"/>
+          <Button type="button" variant={duplicates?"default":"outline"} aria-pressed={duplicates} onClick={()=>{changePage(0);setDuplicates(v=>!v);}} className="!h-11 rounded-xl px-2 text-xs">{duplicates&&<Check className="size-3.5"/>}{t("smart.duplicates")}</Button>
           <Button type="button" variant="outline" size="icon" disabled={syncingTags||confirmation.busy||appLocked} onClick={syncTags} title={t("smart.syncTags")} aria-label={t("smart.syncTags")} className="size-11 rounded-xl"><RefreshCw className={syncingTags?"size-4 animate-spin":"size-4"}/></Button>
         </div>
       </>}
@@ -374,7 +400,7 @@ function ChannelBrowserContent({account}:{account:string}) {
     {channel&&<div role="status" className="flex flex-wrap justify-between gap-x-3 gap-y-1 px-1 text-xs text-muted-foreground"><span>{t("channels.summary",{scanned,count:entries.length})}</span><span className="flex items-center gap-1">{busy&&<Loader2 className="size-3 animate-spin"/>}{busy?t("channels.scanning"):done?t("channels.done"):""}{(query||filter!=="all"||tagFilter||duplicates)&&" · "+t("channels.filteredCount",{shown:visible.length,total:entries.length})}</span></div>}
     {channel && !busy && !error && visible.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">{t("channels.noMatches")}</p>}
     <div className="divide-y divide-border rounded-xl border border-border bg-card">
-    {visible.map(e => {
+    {pageEntries.map(e => {
       const kind=category(e);
       const managed=managedFiles.get(entryKey(e));
       const name=managed?.name??e.name;
@@ -401,6 +427,11 @@ function ChannelBrowserContent({account}:{account:string}) {
       </article>;
     })}
     </div>
+    {channel&&totalPages>1&&<nav aria-label={t("channels.pagination")} className="flex items-center justify-between gap-2 py-2">
+      <Button type="button" variant="outline" disabled={activePage===0} onClick={()=>changePage(activePage-1)} aria-label={t("channels.previousPage")}><ChevronLeft className="size-4"/>{t("channels.previousPage")}</Button>
+      <span className="text-xs text-muted-foreground tabular-nums">{activePage+1} / {totalPages}</span>
+      <Button type="button" variant="outline" disabled={activePage+1>=totalPages} onClick={()=>changePage(activePage+1)} aria-label={t("channels.nextPage")}>{t("channels.nextPage")}<ChevronRight className="size-4"/></Button>
+    </nav>}
     <Dialog open={!!copyEntry} onOpenChange={open=>{if(!open&&!copying)setCopyEntry(null);}}>
       <DialogContent>
         <DialogTitle>{t("smart.copy")}</DialogTitle>
