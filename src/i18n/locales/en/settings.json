@@ -627,5 +627,17 @@
   },
   "cache": {
     "description": "Manage copies of images, audio and videos downloaded to this device. Clearing the cache does not delete original files on Telegram."
+  },
+  "compactSettings": {
+    "theme": {
+      "light": "Light",
+      "dark": "Dark",
+      "system": "System"
+    },
+    "language": {
+      "vi": "Vietnamese",
+      "en": "English"
+    },
+    "appLock": "App lock"
   }
 }
