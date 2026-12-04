@@ -85,6 +85,7 @@ function ChannelBrowserContent({account}:{account:string}) {
   const initialScan=initial.scans[initial.selected]??emptyScan();
   const [hydrated,setHydrated]=useState(false);
   const [preview,setPreview]=useState<TeleFile|null>(null);
+  const [previewCacheKey,setPreviewCacheKey]=useState<string|undefined>(undefined);
   const sectionRef=useRef<HTMLElement|null>(null);
   const restoreScroll=useRef(true);
   const updateCache=(patch:Partial<BrowserCache>)=>{cache.current={...cache.current,...patch};saveBrowserCache(account,cache.current);};
@@ -125,6 +126,8 @@ function ChannelBrowserContent({account}:{account:string}) {
   const [pickerOpen,setPickerOpen]=useState(false);
   const [channelSearch,setChannelSearch]=useState("");
   const [loadRequest,setLoadRequest]=useState(0);
+  const checkingNetwork=useRef(false);
+  const [checking,setChecking]=useState(false);
   const [menuEntry,setMenuEntry]=useState<Entry|null>(null);
   const [infoEntry,setInfoEntry]=useState<Entry|null>(null);
   const [statusByEntry,setStatusByEntry]=useState<Record<string,CacheStatus>>({});
@@ -297,15 +300,17 @@ function ChannelBrowserContent({account}:{account:string}) {
     setPickerOpen(false);
     if(id!==cache.current.selected){
       rememberScroll();generation.current++;running.current=false;setBusy(false);setError(null);setPreview(null);setStatusByEntry({});
-      setFilter("all");setQuery("");setChannel(id);
+      setFilter("all");setQuery("");setFavoritesOnly(false);setChannel(id);
       updateCache({selected:id,filter:"all",query:"",tagFilter:"",duplicates:false});
       const previous=cache.current.scans[id];restoreScroll.current=true;setPageIndex(previous?.pageIndex??0);showScan(previous??emptyScan());
     }
     setLoadRequest(n=>n+1);
   };
   const requestLoad=async()=>{
-    const ids=[...draft];if(!ids.length||appLocked||busy)return;
-    const current=await refreshNetwork();
+    const ids=[...draft];if(!ids.length||appLocked||busy||checkingNetwork.current)return;
+    checkingNetwork.current=true;setChecking(true);
+    let current:Awaited<ReturnType<typeof refreshNetwork>>;
+    try{current=await refreshNetwork();}finally{checkingNetwork.current=false;if(alive.current)setChecking(false);}
     if(!alive.current||useAuthStore.getState().phoneNumber!==account||useAppLockStore.getState().isLocked)return;
     if(current==="cellular"||current==="constrained"){
       setPickerOpen(false);
@@ -326,15 +331,21 @@ function ChannelBrowserContent({account}:{account:string}) {
       if(e.managed&&!f){toast.error(t("smart.managedUnavailable"));return;}
       const file=f??entryFile(e);
       if(canStreamMedia(file)&&playMedia(file,statusByEntry[entryKey(e)]?.complete?statusByEntry[entryKey(e)]?.key:undefined)){setPreview(null);return;}
+      setPreviewCacheKey(statusByEntry[entryKey(e)]?.complete?statusByEntry[entryKey(e)]?.key:undefined);
       setPreview(file);
     }catch(e){toast.error(String(e));}
   };
+  const [favorites,setFavorites]=useState<string[]>(()=>{try{const data=JSON.parse(localStorage.getItem("td-channel-favorites:"+accountHash)||"[]");return Array.isArray(data)?data.filter((x:unknown)=>typeof x==="string"):[];}catch{return [];}});
+  const toggleFavorite=(e:Entry)=>{assertEntry(e);const key=entryKey(e);const next=favorites.includes(key)?favorites.filter(x=>x!==key):[...favorites,key];localStorage.setItem("td-channel-favorites:"+accountHash,JSON.stringify(next));setFavorites(next);};
+  const [favoritesOnly,setFavoritesOnly]=useState(false);
+  const favoriteSet=useMemo(()=>new Set(favorites),[favorites]);
   const visible = useMemo(() => entries.filter(e =>
     !privacy.error && !blockedMessages.has(entryKey(e)) && (!e.managed || managedFiles.has(entryKey(e)) || !privacy.roots.length) &&
     (!privacy.roots.length || (storageChannel && (canonicalChannelId(storageChannel)!==e.channelId || (indexReady && knownMessages.has(entryKey(e)))))) &&
     (filter === "all" || category(e) === filter) &&
+    (!favoritesOnly||favoriteSet.has(entryKey(e))) &&
     (managedFiles.get(entryKey(e))?.name??e.name).toLowerCase().includes(query.trim().toLowerCase())
-  ), [entries, filter, query, blockedMessages,privacy.error,privacy.roots,storageChannel,indexReady,knownMessages,managedFiles]);
+  ), [entries, filter, query, favoritesOnly, favoriteSet, blockedMessages,privacy.error,privacy.roots,storageChannel,indexReady,knownMessages,managedFiles]);
   const totalPages=Math.max(1,Math.ceil(visible.length/PAGE_SIZE));
   const activePage=Math.max(0,Math.min(pageIndex,totalPages-1));
   const pageEntries=useMemo(()=>visible.slice(activePage*PAGE_SIZE,(activePage+1)*PAGE_SIZE),[visible,activePage]);
@@ -391,7 +402,7 @@ function ChannelBrowserContent({account}:{account:string}) {
     return()=>{disposed=true;clearInterval(timer);};
   },[hydrated,account,channel,pageEntries,appLocked,privacy,managedFiles]);
   const fileLink=(e:Entry)=>/^-100\d+$/.test(e.channelId)?"https://t.me/c/"+e.channelId.slice(4)+"/"+e.id:null;
-  const assertEntry=(e:Entry)=>{if(useAuthStore.getState().phoneNumber!==account||useAppLockStore.getState().isLocked)throw Error("Session changed");assertMessageAllowed(useFileStore.getState().files,e.channelId,e.id);};
+  const assertEntry=(e:Entry)=>{if(!alive.current||useAuthStore.getState().phoneNumber!==account||useAppLockStore.getState().isLocked)throw Error("Session changed");assertMessageAllowed(useFileStore.getState().files,e.channelId,e.id);};
   const copyLink=async(e:Entry)=>{assertEntry(e);const link=fileLink(e);if(!link)return;await navigator.clipboard.writeText(link);toast.success(t("channels.linkCopied"));};
   const openTelegram=async(e:Entry)=>{assertEntry(e);const link=fileLink(e);if(link)await invoke("open_telegram_app",{url:link});};
   const removeCache=(e:Entry)=>{
@@ -399,8 +410,6 @@ function ChannelBrowserContent({account}:{account:string}) {
     const key=status.key;
     confirmation.request({title:t("channels.clearFileCache"),description:t("channels.clearFileCacheWarning"),label:t("channels.clearFileCache"),run:async()=>{assertEntry(e);await removeChannelFileCache(account,entryFile(e),key);setStatusByEntry(old=>({...old,[entryKey(e)]:cacheStatus(entryFile(e).size,0,key,false,true)}));}});
   };
-  const [favorites,setFavorites]=useState<string[]>(()=>{try{const data=JSON.parse(localStorage.getItem("td-channel-favorites:"+accountHash)||"[]");return Array.isArray(data)?data.filter((x:unknown)=>typeof x==="string"):[];}catch{return [];}});
-  const toggleFavorite=(e:Entry)=>{assertEntry(e);const key=entryKey(e);setFavorites(old=>{const next=old.includes(key)?old.filter(x=>x!==key):[...old,key];localStorage.setItem("td-channel-favorites:"+accountHash,JSON.stringify(next));return next;});};
   const shareFile=async(e:Entry)=>{
     assertEntry(e);const status=statusByEntry[entryKey(e)],file=entryFile(e);
     if(!status?.complete||!status.key||file.size>32*1024**2||!navigator.share){toast.error(t("channels.shareUnavailable"));return;}
@@ -421,13 +430,14 @@ function ChannelBrowserContent({account}:{account:string}) {
       </Button>
     </div>
     <div className="rounded-2xl border border-border/70 bg-card p-2.5 space-y-2">
-      {draft.length>0&&<div className="flex gap-1.5 overflow-x-auto pb-1">{draft.map(id=><button key={id} type="button" disabled={appLocked} onClick={()=>toggleChannel(id)} className="shrink-0 max-w-44 truncate rounded-full border border-blue-200 bg-blue-500/10 px-2.5 py-1 text-xs font-medium text-blue-600 dark:text-blue-300">{channelTitle(id)} ×</button>)}</div>}
+      {draft.length>0&&<div className="flex gap-1.5 overflow-x-auto pb-1">{draft.slice(0,3).map(id=><button key={id} type="button" disabled={appLocked} onClick={()=>toggleChannel(id)} className="shrink-0 max-w-44 truncate rounded-full border border-blue-200 bg-blue-500/10 px-2.5 py-1 text-xs font-medium text-blue-600 dark:text-blue-300">{channelTitle(id)} ×</button>)}{draft.length>3&&<button type="button" className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-xs" onClick={()=>setPickerOpen(true)}>+{draft.length-3}</button>}</div>}
       <div className="flex gap-2">
         <Button type="button" variant="outline" disabled={loadingChannels||appLocked} onClick={()=>void loadChannels()} className="h-10 rounded-xl"><RefreshCw className={loadingChannels?"size-4 animate-spin":"size-4"}/>{t("channels.reload")}</Button>
-        <Button type="button" disabled={!draft.length||appLocked||confirmation.busy} className="flex-1 h-10 rounded-xl" onClick={()=>{if(busy&&!draftChanged){generation.current++;running.current=false;setBusy(false);setLoadRequest(0);showScan(cache.current.scans[channel]??emptyScan());flushBrowserCache(account);}else if(!busy)void requestLoad();}}>{busy&&!draftChanged?<><Square className="size-4"/>{t("channels.stop")}</>:<>{t("channels.loadSelected",{count:draft.length})}</>}</Button>
+        <Button type="button" disabled={!draft.length||appLocked||confirmation.busy||checking||(busy&&draftChanged)} className="flex-1 h-10 rounded-xl" onClick={()=>{if(busy&&!draftChanged){generation.current++;running.current=false;setBusy(false);setLoadRequest(0);showScan(cache.current.scans[channel]??emptyScan());flushBrowserCache(account);}else if(!busy)void requestLoad();}}>{busy&&!draftChanged?<><Square className="size-4"/>{t("channels.stop")}</>:<>{t("channels.loadSelected",{count:draft.length})}</>}</Button>
       </div>
       {channel&&<div className="flex items-center gap-2 min-w-0">
         <label className="flex flex-1 min-w-0 items-center gap-2 rounded-xl border border-border bg-background px-3 h-11"><Search className="size-4 shrink-0 text-muted-foreground"/><input className="w-full min-w-0 bg-transparent outline-none text-base" aria-label={t("channels.search")} placeholder={t("channels.search")} value={query} onChange={e=>{changePage(0);setQuery(e.target.value);}}/></label>
+        <Button type="button" variant={favoritesOnly?"default":"outline"} size="icon" aria-label={t("channels.favoritesOnly")} aria-pressed={favoritesOnly} onClick={()=>{changePage(0);setFavoritesOnly(v=>!v);}} className="size-11 shrink-0 rounded-xl"><Star className={"size-4 "+(favoritesOnly?"fill-current":"")}/></Button>
         <select aria-label={t("channels.filterLabel")} value={filter} onChange={e=>{changePage(0);setFilter(e.target.value as Filter);}} className="w-[34%] h-11 rounded-xl border border-border bg-background px-2 text-sm">{filters.map(f=><option key={f} value={f}>{t("channels.filters."+f)}</option>)}</select>
       </div>}
     </div>
@@ -441,7 +451,7 @@ function ChannelBrowserContent({account}:{account:string}) {
           {filteredChannels.slice(0,channelPage*60).map(c=><button key={c.id} type="button" role="checkbox" aria-checked={draft.includes(c.id)} onClick={()=>toggleChannel(c.id)} className={"flex items-center gap-3 w-full min-h-12 px-2 rounded-lg text-left "+(draft.includes(c.id)?"bg-blue-500/10":"")}><Radio className="size-4 shrink-0 text-muted-foreground"/><span className="flex-1 min-w-0 break-words text-sm">{c.title}</span><span className={"size-5 border rounded-md flex items-center justify-center shrink-0 "+(draft.includes(c.id)?"bg-blue-600 text-white border-blue-600":"border-border")}>{draft.includes(c.id)&&<Check className="size-4"/>}</span></button>)}
           {filteredChannels.length>channelPage*60&&<Button type="button" variant="ghost" className="w-full" onClick={()=>setChannelPage(n=>n+1)}>{t("channels.moreChannels")}</Button>}
         </div>
-        <Button type="button" disabled={!draft.length||busy} className="shrink-0 h-11 rounded-xl" onClick={()=>void requestLoad()}>{t("channels.loadSelected",{count:draft.length})}</Button>
+        <Button type="button" disabled={!draft.length||busy||checking} className="shrink-0 h-11 rounded-xl" onClick={()=>void requestLoad()}>{t("channels.loadSelected",{count:draft.length})}</Button>
       </DialogContent>
     </Dialog>
     {(error||channelError)&&<div role="alert" className="flex items-start gap-2 rounded-xl border border-amber-500/25 bg-amber-500/5 p-2.5 text-xs"><AlertCircle className="size-4 shrink-0 text-amber-600 mt-0.5"/><p className="flex-1 text-muted-foreground">{t(channelError?"channels.listFailed":error==="sync"?"channels.syncFailed":"channels.scanFailed")}</p><Button type="button" size="sm" variant="outline" disabled={busy||loadingChannels||appLocked} onClick={retry} className="min-h-8 rounded-lg shrink-0">{t("channels.retry")}</Button></div>}
@@ -476,7 +486,7 @@ function ChannelBrowserContent({account}:{account:string}) {
           const action=(run:()=>void|Promise<void>)=>{setMenuEntry(null);setTimeout(()=>{if(!alive.current)return;try{assertEntry(e);void Promise.resolve(run()).catch(err=>{if(err?.name!=="AbortError")toast.error(String(err));});}catch(err){toast.error(String(err));}},80);};
           return <div className="grid gap-1">
             <Button variant="ghost" className="justify-start" onClick={()=>action(()=>previewEntry(e))}><Play className="size-4"/>{t("channels.preview")}</Button>
-            <Button variant="ghost" className="justify-start" disabled={!status?.complete||file.size>32*1024**2||!navigator.share} onClick={()=>action(()=>shareFile(e))}><Share2 className="size-4"/>{t("channels.shareFile")}</Button>
+            <Button variant="ghost" className="justify-start" disabled={!status?.complete||file.size>32*1024**2||!navigator.share} onClick={()=>void shareFile(e).then(()=>setMenuEntry(null)).catch(err=>{if(err?.name!=="AbortError")toast.error(String(err));})}><Share2 className="size-4"/>{t("channels.shareFile")}</Button>
             <Button variant="ghost" className="justify-start" disabled={e.managed||Boolean(file.enc)||(file.segments?.length??0)>1} onClick={()=>action(()=>{setCopyEntry(e);setDestination("");})}><Copy className="size-4"/>{t("smart.copy")}</Button>
             <Button variant="ghost" className="justify-start" disabled={!fileLink(e)} onClick={()=>action(()=>copyLink(e))}><Link className="size-4"/>{t("channels.copyLink")}</Button>
             <Button variant="ghost" className="justify-start" disabled={!fileLink(e)} onClick={()=>action(()=>openTelegram(e))}><ExternalLink className="size-4"/>{t("channels.openTelegram")}</Button>
@@ -497,7 +507,7 @@ function ChannelBrowserContent({account}:{account:string}) {
         <Button disabled={!destination||copying} onClick={()=>void copyFile()}>{t("smart.copy")}</Button>
       </DialogContent>
     </Dialog>
-    {preview&&!appLocked&&createPortal(<FilePreviewModal key={preview.id} file={preview} readOnly onNavigatePhoto={preview.mime.startsWith("image/")?navigatePhoto:undefined} onClose={()=>setPreview(null)}/>,document.body)}
+    {preview&&!appLocked&&createPortal(<FilePreviewModal key={preview.id} file={preview} readOnly cacheOnlyActions cachedMediaKey={previewCacheKey} onNavigatePhoto={preview.mime.startsWith("image/")?navigatePhoto:undefined} onClose={()=>setPreview(null)}/>,document.body)}
   {confirmation.dialog}
 </section>;
 }
