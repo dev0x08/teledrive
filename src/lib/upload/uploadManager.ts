@@ -348,6 +348,7 @@ export async function processQueue(): Promise<void> {
           const mimeType = rawMime && rawMime !== "application/octet-stream"
             ? rawMime
             : getMimeFromExtension(item.name);
+          updateQueueItem(item.id,{mime:mimeType});
 
           // Respect the explicit encryption switch; never silently fall back to plaintext.
           const encryption = useEncryptionStore.getState();
