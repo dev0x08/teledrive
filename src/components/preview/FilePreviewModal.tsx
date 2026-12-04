@@ -204,6 +204,8 @@ function formatTime(seconds: number): string {
 
 interface Props {
   file: TeleFile | null;
+  cachedMediaKey?: string;
+  cacheOnlyActions?: boolean;
   initialEditMode?: boolean;
   readOnly?: boolean;
   onNavigatePhoto?: (direction: -1|1)=>void;
@@ -213,7 +215,7 @@ interface Props {
 
 // ─── Component ────────────────────────────────────────────────────────────
 
-export function FilePreviewModal({ file, initialEditMode = false, readOnly = false, onClose, onFileUpdate, onNavigatePhoto }: Props) {
+export function FilePreviewModal({ file, initialEditMode = false, readOnly = false, cachedMediaKey, cacheOnlyActions = false, onClose, onFileUpdate, onNavigatePhoto }: Props) {
   const { t } = useTranslation("preview");
   const isDark = useDarkMode();
 
@@ -939,7 +941,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
         // 3. Large raster images (> 15 MB) stream directly to disk cache on Tauri
         //    instead of allocating multi-hundred-MB buffers in JS RAM.
         const LARGE_IMAGE_THRESHOLD_BYTES = 15 * 1024 * 1024;
-        if (isImageFile && !isHeicFile && isTauri && file.size > LARGE_IMAGE_THRESHOLD_BYTES) {
+        if (!cachedMediaKey && isImageFile && !isHeicFile && isTauri && file.size > LARGE_IMAGE_THRESHOLD_BYTES) {
           const localPath = await streamToPreviewCache(file);
           if (!current || abortController.signal.aborted) return;
           cachedMediaPathRef.current = localPath;
@@ -981,7 +983,20 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
           !isInspectableArchive &&
           !isExplicitTextOrCode;
 
-        if (!file.offline && isExplicitTextOrCode && !isSvgFile && !initialEditMode && file.size > MAX_TEXT_PREVIEW_BYTES) {
+        if (cachedMediaKey && (isImageFile||isSvgFile) && file.size>0 && file.size<=32*1024*1024) {
+          const {readMediaBlock,MEDIA_BLOCK,diskCacheAllowed}=await import("@/lib/telegram/mediaDiskCache");
+          const {useAuthStore}=await import("@/stores/authStore");
+          const {useAppLockStore}=await import("@/stores/appLockStore");
+          const account=useAuthStore.getState().phoneNumber,session=useAuthStore.getState().sessionString;
+          if(!account||!diskCacheAllowed(file))throw Error("Cache unavailable");
+          buffer=new Uint8Array(file.size);
+          for(let offset=0;offset<file.size;offset+=MEDIA_BLOCK){
+            if(!current||abortController.signal.aborted||useAuthStore.getState().phoneNumber!==account||useAuthStore.getState().sessionString!==session||useAppLockStore.getState().isLocked||!diskCacheAllowed(file))return;
+            const block=await readMediaBlock(account,cachedMediaKey,offset/MEDIA_BLOCK,Math.min(MEDIA_BLOCK,file.size-offset));
+            if(!block)throw Error("Local cache incomplete");buffer.set(block,offset);if(current)setProgress(Math.round((offset+block.length)/file.size*100));
+          }
+          if(useAuthStore.getState().phoneNumber!==account||useAuthStore.getState().sessionString!==session||useAppLockStore.getState().isLocked||!diskCacheAllowed(file))return;
+        } else if (!file.offline && isExplicitTextOrCode && !isSvgFile && !initialEditMode && file.size > MAX_TEXT_PREVIEW_BYTES) {
           // 5a. Oversized text/code/CSV/log files: fetch ONLY the 3 MiB prefix.
           const res = await downloadFilePrefixToBuffer(
             file.channelId,
@@ -1209,7 +1224,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
       current = false;
       abortController.abort();
     };
-  }, [file]);
+  }, [file,cachedMediaKey]);
 
   useEffect(() => {
     return () => {
@@ -1221,6 +1236,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
 
   // ── Handlers (memoized) ──────────────────────────────────────────────────
   const handleDownload = useCallback(() => {
+    if (cacheOnlyActions)return;
     if (currentFile) {
       downloadFileFromTelegram(
         currentFile.channelId,
@@ -1236,10 +1252,10 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
         logger.error("Download failed:", err);
       });
     }
-  }, [currentFile]);
+  }, [currentFile,cacheOnlyActions]);
 
   const handleOpenInSystemApp = useCallback(async () => {
-    if (!currentFile) return;
+    if (!currentFile||cacheOnlyActions) return;
     if (isWebRuntime()) {
       handleDownload();
       return;
@@ -1328,7 +1344,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
         }
       ).catch(() => {});
     }
-  }, [currentFile, t]);
+  }, [currentFile, t, cacheOnlyActions]);
 
   const handleMediaError = useCallback(async () => {
     if (!currentFile) {
@@ -1960,7 +1976,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
 
                 {!loading && !error && (
                   <button
-                    onClick={handleOpenInSystemApp}
+                    hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleOpenInSystemApp}
                     title={t("topbar.openInSystemViewerTitle", "Open in System App")}
                     className="flex items-center gap-1.5 h-7 px-2.5 text-[12px] font-semibold rounded-lg cursor-pointer transition-colors duration-150 mr-1"
                     style={{
@@ -1977,7 +1993,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
                 )}
 
                 <button
-                  onClick={handleDownload}
+                  hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleDownload}
                   title={t("topbar.download")}
                   className="flex items-center justify-center h-7 w-8 rounded-lg cursor-pointer transition-colors duration-150"
                   style={{ color: colors.muted }}
@@ -2143,14 +2159,14 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
                       <>
                         <DropdownMenuSeparator className="bg-slate-200 dark:bg-white/[0.08] my-1" />
                         <DropdownMenuItem
-                          onClick={handleOpenInSystemApp}
+                          hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleOpenInSystemApp}
                           className="flex items-center gap-2 text-xs py-2 px-2.5 rounded-lg cursor-pointer hover:bg-slate-100 dark:hover:bg-white/[0.08]"
                         >
                           <ExternalLink className="h-3.5 w-3.5 text-blue-500 dark:text-blue-400" />
                           {t("topbar.openInSystemViewer", "Open in System App")}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={handleDownload}
+                          hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleDownload}
                           className="flex items-center gap-2 text-xs py-2 px-2.5 rounded-lg cursor-pointer hover:bg-slate-100 dark:hover:bg-white/[0.08]"
                         >
                           <Download className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
@@ -2230,7 +2246,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
               {error}
             </div>
             <button
-              onClick={handleDownload}
+              hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleDownload}
               className="px-5 py-2 rounded-xl text-[12px] font-bold bg-blue-600 hover:bg-blue-500 text-white transition-colors duration-150 cursor-pointer"
             >
               {t("downloadInstead")}
@@ -2272,14 +2288,14 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
                     </p>
                     <div className="flex items-center gap-3">
                       <button
-                        onClick={handleOpenInSystemApp}
+                        hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleOpenInSystemApp}
                         className="flex items-center gap-2 px-6 py-2.5 rounded-full text-xs font-semibold bg-[#0b57d0] hover:bg-[#0842a0] text-white shadow-xs transition-colors cursor-pointer"
                       >
                         <ExternalLink className="h-4 w-4" />
                         {t("unsupported.openInSystem", "Open in System App")}
                       </button>
                       <button
-                        onClick={handleDownload}
+                        hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleDownload}
                         className="flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
                       >
                         <Download className="h-4 w-4" />
@@ -2518,14 +2534,14 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-3">
                     <button
-                      onClick={handleOpenInSystemApp}
+                      hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleOpenInSystemApp}
                       className="flex items-center gap-2 px-6 py-2.5 rounded-full text-xs font-semibold bg-[#0b57d0] hover:bg-[#0842a0] text-white shadow-xs transition-colors cursor-pointer"
                     >
                       <ExternalLink className="h-4 w-4" />
                       {t("media.openInSystemPlayer")}
                     </button>
                     <button
-                      onClick={handleDownload}
+                      hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleDownload}
                       className="flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
                     >
                       <Download className="h-4 w-4" />
@@ -3045,14 +3061,14 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
                   </p>
                   <div className="flex items-center gap-3">
                     <button
-                      onClick={handleOpenInSystemApp}
+                      hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleOpenInSystemApp}
                       className="flex items-center gap-2 px-6 py-2.5 rounded-full text-xs font-semibold bg-[#0b57d0] hover:bg-[#0842a0] text-white shadow-xs transition-colors cursor-pointer"
                     >
                       <ExternalLink className="h-4 w-4" />
                       {t("archive.openInSystem", "Open in System App")}
                     </button>
                     <button
-                      onClick={handleDownload}
+                      hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleDownload}
                       className="flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
                     >
                       <Download className="h-4 w-4" />
@@ -3104,14 +3120,14 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
                   </p>
                   <div className="flex items-center gap-3">
                     <button
-                      onClick={handleOpenInSystemApp}
+                      hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleOpenInSystemApp}
                       className="flex items-center gap-2 px-6 py-2.5 rounded-full text-xs font-semibold bg-[#0b57d0] hover:bg-[#0842a0] text-white shadow-xs transition-colors cursor-pointer"
                     >
                       <ExternalLink className="h-4 w-4" />
                       {t("unsupported.openInSystem", "Open in System App")}
                     </button>
                     <button
-                      onClick={handleDownload}
+                      hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleDownload}
                       className="flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
                     >
                       <Download className="h-4 w-4" />
