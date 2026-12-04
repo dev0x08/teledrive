@@ -11,7 +11,7 @@
     "storage": "Dung lượng",
     "about": "Giới thiệu",
     "encryption": "Mã hóa",
-    "security": "Bảo mật và khóa ứng dụng",
+    "security": "Cài đặt và bảo mật",
     "general": "Cài đặt chung",
     "cache": "Bộ nhớ đệm"
   },
@@ -31,6 +31,20 @@
     "loggingOut": "Đang đăng xuất…"
   },
   "account": {
+    "profile": {
+      "phone": "Số điện thoại",
+      "userId": "Telegram ID",
+      "copyId": "Sao chép Telegram ID",
+      "idCopied": "Đã sao chép Telegram ID",
+      "copyFailed": "Không thể sao chép Telegram ID",
+      "refresh": "Tải thông tin tài khoản",
+      "autoSync": "Tự động đồng bộ",
+      "cycle": "Chu kỳ đồng bộ",
+      "minutes": "{{count}} phút",
+      "lastSync": "Đồng bộ lần cuối",
+      "neverSynced": "Chưa đồng bộ",
+      "syncDeferred": "Chưa thể đồng bộ, vui lòng thử lại sau."
+    },
     "compact": {
       "connected": "Đã kết nối Telegram",
       "storage": "Lưu trữ đám mây",
