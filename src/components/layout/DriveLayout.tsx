@@ -489,6 +489,12 @@ export default function DriveLayout() {
 
   const handleTouchStart = (e: React.TouchEvent) => {
     const mainEl = e.currentTarget;
+    // Do not intercept touches from native pickers, buttons or portalled menus.
+    const target=e.target;
+    if (!(target instanceof Element) || !mainEl.contains(target) || target.closest("button, select, input, textarea, label, a, [role=menu], [role=dialog], [role=listbox]")) {
+      touchStartRef.current=0;
+      return;
+    }
     if (mainEl.scrollTop === 0) {
       touchStartRef.current = e.touches[0].clientY;
     } else {
