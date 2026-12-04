@@ -67,6 +67,7 @@ export interface SelectedFile {
 export interface UploadItem {
   id: string;
   name: string;
+  mime?: string;
   size: number;
   progress: number;
   status: 'pending' | 'uploading' | 'done' | 'error';
