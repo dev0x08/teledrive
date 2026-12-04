@@ -941,7 +941,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
         // 3. Large raster images (> 15 MB) stream directly to disk cache on Tauri
         //    instead of allocating multi-hundred-MB buffers in JS RAM.
         const LARGE_IMAGE_THRESHOLD_BYTES = 15 * 1024 * 1024;
-        if (!cachedMediaKey && isImageFile && !isHeicFile && isTauri && file.size > LARGE_IMAGE_THRESHOLD_BYTES) {
+        if (!cacheOnlyActions && !cachedMediaKey && isImageFile && !isHeicFile && isTauri && file.size > LARGE_IMAGE_THRESHOLD_BYTES) {
           const localPath = await streamToPreviewCache(file);
           if (!current || abortController.signal.aborted) return;
           cachedMediaPathRef.current = localPath;
@@ -1975,8 +1975,8 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
                 )}
 
                 {!loading && !error && (
-                  <button
-                    hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleOpenInSystemApp}
+                  {!cacheOnlyActions&&(<button
+                    onClick={handleOpenInSystemApp}
                     title={t("topbar.openInSystemViewerTitle", "Open in System App")}
                     className="flex items-center gap-1.5 h-7 px-2.5 text-[12px] font-semibold rounded-lg cursor-pointer transition-colors duration-150 mr-1"
                     style={{
@@ -1989,11 +1989,11 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
                   >
                     <ExternalLink className="h-3.5 w-3.5 text-blue-500" />
                     <span className="hidden lg:inline">{t("topbar.openInSystemViewer", "Open in System App")}</span>
-                  </button>
+                  </button>)}
                 )}
 
-                <button
-                  hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleDownload}
+                {!cacheOnlyActions&&(<button
+                  onClick={handleDownload}
                   title={t("topbar.download")}
                   className="flex items-center justify-center h-7 w-8 rounded-lg cursor-pointer transition-colors duration-150"
                   style={{ color: colors.muted }}
@@ -2001,7 +2001,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
                   onMouseLeave={e => (e.currentTarget.style.background = "transparent")}
                 >
                   <Download className="h-4 w-4" />
-                </button>
+                </button>)}
               </div>
 
               {/* ── Mobile Compact Actions (< sm) ─────────────────────────────────── */}
@@ -2158,20 +2158,20 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
                     {!loading && !error && (
                       <>
                         <DropdownMenuSeparator className="bg-slate-200 dark:bg-white/[0.08] my-1" />
-                        <DropdownMenuItem
-                          hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleOpenInSystemApp}
+                        {!cacheOnlyActions&&(<DropdownMenuItem
+                          onClick={handleOpenInSystemApp}
                           className="flex items-center gap-2 text-xs py-2 px-2.5 rounded-lg cursor-pointer hover:bg-slate-100 dark:hover:bg-white/[0.08]"
                         >
                           <ExternalLink className="h-3.5 w-3.5 text-blue-500 dark:text-blue-400" />
                           {t("topbar.openInSystemViewer", "Open in System App")}
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleDownload}
+                        </DropdownMenuItem>)}
+                        {!cacheOnlyActions&&(<DropdownMenuItem
+                          onClick={handleDownload}
                           className="flex items-center gap-2 text-xs py-2 px-2.5 rounded-lg cursor-pointer hover:bg-slate-100 dark:hover:bg-white/[0.08]"
                         >
                           <Download className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
                           {t("topbar.download")}
-                        </DropdownMenuItem>
+                        </DropdownMenuItem>)}
                       </>
                     )}
                   </DropdownMenuContent>
@@ -2245,12 +2245,12 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
             >
               {error}
             </div>
-            <button
-              hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleDownload}
+            {!cacheOnlyActions&&(<button
+              onClick={handleDownload}
               className="px-5 py-2 rounded-xl text-[12px] font-bold bg-blue-600 hover:bg-blue-500 text-white transition-colors duration-150 cursor-pointer"
             >
               {t("downloadInstead")}
-            </button>
+            </button>)}
           </div>
         )}
 
@@ -2287,20 +2287,20 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
                       {t("image.decodeErrorDescription", "This image format cannot be previewed directly in the browser. You can open it in your system photo viewer or download it.")}
                     </p>
                     <div className="flex items-center gap-3">
-                      <button
-                        hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleOpenInSystemApp}
+                      {!cacheOnlyActions&&(<button
+                        onClick={handleOpenInSystemApp}
                         className="flex items-center gap-2 px-6 py-2.5 rounded-full text-xs font-semibold bg-[#0b57d0] hover:bg-[#0842a0] text-white shadow-xs transition-colors cursor-pointer"
                       >
                         <ExternalLink className="h-4 w-4" />
                         {t("unsupported.openInSystem", "Open in System App")}
-                      </button>
-                      <button
-                        hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleDownload}
+                      </button>)}
+                      {!cacheOnlyActions&&(<button
+                        onClick={handleDownload}
                         className="flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
                       >
                         <Download className="h-4 w-4" />
                         {t("archive.download", "Download")}
-                      </button>
+                      </button>)}
                     </div>
                   </div>
                 </div>
@@ -2533,20 +2533,20 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
                     {t("media.decodeErrorDescription")}
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-3">
-                    <button
-                      hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleOpenInSystemApp}
+                    {!cacheOnlyActions&&(<button
+                      onClick={handleOpenInSystemApp}
                       className="flex items-center gap-2 px-6 py-2.5 rounded-full text-xs font-semibold bg-[#0b57d0] hover:bg-[#0842a0] text-white shadow-xs transition-colors cursor-pointer"
                     >
                       <ExternalLink className="h-4 w-4" />
                       {t("media.openInSystemPlayer")}
-                    </button>
-                    <button
-                      hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleDownload}
+                    </button>)}
+                    {!cacheOnlyActions&&(<button
+                      onClick={handleDownload}
                       className="flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
                     >
                       <Download className="h-4 w-4" />
                       {t("topbar.download")}
-                    </button>
+                    </button>)}
                   </div>
                 </div>
               </div>
@@ -3060,20 +3060,20 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
                     {t("archive.description")}
                   </p>
                   <div className="flex items-center gap-3">
-                    <button
-                      hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleOpenInSystemApp}
+                    {!cacheOnlyActions&&(<button
+                      onClick={handleOpenInSystemApp}
                       className="flex items-center gap-2 px-6 py-2.5 rounded-full text-xs font-semibold bg-[#0b57d0] hover:bg-[#0842a0] text-white shadow-xs transition-colors cursor-pointer"
                     >
                       <ExternalLink className="h-4 w-4" />
                       {t("archive.openInSystem", "Open in System App")}
-                    </button>
-                    <button
-                      hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleDownload}
+                    </button>)}
+                    {!cacheOnlyActions&&(<button
+                      onClick={handleDownload}
                       className="flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
                     >
                       <Download className="h-4 w-4" />
                       {t("archive.download")}
-                    </button>
+                    </button>)}
                   </div>
                 </div>
               </div>
@@ -3119,20 +3119,20 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
                     {t("unsupported.description")}
                   </p>
                   <div className="flex items-center gap-3">
-                    <button
-                      hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleOpenInSystemApp}
+                    {!cacheOnlyActions&&(<button
+                      onClick={handleOpenInSystemApp}
                       className="flex items-center gap-2 px-6 py-2.5 rounded-full text-xs font-semibold bg-[#0b57d0] hover:bg-[#0842a0] text-white shadow-xs transition-colors cursor-pointer"
                     >
                       <ExternalLink className="h-4 w-4" />
                       {t("unsupported.openInSystem", "Open in System App")}
-                    </button>
-                    <button
-                      hidden={cacheOnlyActions} disabled={cacheOnlyActions} onClick={handleDownload}
+                    </button>)}
+                    {!cacheOnlyActions&&(<button
+                      onClick={handleDownload}
                       className="flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
                     >
                       <Download className="h-4 w-4" />
                       {t("unsupported.download")}
-                    </button>
+                    </button>)}
                   </div>
                 </div>
               </div>
