@@ -352,7 +352,10 @@
       "days_one": "{{count}} day",
       "days_other": "{{count}} days",
       "retentionHint": "Unused media is cleared after the chosen interval while the app is active.",
-      "image": "Images"
+      "image": "Images",
+      "paused": "Prefetch paused",
+      "retrying": "Some files failed; retrying automatically.",
+      "waitNetwork": "Waiting for a suitable network · {{network}}"
     }
   },
   "about": {

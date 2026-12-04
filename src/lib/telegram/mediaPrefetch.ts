@@ -15,7 +15,6 @@ import { cacheAccount, mediaCacheKind, mediaCacheSource, isPrefetchMedia, diskCa
 import { assertMessageAllowed, useFolderPrivacy } from "@/lib/secure/folderPrivacy";
 import type { TeleFile } from "@/lib/types";
 
-const PREFIX=8*1024*1024;
 const kind=(f:TeleFile):MediaKind=>{const k=mediaCacheKind(f);return k==='other'?'audio':k;};
 type Job={file:TeleFile;limit:number;next:number;done:boolean;key?:string;manualFull?:boolean;evicted?:boolean};
 type Queue={jobs:Record<string,Job>;fullSources:string[]};
@@ -98,9 +97,8 @@ export function enqueueMedia(account:string,source:string,files:TeleFile[],full=
   const limit=plannedBytes(readPolicy(account),kind(file),file.size,manualFull);
   q.jobs[k]={file,limit,next:old?.next??0,done:(old?.next??0)>=limit,key:old?.key,manualFull,evicted:full?false:old?.evicted};
  }
- // Completed prefixes are retained to prevent a new warm-up on every tab visit.
- const entries=Object.entries(q.jobs);
- if(entries.length>1000){for(const [k,j] of entries){if(Object.keys(q.jobs).length<=1000)break;if(j.done&&j.limit<=PREFIX)delete q.jobs[k];}}
+ // Preserve checkpoints and intentional eviction markers for small images too.
+ // Removing them here would requeue already processed photos on every visit.
  save(account,q);update(account,q);verifyRequested=true;if(full){clearRetries();paused=false;useMediaPrefetch.setState({blocked:false,paused:false});beginLong(account,eligible);}void tick();
 }
 export function pauseMediaPrefetch(){endLong();paused=true;useMediaPrefetch.setState({paused:true});running?.abort();}
@@ -182,7 +180,8 @@ async function runTick(){
  }
  if(maintaining||paused||(document.hidden&&!backgroundAllowed())||!lockAllowsActive()||useAuthStore.getState().phoneNumber!==account||useAuthStore.getState().sessionString!==session||useMediaPlayback.getState().loading)return;
  const q=reconcile(account,read(account));
- const cap=(j:Job)=>Math.min(j.limit,allowedBytes(readPolicy(account),useAutoDownload.getState().network,kind(j.file),j.file.size,j.manualFull));
+ const policy=readPolicy(account);
+ const cap=(j:Job)=>{const n=Math.min(j.limit,allowedBytes(policy,useAutoDownload.getState().network,kind(j.file),j.file.size,j.manualFull));return n>=j.file.size?j.file.size:Math.floor(n/MEDIA_BLOCK)*MEDIA_BLOCK;};
  const batch=longBatch;
  if(batch&&(batch.account!==account||batch.session!==session)){endLong();return;}
  if(batch){
@@ -191,7 +190,7 @@ async function runTick(){
  const currentBatch=longBatch;
  if(document.hidden&&!currentBatch?.granted)return;
  const job=Object.values(q.jobs).find(j=>!j.evicted&&(retryAt.get(id(j.file))??0)<=Date.now()&&j.next<cap(j)&&isPrefetchMedia(j.file)&&(!currentBatch||currentBatch.targets.has(id(j.file))));
- if(!job){if(currentBatch){endLong();}return;}
+ if(!job){if(currentBatch){endLong();}const waiting=Object.values(q.jobs).some(j=>!j.evicted&&j.next<cap(j)&&(retryAt.get(id(j.file))??0)>Date.now());useMediaPrefetch.setState({blocked:waiting});return;}
  const controller=new AbortController();running=controller;useMediaPrefetch.setState({running:true,blocked:false});
  let pinnedKey:string|null=null;
  let leaseStarted=false;

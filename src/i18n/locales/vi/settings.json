@@ -352,7 +352,10 @@
       "days_one": "{{count}} ngày",
       "days_other": "{{count}} ngày",
       "retentionHint": "Dọn tệp không được sử dụng trong khoảng thời gian đã chọn khi ứng dụng hoạt động.",
-      "image": "Hình ảnh"
+      "image": "Hình ảnh",
+      "paused": "Đã tạm dừng tải đệm",
+      "retrying": "Một số tệp chưa tải được. Sẽ tự thử lại.",
+      "waitNetwork": "Chờ mạng phù hợp · {{network}}"
     }
   },
   "about": {

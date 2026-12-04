@@ -4,7 +4,10 @@ import { useFileStore as privacyFileStore } from "@/stores/fileStore";
 import { getClient } from "./client";
 import { logger } from "@/lib/logger";
 import { canonicalChannelId } from "./peerId";
-import { telegramMediaSize } from "./mediaDiskCache";
+import { telegramMediaSize, diskCacheAllowed, mediaContentKey, readMediaBlock, MEDIA_BLOCK } from "./mediaDiskCache";
+import { useAuthStore } from "@/stores/authStore";
+import { useAppLockStore } from "@/stores/appLockStore";
+import type { TeleFile } from "../types";
 import { save as tauriSaveDialog } from "@tauri-apps/plugin-dialog";
 import {
   discardDownloadFile,
@@ -850,6 +853,32 @@ export async function downloadFilePrefixToBuffer(
 /**
  * Downloads a file's media (plain, encrypted, or multi-segment) into memory.
  */
+// Reuse complete, identity-checked image blocks. Never read unencrypted cache
+// for encrypted, trashed or privacy-protected files, even if an old key exists.
+async function readPrefetchedImage(channelId:string,messageId:number,message:any,signal?:AbortSignal):Promise<Uint8Array|null>{
+ const size=telegramMediaSize(message);
+ const mime=String(message?.media?.document?.mimeType??(message?.media?.photo?"image/jpeg":""));
+ if(!mime.startsWith("image/")||size<=0||size>32*1024**2)return null;
+ const auth=useAuthStore.getState(),account=auth.phoneNumber,session=auth.sessionString;
+ if(!account||!auth.isAuthenticated)return null;
+ const existing=privacyFileStore.getState().files.find(f=>canonicalChannelId(f.channelId)===canonicalChannelId(channelId)&&f.messageId===messageId);
+ const file:TeleFile=existing??{id:"cache-image",channelId,messageId,name:"image",mime,size,folderPath:"/",uploadedAt:0};
+ const valid=()=>!signal?.aborted&&!useAppLockStore.getState().isLocked&&useAuthStore.getState().phoneNumber===account&&useAuthStore.getState().sessionString===session&&diskCacheAllowed(file);
+ if(!valid())return null;
+ const key=mediaContentKey(file,[{messageId,size,media:message.media}]);if(!key)return null;
+ const first=await readMediaBlock(account,key,0,Math.min(MEDIA_BLOCK,size));
+ if(!first||!valid())return null;
+ const data=new Uint8Array(size);data.set(first);
+ for(let offset=MEDIA_BLOCK;offset<size;offset+=MEDIA_BLOCK){
+  if(!valid())return null;
+  const block=await readMediaBlock(account,key,offset/MEDIA_BLOCK,Math.min(MEDIA_BLOCK,size-offset));
+  if(!block||!valid())return null;
+  data.set(block,offset);
+ }
+ if(!valid())return null;
+ assertMessageAllowed(privacyFileStore.getState().files,channelId,messageId);
+ return data;
+}
 export async function downloadFileToBuffer(
   channelId: string,
   messageId: number,
@@ -920,6 +949,10 @@ export async function downloadFileToBuffer(
       throw new Error(i18n.t("messages:download.errors.mediaNotFound"));
     }
 
+    const cached=await readPrefetchedImage(channelId,messageId,message,signal);
+    if(cached){onProgress?.(100);return cached;}
+    if(signal?.aborted)throw new DOMException("Download aborted","AbortError");
+    assertMessageAllowed(privacyFileStore.getState().files,channelId,messageId);
     onProgress?.(25);
     const buffer = (await client.downloadMedia(message.media, {
       progressCallback: (downloadedBytes: any, totalBytes: any) => {
