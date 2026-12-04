@@ -15,6 +15,7 @@
  */
 import { useEffect } from "react";
 import { logger } from "@/lib/logger";
+import { useAppLockStore } from "@/stores/appLockStore";
 import { useAuthStore } from "@/stores/authStore";
 import { useFileStore } from "@/stores/fileStore";
 import { useLicenseStore } from "@/stores/licenseStore";
@@ -23,6 +24,7 @@ import {
   setRemoteSyncInterval,
   startRemoteSync,
   stopRemoteSync,
+  syncIfDue,
 } from "@/lib/sync/remoteSync";
 import {
   applyIntervalChange,
@@ -34,6 +36,9 @@ import { getStorageChannelId } from "@/lib/telegram/channelManager";
 
 export default function RemoteSyncOrchestrator(): null {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const account=useAuthStore(s=>s.phoneNumber);
+  const session=useAuthStore(s=>s.sessionString);
+  const locked=useAppLockStore(s=>s.isLocked);
   const indexLoadState = useFileStore((s) => s.indexLoadState);
   const bootstrapComplete = useFileStore((s) => s.bootstrapComplete);
   const syncIntervalMs = useUIStore((s) => s.syncIntervalMs);
@@ -78,7 +83,7 @@ export default function RemoteSyncOrchestrator(): null {
   // incomplete (independent reads would otherwise race an unknown base).
   // Multi-device sync is now available to ALL authenticated users.
   useEffect(() => {
-    if (!isAuthenticated || indexLoadState !== "ready" || !bootstrapComplete) {
+    if (!isAuthenticated || locked || indexLoadState !== "ready" || !bootstrapComplete) {
       stopRemoteSync();
       return;
     }
@@ -94,7 +99,8 @@ export default function RemoteSyncOrchestrator(): null {
         if (cancelled) return;
         if (channelId) {
           startRemoteSync(channelId, useUIStore.getState().syncIntervalMs);
-        }
+          void syncIfDue();
+        } else {retryHandle=setTimeout(tryStart,2000);}
       } catch (err) {
         logger.warn(
           "[RemoteSyncOrchestrator] channel id not ready, retrying in 2s:",
@@ -111,7 +117,14 @@ export default function RemoteSyncOrchestrator(): null {
       if (retryHandle) clearTimeout(retryHandle);
       stopRemoteSync();
     };
-  }, [isAuthenticated, indexLoadState, bootstrapComplete]);
+  }, [isAuthenticated, account, session, locked, indexLoadState, bootstrapComplete]);
+
+  useEffect(()=>{
+    if(!isAuthenticated||locked||!bootstrapComplete||indexLoadState!=="ready"||!syncIntervalMs)return;
+    const resume=()=>{void syncIfDue();};
+    window.addEventListener("online",resume);document.addEventListener("visibilitychange",resume);window.addEventListener("focus",resume);resume();
+    return()=>{window.removeEventListener("online",resume);document.removeEventListener("visibilitychange",resume);window.removeEventListener("focus",resume);};
+  },[isAuthenticated,locked,bootstrapComplete,indexLoadState,syncIntervalMs,account]);
 
   // Effect 3b — resume uploads that were queued while discovery was still
   // loading or incomplete. processQueue leaves them pending by design.
