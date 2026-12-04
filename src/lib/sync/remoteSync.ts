@@ -11,9 +11,7 @@
  * has set `lastIndexMsgId` to a sane value.
  *
  * FLOOD_WAIT safety: one revision check plus at most one incremental read
- * per poll, each with a 5s timeout. At the default 30s cadence we hit
- * Telegram at most ~240x/hr per channel, well under any known FLOOD_WAIT
- * threshold for channel reads.
+ * per poll, each with a 5s timeout. The default cadence is 10 minutes; Telegram rate limits and retry handling still apply.
  */
 import {
   hasIndexRevisionChanged,
@@ -23,6 +21,7 @@ import {
 import { create } from "zustand";
 import { useAuthStore } from "../../stores/authStore";
 import { useAppLockStore } from "../../stores/appLockStore";
+import { refreshNetwork, readPolicy } from "../telegram/autoDownloadPolicy";
 import { logger } from "@/lib/logger";
 import { withTelegramRetry } from "../telegram/rateLimit";
 import { useFileStore } from "../../stores/fileStore";
@@ -146,6 +145,10 @@ async function performTick(
     return now.phoneNumber===auth.phoneNumber&&now.sessionString===auth.sessionString&&now.isAuthenticated===auth.isAuthenticated&&!useAppLockStore.getState().isLocked&&(!requireCurrentLoop||isCurrent(channelId,generation));
   };
   if(!stillCurrent())return false;
+  if(requireCurrentLoop&&auth.phoneNumber){
+    const network=await refreshNetwork();
+    if(!stillCurrent()||network==="offline"||network==="constrained"||(network==="cellular"&&!readPolicy(auth.phoneNumber).cellular.enabled))return false;
+  }
   if(!canReplaceLocalState())return false;
   // A ready index with no chunks is valid (empty drive). Start from 0 so the
   // first file uploaded by another device can still be discovered.
@@ -368,8 +371,7 @@ export function stopRemoteSync(): void {
 
 /**
  * Manually trigger one sync tick. Returns true if any files were merged.
- * Manual ticks are not tied to the loop generation (callers use this while
- * the background loop is stopped), so they run without the staleness guard.
+ * Manual ticks share the same single-flight and session guards as scheduled ticks.
  */
 export async function runSyncTickOnce(channelId: string): Promise<boolean> {
   return runOneTick(channelId, state.generation, false, true);
