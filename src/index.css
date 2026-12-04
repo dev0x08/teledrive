@@ -846,3 +846,28 @@ img, svg {
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-in, .animate-slide-up-fade { animation: none; }
 }
+
+/* Shared modal actions: fit localized labels in narrow iOS WebViews. */
+[data-slot="dialog-footer"] {
+  min-width: 0;
+  max-width: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+[data-slot="dialog-footer"] > [data-slot="button"]:not([data-size^="icon"]),
+[data-slot="dialog-footer"] > button:not([data-size^="icon"]) {
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: 44px;
+  padding: 9px 10px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  line-height: 1.25;
+  text-align: center;
+  flex-shrink: 1;
+}
+[data-slot="dialog-footer"] > [data-slot="button"] > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
