@@ -31,7 +31,10 @@
     "synced": "Synced",
     "backupInProgress": "Backup in progress",
     "syncing": "Syncing",
-    "retry": "Retry"
+    "retry": "Retry",
+    "pagination": "Channel files pagination",
+    "previousPage": "Previous",
+    "nextPage": "Next"
   },
   "dropOverlay": {
     "title": "Drop files to upload to My Drive",
