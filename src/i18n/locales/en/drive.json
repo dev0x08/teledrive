@@ -247,7 +247,7 @@
     "retry": "Retry",
     "cacheTitle": "Media cache",
     "prefetchAll": "Cache all media",
-    "prefetchConfirm": "Cache media in this source (currently about {{size}} GB), including new files on sync? Cache limit: 64 GB. May consume substantial network data and storage.",
+    "prefetchConfirm": "Cache media in this source (currently about {{size}} GB), including new files on sync? Wi-Fi only, within your selected cache limit. Older cached files may be evicted.",
     "prefetchBlocked": "Prefetch paused (network or storage).",
     "prefetchRunning": "Caching · {{done}}/{{total}} · {{size}} GB",
     "prefetchProgress": "Cached {{done}}/{{total}} · {{size}} GB"

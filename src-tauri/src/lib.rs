@@ -1318,6 +1318,7 @@ pub fn run() {
             media_stream::stop_media_stream,
             media_stream::respond_media_part,
             media_cache::read_media_cache,
+            media_cache::read_media_cache_bytes,
             media_cache::write_media_cache,
             media_cache::write_media_cache_bytes,
             media_cache::media_cache_size,

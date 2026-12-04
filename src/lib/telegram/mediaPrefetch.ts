@@ -14,7 +14,7 @@ import { useEncryptionStore } from "@/lib/secure/e2ee";
 import { resolveDownloadSegments } from "./downloader";
 import { iteratePipelinedDownloadParts } from "./pipelinedDownload";
 import { useMediaPlayback } from "./mediaPlayback";
-import { cacheAccount, mediaCacheKind, mediaCacheSource, isPrefetchMedia, diskCacheAllowed, enableFullMediaCache, mediaBudget, mediaContentKey, MEDIA_BLOCK, readMediaBlock, writeMediaBlock } from "./mediaDiskCache";
+import { cacheAccount, mediaCacheKind, mediaCacheSource, isPrefetchMedia, diskCacheAllowed, mediaBudget, mediaContentKey, MEDIA_BLOCK, readMediaBlock, writeMediaBlock } from "./mediaDiskCache";
 import { assertMessageAllowed, useFolderPrivacy } from "@/lib/secure/folderPrivacy";
 import type { TeleFile } from "@/lib/types";
 
@@ -44,6 +44,7 @@ function clearRetries(){retryAt.clear();retryDelay.clear();}
 let maintaining=false;
 let verifyRequested=true;
 let lastVerified=0;
+let nextVerification=0;
 let activeJob:Promise<void>|null=null;
 let running:AbortController|null=null;
 let backgroundPermit=false;
@@ -91,7 +92,7 @@ function update(account:string,q=read(account)){
 export function enqueueMedia(account:string,source:string,files:TeleFile[],full=false){
  if(maintaining||useAuthStore.getState().phoneNumber!==account||!source)return;
  const q=read(account);
- if(full){enableFullMediaCache(account);if(!q.fullSources.includes(source))q.fullSources.push(source);}
+ if(full&&!q.fullSources.includes(source))q.fullSources.push(source);
  const all=q.fullSources.includes(source)||q.fullSources.includes("*");
  // Queue eligible scanned media; the cache budget controls disk usage.
  const eligible=files.filter(isPrefetchMedia).sort((a,b)=>b.uploadedAt-a.uploadedAt);
@@ -106,7 +107,7 @@ export function enqueueMedia(account:string,source:string,files:TeleFile[],full=
  save(account,q);update(account,q);verifyRequested=true;if(full){clearRetries();paused=false;useMediaPrefetch.setState({blocked:false,paused:false});beginLong(account,eligible);}void tick();
 }
 export function pauseMediaPrefetch(){endLong();paused=true;useMediaPrefetch.setState({paused:true});running?.abort();}
-export function resumeMediaPrefetch(){verifyRequested=true;clearRetries();paused=false;useMediaPrefetch.setState({blocked:false,paused:false});void tick();}
+export function resumeMediaPrefetch(){verifyRequested=true;nextVerification=0;clearRetries();paused=false;useMediaPrefetch.setState({blocked:false,paused:false});void tick();}
 export async function resetMediaPrefetch(account:string){pauseMediaPrefetch();await activeJob?.catch(()=>{});localStorage.removeItem("td-media-full:"+cacheAccount(account));save(account,empty());update(account);useMediaPrefetch.setState({blocked:false});}
 export const RETENTION_DAYS=[0,1,3,7,30,90] as const;
 export type CacheRetention={saved:number;channel:number};
@@ -122,7 +123,7 @@ export async function labelKnownCache(account:string){
 export async function removeCachedMedia(account:string,kinds:string[],retention?:CacheRetention){
  if(maintaining||useAuthStore.getState().phoneNumber!==account)throw Error("Cache busy");
  maintaining=true;endLong();
- const wasPaused=paused&&!useMediaPrefetch.getState().blocked;running?.abort();
+ const wasPaused=paused;running?.abort();
  try{
   await activeJob?.catch(()=>{});
   if(useAuthStore.getState().phoneNumber!==account)throw Error("Account changed");
@@ -177,10 +178,10 @@ async function runTick(){
  const player=useMediaPlayback.getState();if(player.file&&player.loading)return;
  const network=await refreshNetwork();
  if(maintaining||useAuthStore.getState().sessionString!==session||useAuthStore.getState().phoneNumber!==account||paused||(document.hidden&&!backgroundAllowed()))return;
- if(!document.hidden&&!useAppLockStore.getState().isLocked&&(verifyRequested||Date.now()-lastVerified>300000)){
+ if(!document.hidden&&!useAppLockStore.getState().isLocked&&Date.now()>=nextVerification&&(verifyRequested||Date.now()-lastVerified>300000)){
   verifyRequested=false;
   try{if(!await verifyCheckpoints(account,session)){verifyRequested=true;return;}lastVerified=Date.now();}
-  catch{verifyRequested=true;return;}
+  catch(error){verifyRequested=true;nextVerification=Date.now()+30000;logger.warn("[MediaPrefetch] Checkpoint verification deferred",error);}
  }
  if(maintaining||paused||(document.hidden&&!backgroundAllowed())||!lockAllowsActive()||useAuthStore.getState().phoneNumber!==account||useAuthStore.getState().sessionString!==session||useMediaPlayback.getState().loading)return;
  const q=reconcile(account,read(account));
@@ -241,7 +242,8 @@ async function runTick(){
      }
      base+=seg.size;if(base>=offset+length)break;
     }
-    if(written!==length||!valid()||!await leaseValid()||!valid())return;
+    if(!valid()||!await leaseValid()||!valid())return;
+    if(written!==length)throw Error("Incomplete media block");
     if(!await writeMediaBlock(account,key,index,out,job.file)){deferJob(id(job.file));endLong();useMediaPrefetch.setState({blocked:true});return;}
    }
    if(!valid())return;
@@ -275,7 +277,7 @@ async function seedCachedSource(account:string,session:string|null){
   const candidate:TeleFile=f??{id:"cache-"+cacheAccount(account)+"-"+e.channelId+"-"+e.id,channelId:e.channelId,messageId:e.id,name:e.name,mime:e.kind,size:e.size,folderPath:"/",uploadedAt:e.date*1000};
   if(isPrefetchMedia(candidate))candidates.push(candidate);
  }
- if(!valid()||useFolderPrivacy.getState().revision!==privacy.revision)return false;
+ if(!valid()||useFolderPrivacy.getState().revision!==privacy.revision||privacy.account!==account)return false;
  if(candidates.length)enqueueMedia(account,source,candidates);
  return true;
 }
@@ -286,9 +288,9 @@ export function useMediaPrefetchWorker(){
   const refresh=()=>{const account=useAuthStore.getState().phoneNumber;if(account)update(account);seed();void tick();};
   const timer=setInterval(()=>{seed();void refreshNetwork();void tick();void pruneIfDue();},1500);
   const policyWatch=useAutoDownload.subscribe((n,p)=>{if(n.network!==p.network||n.revision!==p.revision){clearRetries();running?.abort();const account=useAuthStore.getState().phoneNumber;if(account)update(account);}});
-  const a=useAuthStore.subscribe((n,p)=>{if(n.phoneNumber!==p.phoneNumber||n.sessionString!==p.sessionString){endLong();running?.abort();clearRetries();seeded=false;paused=false;verifyRequested=true;lastVerified=0;useMediaPrefetch.setState(initial);refresh();}});
+  const a=useAuthStore.subscribe((n,p)=>{if(n.phoneNumber!==p.phoneNumber||n.sessionString!==p.sessionString){endLong();running?.abort();clearRetries();seeded=false;paused=false;verifyRequested=true;lastVerified=0;nextVerification=0;useMediaPrefetch.setState(initial);refresh();}});
   const b=useAppLockStore.subscribe(n=>{if(n.isLocked&&!(n.lockReason==="background"&&(backgroundPermit||longBatch?.granted))){endLong();running?.abort();}else if(!n.isLocked){verifyRequested=true;void tick();}});
-  const c=useFolderPrivacy.subscribe(()=>{endLong();running?.abort();});
+  const c=useFolderPrivacy.subscribe((n,p)=>{if(n.account!==p.account||n.error!==p.error||n.roots.join("\n")!==p.roots.join("\n")){seeded=false;endLong();running?.abort();}else if(n.revision!==p.revision&&!backgroundAllowed()){running?.abort();}});
   const d=useMediaPlayback.subscribe((n,p)=>{if(n.loading&&!p.loading)running?.abort();else if(!n.loading&&p.loading)void tick();});
   const visibility=()=>{if(document.hidden){if(!backgroundPermit&&!longBatch?.granted)running?.abort();}else{if(useAppLockStore.getState().isLocked)running?.abort();verifyRequested=true;refresh();}};
   document.addEventListener("visibilitychange",visibility);window.addEventListener("online",refresh);refresh();

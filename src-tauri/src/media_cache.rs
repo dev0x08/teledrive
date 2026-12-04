@@ -195,15 +195,19 @@ pub(crate) fn read_cached_range(app:&AppHandle,account:&str,key:&str,total:u64,o
  }
  Some(result)
 }
+fn read_block(app:&AppHandle,account:&str,key:&str,index:u64,expected:u64)->Result<Vec<u8>,String>{
+ if expected==0||expected>BLOCK{return Err("Invalid length".into());}
+ let p=entry(app,account,key,index)?;
+ let data=if fs::metadata(&p).map(|m|m.len()==expected).unwrap_or(false){fs::read(&p).unwrap_or_default()}else{Vec::new()};
+ if data.len() as u64==expected{if let Some(dir)=p.parent(){touch(dir);}Ok(data)}else{Ok(Vec::new())}
+}
 #[tauri::command]
 pub async fn read_media_cache(app:AppHandle,account:String,key:String,index:u64,expected:u64)->Result<Response,String>{
- if expected==0||expected>BLOCK{return Err("Invalid length".into());}
- tauri::async_runtime::spawn_blocking(move||{
-  let p=entry(&app,&account,&key,index)?;
-  let data=if fs::metadata(&p).map(|m|m.len()==expected).unwrap_or(false){fs::read(&p).unwrap_or_default()}else{Vec::new()};
-  if data.len() as u64==expected{if let Some(dir)=p.parent(){touch(dir);}}
-  Ok(Response::new(if data.len() as u64==expected{data}else{Vec::new()}))
- }).await.map_err(|e|e.to_string())?
+ tauri::async_runtime::spawn_blocking(move||read_block(&app,&account,&key,index,expected).map(Response::new)).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
+pub async fn read_media_cache_bytes(app:AppHandle,account:String,key:String,index:u64,expected:u64)->Result<Vec<u8>,String>{
+ tauri::async_runtime::spawn_blocking(move||read_block(&app,&account,&key,index,expected)).await.map_err(|e|e.to_string())?
 }
 #[tauri::command]
 pub fn write_media_cache(app:AppHandle,request:Request<'_>)->Result<bool,String>{
