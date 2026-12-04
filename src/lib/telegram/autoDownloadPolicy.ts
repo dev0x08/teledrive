@@ -2,11 +2,11 @@ import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { cacheAccount } from "./mediaDiskCache";
 export type NetworkKind="wifi"|"cellular"|"offline"|"unknown"|"constrained";
-export type MediaKind="audio"|"video";
-export type Profile={enabled:boolean;audio:number;video:number};
+export type MediaKind="image"|"audio"|"video";
+export type Profile={enabled:boolean;image:number;audio:number;video:number};
 export type Policy={wifi:Profile;cellular:Profile};
-export const LIMITS=[0,2,8,32,128,512,1024,2048,5120] as const;
-export const defaults=():Policy=>({wifi:{enabled:true,audio:5120,video:5120},cellular:{enabled:false,audio:2,video:2}});
+export const LIMITS=[0,2,8,16,32,128,512,1024,2048,5120] as const;
+export const defaults=():Policy=>({wifi:{enabled:true,image:32,audio:5120,video:5120},cellular:{enabled:false,image:2,audio:2,video:2}});
 const key=(account:string)=>"td-auto-media-v1:"+cacheAccount(account);
 export function readPolicy(account:string):Policy{
  const d=defaults();
@@ -14,7 +14,7 @@ export function readPolicy(account:string):Policy{
   const raw=JSON.parse(localStorage.getItem(key(account))||"null");
   for(const n of ["wifi","cellular"] as const){
    const p=raw?.[n];if(typeof p?.enabled==="boolean")d[n].enabled=p.enabled;
-   for(const k of ["audio","video"] as const)if(LIMITS.some(v=>v===p?.[k]))d[n][k]=p[k];
+   for(const k of ["image","audio","video"] as const)if(LIMITS.some(v=>v===p?.[k]))d[n][k]=p[k];
   }
  }catch{}
  return d;

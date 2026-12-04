@@ -320,11 +320,12 @@
       "off": "Off",
       "back": "Back",
       "reset": "Reset auto-download settings",
-      "summary": "Audio {{audio}} · Video {{video}}",
+      "summary": "Images {{image}} · Audio {{audio}} · Video {{video}}",
       "limitHint": "Cached bytes per file, not full file size. Explicit full caching prioritizes Wi-Fi. Low Data Mode pauses prefetch.",
       "saveFailed": "Could not save auto-download settings.",
       "cacheBudget": "Cache limit",
-      "budgetConfirm": "Set cache limit to {{size}} GB? When space is needed, least recently used cached media will be removed. Original Telegram files remain."
+      "budgetConfirm": "Set cache limit to {{size}} GB? When space is needed, least recently used cached media will be removed. Original Telegram files remain.",
+      "image": "Images"
     },
     "cacheUsage": {
       "title": "Cache usage",
@@ -350,7 +351,8 @@
       "never": "Never",
       "days_one": "{{count}} day",
       "days_other": "{{count}} days",
-      "retentionHint": "Unused media is cleared after the chosen interval while the app is active."
+      "retentionHint": "Unused media is cleared after the chosen interval while the app is active.",
+      "image": "Images"
     }
   },
   "about": {
