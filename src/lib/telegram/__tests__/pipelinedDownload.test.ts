@@ -202,3 +202,23 @@ describe("iteratePipelinedDownloadParts", () => {
     expect(maxInFlightAfterFlood).toBe(1);
   });
 });
+
+it("stops native-photo range requests after pause without scheduling another block",async()=>{
+ const size=512*1024*3,controller=new AbortController();
+ const media={photo:{id:bigInt(11),accessHash:bigInt(22),fileReference:Buffer.from([1]),dcId:2,sizes:[{className:"PhotoSize",type:"x",size}]}};
+ const client={getSender:vi.fn(async()=>({})),downloadMedia:vi.fn(),invokeWithSender:vi.fn(async(req:Api.upload.GetFile)=>{expect(req.location).toBeInstanceOf(Api.InputPhotoFileLocation);controller.abort();return {bytes:Buffer.alloc(512*1024)};})};
+ const iterator=iteratePipelinedDownloadParts({client,media,fileSize:size,concurrency:1,signal:controller.signal,requireChunkedPhoto:true});
+ await expect(iterator.next()).rejects.toMatchObject({name:"AbortError"});
+ expect(client.invokeWithSender).toHaveBeenCalledTimes(1);expect(client.downloadMedia).not.toHaveBeenCalled();
+});
+it("resumes a photo range at the saved offset",async()=>{
+ const size=512*1024*2,media={photo:{id:bigInt(11),accessHash:bigInt(22),fileReference:Buffer.from([1]),dcId:2,sizes:[{className:"PhotoSizeProgressive",type:"x",sizes:[100,size]}]}};
+ const client={getSender:vi.fn(async()=>({})),invokeWithSender:vi.fn(async(req:Api.upload.GetFile)=>{expect(Number(req.offset.toString())).toBe(512*1024);return {bytes:Buffer.alloc(512*1024,7)};})};
+ const iterator=iteratePipelinedDownloadParts({client,media,fileSize:size,startOffset:512*1024,concurrency:1,requireChunkedPhoto:true});
+ expect((await iterator.next()).value).toEqual(Buffer.alloc(512*1024,7));await iterator.return(undefined);
+});
+it("never falls back to whole-photo transfers in the prefetch worker",async()=>{
+ const client={downloadMedia:vi.fn()};
+ await expect(iteratePipelinedDownloadParts({client,media:{photo:{id:1}},requireChunkedPhoto:true}).next()).rejects.toThrow("Photo range metadata unavailable");
+ expect(client.downloadMedia).not.toHaveBeenCalled();
+});

@@ -179,7 +179,11 @@
     "filteredCount": "Hiển thị {{shown}} / {{total}} tệp",
     "noMatches": "Không có tệp phù hợp",
     "savedMessages": "Tin nhắn đã lưu",
-    "preview": "Xem trước / phát"
+    "preview": "Xem trước / phát",
+    "listFailed": "Không tải được danh sách kênh. Các kênh đã lưu vẫn được giữ.",
+    "syncFailed": "Chưa cập nhật được tin nhắn mới. Dữ liệu đã quét vẫn được giữ.",
+    "scanFailed": "Quét kênh bị gián đoạn. Có thể tiếp tục từ vị trí đã lưu.",
+    "retry": "Thử lại"
   },
   "smart": {
     "allChannels": "Tất cả kênh",
@@ -243,7 +247,7 @@
     "retry": "Thử lại",
     "cacheTitle": "Bộ nhớ đệm media",
     "prefetchAll": "Tải đệm toàn bộ",
-    "prefetchConfirm": "Tải đệm media trong kênh/nguồn này (hiện khoảng {{size}} GB), gồm cả tệp mới khi đồng bộ? Giới hạn cache 64 GB. Có thể dùng nhiều dữ liệu mạng và dung lượng máy.",
+    "prefetchConfirm": "Tải đệm media của nguồn này (hiện khoảng {{size}} GB), gồm cả tệp mới khi đồng bộ? Chỉ tải qua Wi-Fi, trong giới hạn cache bạn đã chọn. Tệp cũ có thể bị dọn để nhường chỗ.",
     "prefetchBlocked": "Tải đệm tạm dừng (mạng hoặc dung lượng).",
     "prefetchRunning": "Đang tải đệm · {{done}}/{{total}} · {{size}} GB",
     "prefetchProgress": "Đã tải đệm {{done}}/{{total}} · {{size}} GB"

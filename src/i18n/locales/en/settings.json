@@ -12,7 +12,8 @@
     "about": "About",
     "encryption": "Encryption",
     "security": "Security & App Lock",
-    "general": "General"
+    "general": "General",
+    "cache": "Cache"
   },
   "language": {
     "title": "Language",
@@ -301,7 +302,8 @@
       "cacheSource": "Media source",
       "cacheResume": "Resume",
       "cacheEstimate": "{{count}} files · {{size}}",
-      "cacheNoSource": "Open Channels to sync the file list first."
+      "cacheNoSource": "Open Channels to sync the file list first.",
+      "cloudScope": "Drive file storage for the current Telegram account, excluding the device cache."
     },
     "autoDownload": {
       "title": "Automatic media download",
@@ -320,11 +322,12 @@
       "off": "Off",
       "back": "Back",
       "reset": "Reset auto-download settings",
-      "summary": "Audio {{audio}} · Video {{video}}",
-      "limitHint": "Cached bytes per file, not full file size. Explicit full caching prioritizes Wi-Fi. Low Data Mode pauses prefetch.",
+      "summary": "Images {{image}} · Audio {{audio}} · Video {{video}}",
+      "limitHint": "Cached bytes per file. Whole-source downloads require Wi-Fi auto-download and the corresponding media category to be enabled. Low Data Mode pauses prefetch.",
       "saveFailed": "Could not save auto-download settings.",
       "cacheBudget": "Cache limit",
-      "budgetConfirm": "Set cache limit to {{size}} GB? When space is needed, least recently used cached media will be removed. Original Telegram files remain."
+      "budgetConfirm": "Set cache limit to {{size}} GB? When space is needed, least recently used cached media will be removed. Original Telegram files remain.",
+      "image": "Images"
     },
     "cacheUsage": {
       "title": "Cache usage",
@@ -350,7 +353,16 @@
       "never": "Never",
       "days_one": "{{count}} day",
       "days_other": "{{count}} days",
-      "retentionHint": "Unused media is cleared after the chosen interval while the app is active."
+      "retentionHint": "Unused media is cleared after the chosen interval while the app is active.",
+      "image": "Images",
+      "paused": "Prefetch paused",
+      "retrying": "Some files failed; retrying automatically.",
+      "waitNetwork": "Waiting for a suitable network · {{network}}",
+      "stopping": "Stopping prefetch…",
+      "autoOff": "Auto-download disabled on this network",
+      "completed": "Downloads complete",
+      "noPending": "No pending files",
+      "pauseSaveFailed": "Could not save the pause preference. It applies to the current session only."
     }
   },
   "about": {
@@ -597,5 +609,8 @@
       "cloudVaultSyncFailed": "Sync failed. Local data is retained; retry or check your password and channel.",
       "cloudVaultProgress": "Syncing {{done}}/{{total}} files"
     }
+  },
+  "cache": {
+    "description": "Manage copies of images, audio and videos downloaded to this device. Clearing the cache does not delete original files on Telegram."
   }
 }

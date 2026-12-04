@@ -29,7 +29,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useSupportStore } from "@/stores/supportStore";
 
-const GITHUB_URL = "https://github.com/senapati484/teledrive";
+import { GITHUB_URL } from "@/lib/support/updateChecker";
 
 const ICON_CONFIG: Record<
   WhatsNewIconKey,

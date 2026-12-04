@@ -12,7 +12,8 @@
     "about": "Giới thiệu",
     "encryption": "Mã hóa",
     "security": "Bảo mật và khóa ứng dụng",
-    "general": "Cài đặt chung"
+    "general": "Cài đặt chung",
+    "cache": "Bộ nhớ đệm"
   },
   "language": {
     "title": "Ngôn ngữ",
@@ -301,7 +302,8 @@
       "cacheSource": "Nguồn media",
       "cacheResume": "Tiếp tục",
       "cacheEstimate": "{{count}} tệp · {{size}}",
-      "cacheNoSource": "Mở tab Kênh để đồng bộ danh sách tệp trước."
+      "cacheNoSource": "Mở tab Kênh để đồng bộ danh sách tệp trước.",
+      "cloudScope": "Dung lượng tệp trong Drive của tài khoản Telegram hiện tại, không bao gồm bộ nhớ đệm trên thiết bị."
     },
     "autoDownload": {
       "title": "Tự động tải media",
@@ -320,11 +322,12 @@
       "off": "Tắt",
       "back": "Quay lại",
       "reset": "Đặt lại cài đặt tự động tải",
-      "summary": "Nhạc {{audio}} · Video {{video}}",
-      "limitHint": "Giới hạn tải đệm mỗi tệp, không phải dung lượng toàn bộ tệp. Tải đệm toàn bộ thủ công được ưu tiên Wi-Fi. Chế độ tiết kiệm dữ liệu sẽ tạm dừng tải đệm.",
+      "summary": "Ảnh {{image}} · Nhạc {{audio}} · Video {{video}}",
+      "limitHint": "Giới hạn tải đệm mỗi tệp. Tải đệm toàn bộ chỉ chạy qua Wi-Fi khi bật tự động tải và loại media tương ứng. Chế độ tiết kiệm dữ liệu sẽ tạm dừng tải đệm.",
       "saveFailed": "Không lưu được cấu hình tải tự động.",
       "cacheBudget": "Giới hạn cache",
-      "budgetConfirm": "Đặt giới hạn cache {{size}} GB? Khi cần dung lượng, media ít sử dụng nhất sẽ được xóa khỏi cache. Tệp gốc Telegram vẫn được giữ."
+      "budgetConfirm": "Đặt giới hạn cache {{size}} GB? Khi cần dung lượng, media ít sử dụng nhất sẽ được xóa khỏi cache. Tệp gốc Telegram vẫn được giữ.",
+      "image": "Hình ảnh"
     },
     "cacheUsage": {
       "title": "Sử dụng bộ nhớ đệm",
@@ -350,7 +353,16 @@
       "never": "Không bao giờ",
       "days_one": "{{count}} ngày",
       "days_other": "{{count}} ngày",
-      "retentionHint": "Dọn tệp không được sử dụng trong khoảng thời gian đã chọn khi ứng dụng hoạt động."
+      "retentionHint": "Dọn tệp không được sử dụng trong khoảng thời gian đã chọn khi ứng dụng hoạt động.",
+      "image": "Hình ảnh",
+      "paused": "Đã tạm dừng tải đệm",
+      "retrying": "Một số tệp chưa tải được. Sẽ tự thử lại.",
+      "waitNetwork": "Chờ mạng phù hợp · {{network}}",
+      "stopping": "Đang dừng tải đệm…",
+      "autoOff": "Đã tắt tự động tải trên mạng này",
+      "completed": "Đã tải hoàn tất",
+      "noPending": "Không có tệp chờ tải",
+      "pauseSaveFailed": "Không lưu được trạng thái dừng. Trạng thái hiện tại chỉ áp dụng trong phiên này."
     }
   },
   "about": {
@@ -597,5 +609,8 @@
       "cloudVaultSyncFailed": "Chưa đồng bộ được. Dữ liệu cục bộ được giữ lại; hãy thử lại hoặc kiểm tra mật khẩu và kênh.",
       "cloudVaultProgress": "Đang đồng bộ {{done}}/{{total}} tệp"
     }
+  },
+  "cache": {
+    "description": "Quản lý bản sao ảnh, nhạc và video đã tải về thiết bị. Xóa bộ nhớ đệm không xóa tệp gốc trên Telegram."
   }
 }

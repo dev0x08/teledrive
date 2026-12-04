@@ -19,7 +19,7 @@ fn size(path:&std::path::Path)->u64{
  if let Ok(rows)=fs::read_dir(path){for r in rows.flatten(){if let Ok(t)=r.file_type(){if t.is_dir(){total=total.saturating_add(size(&r.path()));}else if t.is_file(){total=total.saturating_add(r.metadata().map(|m|m.len()).unwrap_or(0));}}}}
  total
 }
-const KINDS:[&str;3]=["audio","video","other"];
+const KINDS:[&str;4]=["image","audio","video","other"];
 fn category(kind:&str)->&str{if KINDS.contains(&kind){kind}else{"other"}}
 fn source_kind(source:&str)->&str{if source=="saved"{"saved"}else if source=="channel"{"channel"}else{"other"}}
 fn meta(dir:&Path)->(String,String){
@@ -55,12 +55,12 @@ fn entries(app:&AppHandle,account:&str)->Result<Vec<(String,PathBuf)>,String>{
  Ok(result)
 }
 #[derive(serde::Serialize)]
-pub struct CacheBreakdown{audio:u64,video:u64,other:u64}
+pub struct CacheBreakdown{image:u64,audio:u64,video:u64,other:u64}
 #[tauri::command]
 pub async fn media_cache_breakdown(app:AppHandle,account:String)->Result<CacheBreakdown,String>{
  tauri::async_runtime::spawn_blocking(move||{
-  let mut out=CacheBreakdown{audio:0,video:0,other:0};
-  for (_,dir) in entries(&app,&account)?{let n=block_bytes(&dir);match meta(&dir).0.as_str(){"audio"=>out.audio+=n,"video"=>out.video+=n,_=>out.other+=n}}
+  let mut out=CacheBreakdown{image:0,audio:0,video:0,other:0};
+  for (_,dir) in entries(&app,&account)?{let n=block_bytes(&dir);match meta(&dir).0.as_str(){"image"=>out.image+=n,"audio"=>out.audio+=n,"video"=>out.video+=n,_=>out.other+=n}}
   Ok(out)
  }).await.map_err(|e|e.to_string())?
 }
@@ -195,15 +195,19 @@ pub(crate) fn read_cached_range(app:&AppHandle,account:&str,key:&str,total:u64,o
  }
  Some(result)
 }
+fn read_block(app:&AppHandle,account:&str,key:&str,index:u64,expected:u64)->Result<Vec<u8>,String>{
+ if expected==0||expected>BLOCK{return Err("Invalid length".into());}
+ let p=entry(app,account,key,index)?;
+ let data=if fs::metadata(&p).map(|m|m.len()==expected).unwrap_or(false){fs::read(&p).unwrap_or_default()}else{Vec::new()};
+ if data.len() as u64==expected{if let Some(dir)=p.parent(){touch(dir);}Ok(data)}else{Ok(Vec::new())}
+}
 #[tauri::command]
 pub async fn read_media_cache(app:AppHandle,account:String,key:String,index:u64,expected:u64)->Result<Response,String>{
- if expected==0||expected>BLOCK{return Err("Invalid length".into());}
- tauri::async_runtime::spawn_blocking(move||{
-  let p=entry(&app,&account,&key,index)?;
-  let data=if fs::metadata(&p).map(|m|m.len()==expected).unwrap_or(false){fs::read(&p).unwrap_or_default()}else{Vec::new()};
-  if data.len() as u64==expected{if let Some(dir)=p.parent(){touch(dir);}}
-  Ok(Response::new(if data.len() as u64==expected{data}else{Vec::new()}))
- }).await.map_err(|e|e.to_string())?
+ tauri::async_runtime::spawn_blocking(move||read_block(&app,&account,&key,index,expected).map(Response::new)).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
+pub async fn read_media_cache_bytes(app:AppHandle,account:String,key:String,index:u64,expected:u64)->Result<Vec<u8>,String>{
+ tauri::async_runtime::spawn_blocking(move||read_block(&app,&account,&key,index,expected)).await.map_err(|e|e.to_string())?
 }
 #[tauri::command]
 pub fn write_media_cache(app:AppHandle,request:Request<'_>)->Result<bool,String>{
@@ -213,6 +217,14 @@ pub fn write_media_cache(app:AppHandle,request:Request<'_>)->Result<bool,String>
  let index=h("x-cache-index").parse::<u64>().map_err(|_|"Invalid index")?;
  let budget=h("x-cache-budget").parse::<u64>().unwrap_or(16*1024*1024*1024).min(MAX);
  let data=match request.body(){InvokeBody::Raw(b) if !b.is_empty()&&b.len() as u64<=BLOCK=>b.clone(),_=>return Err("Invalid media bytes".into())};
+ write_block(&app,account,key,index,budget,kind,source,data)
+}
+#[tauri::command]
+pub async fn write_media_cache_bytes(app:AppHandle,account:String,key:String,index:u64,budget:u64,kind:String,source:String,data:Vec<u8>)->Result<bool,String>{
+ tauri::async_runtime::spawn_blocking(move||write_block(&app,account,key,index,budget.min(MAX),kind,source,data)).await.map_err(|e|e.to_string())?
+}
+fn write_block(app:&AppHandle,account:String,key:String,index:u64,budget:u64,kind:String,source:String,data:Vec<u8>)->Result<bool,String>{
+ if data.is_empty()||data.len() as u64>BLOCK{return Err("Invalid media bytes".into());}
  {
   let _lock=guard().lock().map_err(|_|"Cache lock")?;
   let p=entry(&app,&account,&key,index)?;

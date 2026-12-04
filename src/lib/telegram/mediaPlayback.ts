@@ -84,7 +84,7 @@ export function playMedia(file:TeleFile){
       base+=seg.size;if(base>=end)break;
      }
      if(written!==out.length||!valid())throw Error("Incomplete media block");
-     if(diskKey&&diskCacheAllowed(file))await writeMediaBlock(state.account,diskKey,index,out,file);
+     if(diskKey&&diskCacheAllowed(file))await writeMediaBlock(state.account,diskKey,index,out,file).catch(()=>false);
      if(!valid())throw Error("Playback closed");
      blocks.set(index,out);while(blocks.size>16){const first=blocks.keys().next().value;if(first===undefined)break;blocks.delete(first);}
      return out;

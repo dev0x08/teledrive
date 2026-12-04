@@ -1,7 +1,4 @@
-import AutoDownloadSection from "./AutoDownloadSection";
 import { useState, useCallback } from "react";
-import { isTauriRuntime } from "@/lib/runtime/bridge";
-import MediaCacheSection from "./MediaCacheSection";
 import { logger } from "@/lib/logger";
 import { HardDrive, RefreshCw, Loader2, Files, Folder, Trash2, RotateCcw, Radio } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -154,6 +151,7 @@ export default function StorageSection() {
   ];
   return (
     <div className="max-w-2xl space-y-3 select-none">
+      <p className="px-1 text-xs leading-relaxed text-muted-foreground">{t("storage.compact.cloudScope")}</p>
       <section className="rounded-2xl border border-border bg-card p-4 space-y-3">
         <div className="flex items-center gap-3">
           <div className="size-11 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0"><HardDrive className="size-5"/></div>
@@ -190,7 +188,6 @@ export default function StorageSection() {
           <OptionMenu label={t("storage.sync.title")} value={String(syncIntervalMs)} options={intervals.map(o=>({value:String(o.value),label:o.label}))} onChange={v=>{const option=intervals.find(o=>String(o.value)===v);if(option)setSyncIntervalMs(option.value);}} className="max-w-[60%]"/>
         </div>
       </section>
-      {isTauriRuntime()&&<><MediaCacheSection/><AutoDownloadSection/></>}
       <p className="px-2 text-xs text-muted-foreground text-center">{t("storage.compact.limit")}</p>
     </div>
   );
