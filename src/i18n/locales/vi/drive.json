@@ -246,6 +246,10 @@
     "managedCopy": "Không chuyển tiếp trực tiếp tệp được quản lý, mã hóa hoặc chia phần. Hãy dùng chức năng tải xuống đúng định dạng."
   },
   "transferCenter": {
+    "unknownName": "Tệp chưa có tên trong lịch sử",
+    "privateName": "Tệp riêng tư",
+    "unknownType": "Chưa rõ loại tệp",
+    "fileTypes": {"Documents":"Tài liệu","Images":"Hình ảnh","Videos":"Video","Audio":"Âm thanh","Archives":"Tệp nén / gói cài đặt","Other":"Tệp khác"},
     "inProgress": "Đang truyền",
     "completed": "Hoàn tất",
     "current": "Đang xử lý",
