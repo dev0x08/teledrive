@@ -31,7 +31,10 @@
     "synced": "Đã đồng bộ",
     "backupInProgress": "Đang sao lưu",
     "syncing": "Đang đồng bộ",
-    "retry": "Thử lại"
+    "retry": "Thử lại",
+    "pagination": "Phân trang tệp trong kênh",
+    "previousPage": "Trang trước",
+    "nextPage": "Trang sau"
   },
   "dropOverlay": {
     "title": "Thả tệp để tải lên Drive của tôi",
