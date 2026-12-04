@@ -22,7 +22,7 @@ import {
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
-export default function SecuritySection() {
+export default function SecuritySection({compact=false}:{compact?:boolean}={}) {
   const { t } = useTranslation("settings");
 
   const encryptionReady = useEncryptionStore(s => s.configured && Boolean(s.activeChannelId));
@@ -103,9 +103,9 @@ export default function SecuritySection() {
     cadenceOptions.find((c) => c.value === 5)!.label;
 
   return (
-    <div className="space-y-6 select-none max-w-2xl">
+    <div className={cn("select-none max-w-2xl",compact?"space-y-3":"space-y-6")}>
       {/* Title Header */}
-      <div className="space-y-1">
+      {compact?<h3 className="px-1 text-xs font-semibold text-muted-foreground">{t("compactSettings.appLock")}</h3>:<div className="space-y-1">
         <h2 className="text-xl font-semibold tracking-tight text-[#1F1F1F] dark:text-[#E3E3E3] flex items-center gap-2">
           <Shield className="h-5 w-5 text-[#0B57D0] dark:text-[#8ab4f8]" />
           <span>{t("security.title", "Security & App Lock")}</span>
@@ -113,7 +113,7 @@ export default function SecuritySection() {
         <p className="text-sm text-[#444746] dark:text-[#C4C7C5]">
           {t("security.description", "Protect TeleDrive on this device when you step away.")}
         </p>
-      </div>
+      </div>}
 
       {/* Master Toggle Card */}
       <div className="p-4 sm:p-5 rounded-2xl border border-slate-200/90 dark:border-white/[0.08] bg-white dark:bg-card shadow-xs flex items-center justify-between gap-4">
