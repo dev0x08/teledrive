@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { getPlatform } from "@/lib/platform";
 import { allowedBytes, plannedBytes, readPolicy, refreshNetwork, useAutoDownload, type MediaKind, type NetworkKind, type Policy } from "./autoDownloadPolicy";
 import { logger } from "@/lib/logger";
+import { toast } from "sonner";
+import i18n from "@/i18n";
 import { reconcilePrefetchCheckpoint } from "./prefetchCheckpoint";
 import { createPrefetchPauseStore } from "./prefetchPause";
 import { create } from "zustand";
@@ -350,7 +352,7 @@ export function useMediaPrefetchWorker(){
   const seed=()=>{const auth=useAuthStore.getState();if(disposed||seeded||seeding||!auth.phoneNumber||!auth.isAuthenticated||!useFileStore.getState().bootstrapComplete||useAppLockStore.getState().isLocked)return;const account=auth.phoneNumber,session=auth.sessionString;seeding=true;void seedCachedSource(account,session).then(ok=>{if(!disposed&&useAuthStore.getState().phoneNumber===account&&useAuthStore.getState().sessionString===session)seeded=ok;}).catch(error=>{logger.warn("[MediaPrefetch] Could not restore source",error);}).finally(()=>{seeding=false;});};
   const refresh=()=>{const account=useAuthStore.getState().phoneNumber;restorePause(account);if(account)update(account);seed();void tick();};
   const timer=setInterval(()=>{seed();void refreshNetwork();void tick();void pruneIfDue();},1500);
-  const policyWatch=useAutoDownload.subscribe((n,p)=>{if(n.network!==p.network||n.revision!==p.revision){clearRetries();endLong();running?.abort();const account=useAuthStore.getState().phoneNumber;if(account)update(account);void tick();}});
+  const policyWatch=useAutoDownload.subscribe((n,p)=>{if(n.network!==p.network||n.revision!==p.revision){clearRetries();endLong();running?.abort();const account=useAuthStore.getState().phoneNumber;if(account){update(account);if(n.network==="cellular"&&readPolicy(account).cellular.enabled&&(p.network!=="cellular"||n.revision!==p.revision)&&useMediaPrefetch.getState().networkEligible&&!document.hidden)toast.warning(i18n.t("drive:channels.cellularWarning"),{id:"media-cellular-warning",duration:7000});}void tick();}});
   const a=useAuthStore.subscribe((n,p)=>{if(n.phoneNumber!==p.phoneNumber||n.sessionString!==p.sessionString){endLong();running?.abort();clearRetries();if(volatileQueue?.account!==n.phoneNumber)volatileQueue=null;seeded=false;pauseAccount=null;verifyRequested=true;lastVerified=0;nextVerification=0;useMediaPrefetch.setState(initial);restorePause(n.phoneNumber);refresh();}});
   const b=useAppLockStore.subscribe(n=>{if(n.isLocked&&!(n.lockReason==="background"&&(backgroundPermit||longBatch?.granted))){endLong();running?.abort();}else if(!n.isLocked){verifyRequested=true;void tick();}});
   const c=useFolderPrivacy.subscribe((n,p)=>{if(n.account!==p.account||n.error!==p.error||n.roots.join("\n")!==p.roots.join("\n")){seeded=false;endLong();running?.abort();}else if(n.revision!==p.revision&&!backgroundAllowed()){running?.abort();}});
