@@ -15,7 +15,7 @@
 [![Product Hunt](https://img.shields.io/badge/Product%20Hunt-Featured-FF6154.svg?style=flat-square&logo=producthunt&logoColor=white)](https://www.producthunt.com/products/teledrive-3)
 [![YouTube Walkthrough](https://img.shields.io/badge/YouTube-Video%20Demo-red.svg?style=flat-square&logo=youtube&logoColor=white)](https://youtu.be/4AiMn7HSlFg)
 [![開源授權: GPL v3](https://img.shields.io/badge/license-GPLv3-gray.svg?style=flat-square)](../LICENSE)
-[![GitHub stars](https://img.shields.io/github/stars/senapati484/teledrive?style=flat-square&logo=github)](https://github.com/senapati484/teledrive/stargazers)
+[![GitHub stars](https://img.shields.io/github/stars/dev0x08/teledrive?style=flat-square&logo=github)](https://github.com/dev0x08/teledrive/stargazers)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-FFC131.svg?style=flat-square&logo=tauri&logoColor=black)](https://tauri.app/)
 [![React 19](https://img.shields.io/badge/React-19-61dafb.svg?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
 
@@ -55,7 +55,7 @@
 
 <br/><br/>
 
-[**官方網站**](https://teledrive.space) • [**Product Hunt 🚀**](https://www.producthunt.com/products/teledrive-3) • [**安裝包下載**](#-下載) • [**架構設計文件 🏗️**](../docs/ARCHITECTURE.md) • [**Star History ⭐**](#star-history) • [**v0.1.5 更新日誌 📝**](https://github.com/senapati484/teledrive/releases/tag/v0.1.5) • [**Beta 測試投票 🧪**](https://github.com/senapati484/teledrive/discussions/35) • [**影片示範**](#-影片示範與講解) • [**回報問題**](https://github.com/senapati484/teledrive/issues/new/choose) • [**建議新功能**](https://github.com/senapati484/teledrive/issues/new/choose)
+[**官方網站**](https://teledrive.space) • [**Product Hunt 🚀**](https://www.producthunt.com/products/teledrive-3) • [**安裝包下載**](#-下載) • [**架構設計文件 🏗️**](../docs/ARCHITECTURE.md) • [**Star History ⭐**](#star-history) • [**v0.1.5 更新日誌 📝**](https://github.com/senapati484/teledrive/releases/tag/v0.1.5) • [**Beta 測試投票 🧪**](https://github.com/senapati484/teledrive/discussions/35) • [**影片示範**](#-影片示範與講解) • [**回報問題**](https://github.com/dev0x08/teledrive/issues/new/choose) • [**建議新功能**](https://github.com/dev0x08/teledrive/issues/new/choose)
 
 </div>
 
@@ -197,7 +197,7 @@ TeleDrive 100% 原始碼開源，且內建開發環境免設定憑證，無需�
 
 #### 1. 複製程式碼倉庫
 ```bash
-git clone https://github.com/senapati484/teledrive.git
+git clone https://github.com/dev0x08/teledrive.git
 cd teledrive
 ```
 
@@ -306,10 +306,10 @@ Pull Request 規範、分支管理及架構約束請閱讀我們的 [**貢獻指
 誠摯歡迎提交 Issue、功能建議、使用者回饋與 Pull Request！
 
 - 🧪 **Beta 測試**: [想參與下一版本測試嗎？ 🧪](https://github.com/senapati484/teledrive/discussions/35) — 歡迎前往社群討論區投票！
-- 💬 **社群討論**: 加入 [GitHub Discussions](https://github.com/senapati484/teledrive/discussions) 交流想法。
+- 💬 **社群討論**: 加入 [GitHub Discussions](https://github.com/dev0x08/teledrive/discussions) 交流想法。
 - 🛠️ **開發規範**: 閱讀 [**CONTRIBUTING.md**](../CONTRIBUTING.md) 了解開發準則與分支規範。
 - 🏗️ **架構深度**: 閱讀 [**docs/ARCHITECTURE.md**](../docs/ARCHITECTURE.md) 深入了解 MTProto 通訊協定與底層 Rust 核心實作。
-- 🐛 **回報問題**: 請使用標準 [問題回報表單](https://github.com/senapati484/teledrive/issues/new/choose)。
+- 🐛 **回報問題**: 請使用標準 [問題回報表單](https://github.com/dev0x08/teledrive/issues/new/choose)。
 
 ---
 
@@ -323,11 +323,11 @@ TeleDrive 屬於開源軟體，在 [GNU GPL-3.0 授權](../LICENSE) 下公開發
 
 ## Star History
 
-<a href="https://www.star-history.com/?repos=senapati484%2Fteledrive&type=date&releases=&legend=bottom-right">
+<a href="https://www.star-history.com/?repos=dev0x08%2Fteledrive&type=date&releases=&legend=bottom-right">
  <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=senapati484/teledrive&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=senapati484/teledrive&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=senapati484/teledrive&type=date&legend=top-left" />
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=dev0x08/teledrive&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=dev0x08/teledrive&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=dev0x08/teledrive&type=date&legend=top-left" />
  </picture>
 </a>
 
@@ -337,6 +337,6 @@ TeleDrive 屬於開源軟體，在 [GNU GPL-3.0 授權](../LICENSE) 下公開發
 
 Created with ❤️ by **[Senapati484](https://github.com/senapati484)**
 
-If you like TeleDrive, give it a ⭐ on [GitHub](https://github.com/senapati484/teledrive)!
+If you like TeleDrive, give it a ⭐ on [GitHub](https://github.com/dev0x08/teledrive)!
 
 </div>

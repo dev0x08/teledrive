@@ -1,8 +1,10 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
-  /** Base URL of the teledrive-backend service. Default: http://localhost:3000 */
-  readonly VITE_API_BASE_URL?: string;
+  /** Optional override for the built-in Telegram API id. */
+  readonly VITE_TELEGRAM_API_ID?: string;
+  /** Optional override for the built-in Telegram API hash. */
+  readonly VITE_TELEGRAM_API_HASH?: string;
 }
 
 interface ImportMeta {

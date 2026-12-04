@@ -15,7 +15,7 @@ Keine Serverkosten. Keine monatlichen Abos. Direkte MTProto-Verschlüsselung dir
 [![Product Hunt](https://img.shields.io/badge/Product%20Hunt-Featured-FF6154.svg?style=flat-square&logo=producthunt&logoColor=white)](https://www.producthunt.com/products/teledrive-3)
 [![YouTube Walkthrough](https://img.shields.io/badge/YouTube-Video%20Demo-red.svg?style=flat-square&logo=youtube&logoColor=white)](https://youtu.be/4AiMn7HSlFg)
 [![Lizenz: GPL v3](https://img.shields.io/badge/license-GPLv3-gray.svg?style=flat-square)](../LICENSE)
-[![GitHub stars](https://img.shields.io/github/stars/senapati484/teledrive?style=flat-square&logo=github)](https://github.com/senapati484/teledrive/stargazers)
+[![GitHub stars](https://img.shields.io/github/stars/dev0x08/teledrive?style=flat-square&logo=github)](https://github.com/dev0x08/teledrive/stargazers)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-FFC131.svg?style=flat-square&logo=tauri&logoColor=black)](https://tauri.app/)
 [![React 19](https://img.shields.io/badge/React-19-61dafb.svg?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
 
@@ -55,7 +55,7 @@ Keine Serverkosten. Keine monatlichen Abos. Direkte MTProto-Verschlüsselung dir
 
 <br/><br/>
 
-[**Webseite**](https://teledrive.space) • [**Product Hunt 🚀**](https://www.producthunt.com/products/teledrive-3) • [**Downloads**](#-downloads) • [**Architektur-Dokumentation 🏗️**](../docs/ARCHITECTURE.md) • [**Star History ⭐**](#star-history) • [**Neues in v0.1.5 📝**](https://github.com/senapati484/teledrive/releases/tag/v0.1.5) • [**Beta Testing Umfrage 🧪**](https://github.com/senapati484/teledrive/discussions/35) • [**Video-Demo**](#-video-demo) • [**Fehler melden**](https://github.com/senapati484/teledrive/issues/new/choose) • [**Funktion vorschlagen**](https://github.com/senapati484/teledrive/issues/new/choose)
+[**Webseite**](https://teledrive.space) • [**Product Hunt 🚀**](https://www.producthunt.com/products/teledrive-3) • [**Downloads**](#-downloads) • [**Architektur-Dokumentation 🏗️**](../docs/ARCHITECTURE.md) • [**Star History ⭐**](#star-history) • [**Neues in v0.1.5 📝**](https://github.com/senapati484/teledrive/releases/tag/v0.1.5) • [**Beta Testing Umfrage 🧪**](https://github.com/senapati484/teledrive/discussions/35) • [**Video-Demo**](#-video-demo) • [**Fehler melden**](https://github.com/dev0x08/teledrive/issues/new/choose) • [**Funktion vorschlagen**](https://github.com/dev0x08/teledrive/issues/new/choose)
 
 </div>
 
@@ -197,7 +197,7 @@ TeleDrive ist 100 % Open Source und lokal in unter zwei Minuten eingerichtet. Da
 
 #### 1. Repository klonen
 ```bash
-git clone https://github.com/senapati484/teledrive.git
+git clone https://github.com/dev0x08/teledrive.git
 cd teledrive
 ```
 
@@ -306,10 +306,10 @@ Hinweise zu Pull-Request-Konventionen, Branch-Benennungen und Architekturrichtli
 Wir freuen uns über Feedback, Fehlerberichte, Ideen und Pull Requests!
 
 - 🧪 **Beta-Testing**: [Möchten Sie die nächste TeleDrive-Version testen? 🧪](https://github.com/senapati484/teledrive/discussions/35) — Stimme in der Community-Umfrage ab!
-- 💬 **Diskussionen**: Besuchen Sie unsere [GitHub Discussions](https://github.com/senapati484/teledrive/discussions) für Fragen und Anregungen.
+- 💬 **Diskussionen**: Besuchen Sie unsere [GitHub Discussions](https://github.com/dev0x08/teledrive/discussions) für Fragen und Anregungen.
 - 🛠️ **Entwicklungsleitfaden**: Lesen Sie [**CONTRIBUTING.md**](../CONTRIBUTING.md) für Umgebungseinrichtung, PR-Richtlinien und Testworkflows.
 - 🏗️ **Architekturreferenz**: Lesen Sie [**docs/ARCHITECTURE.md**](../docs/ARCHITECTURE.md) für fundierte technische Einblicke in MTProto-Engine, Schema v3-Katalog und Rust-Kern.
-- 🐛 **Fehler melden**: Nutzen Sie unsere strukturierten [Issue-Formulare](https://github.com/senapati484/teledrive/issues/new/choose).
+- 🐛 **Fehler melden**: Nutzen Sie unsere strukturierten [Issue-Formulare](https://github.com/dev0x08/teledrive/issues/new/choose).
 
 ---
 
@@ -323,11 +323,11 @@ TeleDrive ist freie und quelloffene Software unter der [GNU GPL-3.0 Lizenz](../L
 
 ## Star History
 
-<a href="https://www.star-history.com/?repos=senapati484%2Fteledrive&type=date&releases=&legend=bottom-right">
+<a href="https://www.star-history.com/?repos=dev0x08%2Fteledrive&type=date&releases=&legend=bottom-right">
  <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=senapati484/teledrive&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=senapati484/teledrive&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=senapati484/teledrive&type=date&legend=top-left" />
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=dev0x08/teledrive&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=dev0x08/teledrive&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=dev0x08/teledrive&type=date&legend=top-left" />
  </picture>
 </a>
 
@@ -337,6 +337,6 @@ TeleDrive ist freie und quelloffene Software unter der [GNU GPL-3.0 Lizenz](../L
 
 Created with ❤️ by **[Senapati484](https://github.com/senapati484)**
 
-If you like TeleDrive, give it a ⭐ on [GitHub](https://github.com/senapati484/teledrive)!
+If you like TeleDrive, give it a ⭐ on [GitHub](https://github.com/dev0x08/teledrive)!
 
 </div>

@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Have a question about TeleDrive? You can also check our [Discussions](https://github.com/senapati484/teledrive/discussions) tab.
+        Have a question about TeleDrive? You can also check our [Discussions](https://github.com/dev0x08/teledrive/discussions) tab.
   - type: textarea
     id: question
     attributes:

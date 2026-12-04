@@ -15,7 +15,7 @@
 [![Product Hunt](https://img.shields.io/badge/Product%20Hunt-Featured-FF6154.svg?style=flat-square&logo=producthunt&logoColor=white)](https://www.producthunt.com/products/teledrive-3)
 [![YouTube Walkthrough](https://img.shields.io/badge/YouTube-Video%20Demo-red.svg?style=flat-square&logo=youtube&logoColor=white)](https://youtu.be/4AiMn7HSlFg)
 [![Лицензия: GPL v3](https://img.shields.io/badge/license-GPLv3-gray.svg?style=flat-square)](../LICENSE)
-[![GitHub stars](https://img.shields.io/github/stars/senapati484/teledrive?style=flat-square&logo=github)](https://github.com/senapati484/teledrive/stargazers)
+[![GitHub stars](https://img.shields.io/github/stars/dev0x08/teledrive?style=flat-square&logo=github)](https://github.com/dev0x08/teledrive/stargazers)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-FFC131.svg?style=flat-square&logo=tauri&logoColor=black)](https://tauri.app/)
 [![React 19](https://img.shields.io/badge/React-19-61dafb.svg?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
 
@@ -55,7 +55,7 @@
 
 <br/><br/>
 
-[**Веб-сайт**](https://teledrive.space) • [**Product Hunt 🚀**](https://www.producthunt.com/products/teledrive-3) • [**Скачать**](#-скачать) • [**Документация по архитектуре 🏗️**](../docs/ARCHITECTURE.md) • [**Star History ⭐**](#star-history) • [**Что нового в v0.1.5 📝**](https://github.com/senapati484/teledrive/releases/tag/v0.1.5) • [**Опрос бета-тестирования 🧪**](https://github.com/senapati484/teledrive/discussions/35) • [**Видео Демо**](#-видео-демонстрация) • [**Сообщить об ошибке**](https://github.com/senapati484/teledrive/issues/new/choose) • [**Предложить функцию**](https://github.com/senapati484/teledrive/issues/new/choose)
+[**Веб-сайт**](https://teledrive.space) • [**Product Hunt 🚀**](https://www.producthunt.com/products/teledrive-3) • [**Скачать**](#-скачать) • [**Документация по архитектуре 🏗️**](../docs/ARCHITECTURE.md) • [**Star History ⭐**](#star-history) • [**Что нового в v0.1.5 📝**](https://github.com/senapati484/teledrive/releases/tag/v0.1.5) • [**Опрос бета-тестирования 🧪**](https://github.com/senapati484/teledrive/discussions/35) • [**Видео Демо**](#-видео-демонстрация) • [**Сообщить об ошибке**](https://github.com/dev0x08/teledrive/issues/new/choose) • [**Предложить функцию**](https://github.com/dev0x08/teledrive/issues/new/choose)
 
 </div>
 
@@ -198,7 +198,7 @@ TeleDrive на 100% бесплатен и имеет открытый исход
 
 #### 1. Клонировать репозиторий
 ```bash
-git clone https://github.com/senapati484/teledrive.git
+git clone https://github.com/dev0x08/teledrive.git
 cd teledrive
 ```
 
@@ -307,10 +307,10 @@ TeleDrive включает предустановленные учетные д�
 Мы рады любым отчетам об ошибках, предложениям, идеям и pull request!
 
 - 🧪 **Бета-тестирование**: [Хотите протестировать следующую версию TeleDrive? 🧪](https://github.com/senapati484/teledrive/discussions/35) — Проголосуйте в опросе!
-- 💬 **Обсуждения**: Присоединяйтесь к [GitHub Discussions](https://github.com/senapati484/teledrive/discussions), чтобы задать вопрос или поделиться идеей.
+- 💬 **Обсуждения**: Присоединяйтесь к [GitHub Discussions](https://github.com/dev0x08/teledrive/discussions), чтобы задать вопрос или поделиться идеей.
 - 🛠️ **Инструкция для разработчиков**: Прочтите [**CONTRIBUTING.md**](../CONTRIBUTING.md) для настройки окружения и стандартов PR.
 - 🏗️ **Архитектурный справочник**: Прочтите [**docs/ARCHITECTURE.md**](../docs/ARCHITECTURE.md) для изучения деталей движка MTProto и ядра Rust.
-- 🐛 **Сообщить об ошибке**: Используйте структурированные [формы обращений](https://github.com/senapati484/teledrive/issues/new/choose).
+- 🐛 **Сообщить об ошибке**: Используйте структурированные [формы обращений](https://github.com/dev0x08/teledrive/issues/new/choose).
 
 ---
 
@@ -324,11 +324,11 @@ TeleDrive — это программное обеспечение с откры
 
 ## Star History
 
-<a href="https://www.star-history.com/?repos=senapati484%2Fteledrive&type=date&releases=&legend=bottom-right">
+<a href="https://www.star-history.com/?repos=dev0x08%2Fteledrive&type=date&releases=&legend=bottom-right">
  <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=senapati484/teledrive&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=senapati484/teledrive&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=senapati484/teledrive&type=date&legend=top-left" />
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=dev0x08/teledrive&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=dev0x08/teledrive&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=dev0x08/teledrive&type=date&legend=top-left" />
  </picture>
 </a>
 
@@ -338,6 +338,6 @@ TeleDrive — это программное обеспечение с откры
 
 Created with ❤️ by **[Senapati484](https://github.com/senapati484)**
 
-If you like TeleDrive, give it a ⭐ on [GitHub](https://github.com/senapati484/teledrive)!
+If you like TeleDrive, give it a ⭐ on [GitHub](https://github.com/dev0x08/teledrive)!
 
 </div>

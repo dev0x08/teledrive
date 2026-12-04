@@ -15,7 +15,7 @@
 [![Product Hunt](https://img.shields.io/badge/Product%20Hunt-Featured-FF6154.svg?style=flat-square&logo=producthunt&logoColor=white)](https://www.producthunt.com/products/teledrive-3)
 [![YouTube Walkthrough](https://img.shields.io/badge/YouTube-Video%20Demo-red.svg?style=flat-square&logo=youtube&logoColor=white)](https://youtu.be/4AiMn7HSlFg)
 [![लाइसेंस: GPL v3](https://img.shields.io/badge/license-GPLv3-gray.svg?style=flat-square)](../LICENSE)
-[![GitHub stars](https://img.shields.io/github/stars/senapati484/teledrive?style=flat-square&logo=github)](https://github.com/senapati484/teledrive/stargazers)
+[![GitHub stars](https://img.shields.io/github/stars/dev0x08/teledrive?style=flat-square&logo=github)](https://github.com/dev0x08/teledrive/stargazers)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-FFC131.svg?style=flat-square&logo=tauri&logoColor=black)](https://tauri.app/)
 [![React 19](https://img.shields.io/badge/React-19-61dafb.svg?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
 
@@ -55,7 +55,7 @@
 
 <br/><br/>
 
-[**वेबसाइट**](https://teledrive.space) • [**Product Hunt 🚀**](https://www.producthunt.com/products/teledrive-3) • [**डाउनलोड**](#-डाउनलोड) • [**आर्किटेक्चर दस्तावेज़ 🏗️**](../docs/ARCHITECTURE.md) • [**Star History ⭐**](#star-history) • [**v0.1.5 में क्या नया है 📝**](https://github.com/senapati484/teledrive/releases/tag/v0.1.5) • [**बीटा टेस्टिंग पोल 🧪**](https://github.com/senapati484/teledrive/discussions/35) • [**वीडियो डेमो**](#-वीडियो-वॉकथ्रू-और-डेमो) • [**बग रिपोर्ट करें**](https://github.com/senapati484/teledrive/issues/new/choose) • [**सुविधा का अनुरोध करें**](https://github.com/senapati484/teledrive/issues/new/choose)
+[**वेबसाइट**](https://teledrive.space) • [**Product Hunt 🚀**](https://www.producthunt.com/products/teledrive-3) • [**डाउनलोड**](#-डाउनलोड) • [**आर्किटेक्चर दस्तावेज़ 🏗️**](../docs/ARCHITECTURE.md) • [**Star History ⭐**](#star-history) • [**v0.1.5 में क्या नया है 📝**](https://github.com/senapati484/teledrive/releases/tag/v0.1.5) • [**बीटा टेस्टिंग पोल 🧪**](https://github.com/senapati484/teledrive/discussions/35) • [**वीडियो डेमो**](#-वीडियो-वॉकथ्रू-और-डेमो) • [**बग रिपोर्ट करें**](https://github.com/dev0x08/teledrive/issues/new/choose) • [**सुविधा का अनुरोध करें**](https://github.com/dev0x08/teledrive/issues/new/choose)
 
 </div>
 
@@ -197,7 +197,7 @@ TeleDrive 100% ओपन-सोर्स है और 2 मिनट से भ
 
 #### 1. रिपॉजिटरी क्लोन करें
 ```bash
-git clone https://github.com/senapati484/teledrive.git
+git clone https://github.com/dev0x08/teledrive.git
 cd teledrive
 ```
 
@@ -306,10 +306,10 @@ TeleDrive में स्थानीय विकास के लिए क�
 हम बग रिपोर्ट, प्रतिक्रिया, विचारों और पुल अनुरोधों का स्वागत करते हैं!
 
 - 🧪 **बीटा परीक्षण**: [क्या आप TeleDrive के अगले संस्करण का परीक्षण करना चाहते हैं? 🧪](https://github.com/senapati484/teledrive/discussions/35) — पोल में वोट करें!
-- 💬 **चर्चाएँ**: प्रश्न पूछने या विचार साझा करने के लिए हमारी [GitHub Discussions](https://github.com/senapati484/teledrive/discussions) से जुड़ें।
+- 💬 **चर्चाएँ**: प्रश्न पूछने या विचार साझा करने के लिए हमारी [GitHub Discussions](https://github.com/dev0x08/teledrive/discussions) से जुड़ें।
 - 🛠️ **विकास गाइड**: स्थानीय वातावरण सेटअप और PR दिशानिर्देशों के लिए [**CONTRIBUTING.md**](../CONTRIBUTING.md) पढ़ें।
 - 🏗️ **वास्तुकला संदर्भ**: MTProto इंजन, स्कीमा v3 कैटलॉग और रस्ट कोर पर विस्तृत दस्तावेज़ के लिए [**docs/ARCHITECTURE.md**](../docs/ARCHITECTURE.md) पढ़ें।
-- 🐛 **समस्याओं की रिपोर्ट करें**: हमारे संरचित [इश्यू फॉर्म्स](https://github.com/senapati484/teledrive/issues/new/choose) का उपयोग करें।
+- 🐛 **समस्याओं की रिपोर्ट करें**: हमारे संरचित [इश्यू फॉर्म्स](https://github.com/dev0x08/teledrive/issues/new/choose) का उपयोग करें।
 
 ---
 
@@ -323,11 +323,11 @@ TeleDrive [GNU GPL-3.0 लाइसेंस](../LICENSE) के तहत ज�
 
 ## Star History
 
-<a href="https://www.star-history.com/?repos=senapati484%2Fteledrive&type=date&releases=&legend=bottom-right">
+<a href="https://www.star-history.com/?repos=dev0x08%2Fteledrive&type=date&releases=&legend=bottom-right">
  <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=senapati484/teledrive&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=senapati484/teledrive&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=senapati484/teledrive&type=date&legend=top-left" />
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=dev0x08/teledrive&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=dev0x08/teledrive&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=dev0x08/teledrive&type=date&legend=top-left" />
  </picture>
 </a>
 
@@ -337,6 +337,6 @@ TeleDrive [GNU GPL-3.0 लाइसेंस](../LICENSE) के तहत ज�
 
 Created with ❤️ by **[Senapati484](https://github.com/senapati484)**
 
-If you like TeleDrive, give it a ⭐ on [GitHub](https://github.com/senapati484/teledrive)!
+If you like TeleDrive, give it a ⭐ on [GitHub](https://github.com/dev0x08/teledrive)!
 
 </div>

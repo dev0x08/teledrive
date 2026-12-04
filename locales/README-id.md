@@ -15,7 +15,7 @@ Tanpa biaya server. Tanpa biaya langganan. Enkripsi MTProto langsung ke Telegram
 [![Product Hunt](https://img.shields.io/badge/Product%20Hunt-Featured-FF6154.svg?style=flat-square&logo=producthunt&logoColor=white)](https://www.producthunt.com/products/teledrive-3)
 [![YouTube Walkthrough](https://img.shields.io/badge/YouTube-Video%20Demo-red.svg?style=flat-square&logo=youtube&logoColor=white)](https://youtu.be/4AiMn7HSlFg)
 [![Lisensi: GPL v3](https://img.shields.io/badge/license-GPLv3-gray.svg?style=flat-square)](../LICENSE)
-[![GitHub stars](https://img.shields.io/github/stars/senapati484/teledrive?style=flat-square&logo=github)](https://github.com/senapati484/teledrive/stargazers)
+[![GitHub stars](https://img.shields.io/github/stars/dev0x08/teledrive?style=flat-square&logo=github)](https://github.com/dev0x08/teledrive/stargazers)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-FFC131.svg?style=flat-square&logo=tauri&logoColor=black)](https://tauri.app/)
 [![React 19](https://img.shields.io/badge/React-19-61dafb.svg?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
 
@@ -55,7 +55,7 @@ Tanpa biaya server. Tanpa biaya langganan. Enkripsi MTProto langsung ke Telegram
 
 <br/><br/>
 
-[**Situs Web**](https://teledrive.space) • [**Product Hunt 🚀**](https://www.producthunt.com/products/teledrive-3) • [**Unduhan**](#-unduhan) • [**Dokumentasi Arsitektur 🏗️**](../docs/ARCHITECTURE.md) • [**Star History ⭐**](#star-history) • [**Apa yang Baru di v0.1.5 📝**](https://github.com/senapati484/teledrive/releases/tag/v0.1.5) • [**Jajak Pendapat Beta Testing 🧪**](https://github.com/senapati484/teledrive/discussions/35) • [**Demo Video**](#-demo-video) • [**Laporkan Bug**](https://github.com/senapati484/teledrive/issues/new/choose) • [**Minta Fitur Baru**](https://github.com/senapati484/teledrive/issues/new/choose)
+[**Situs Web**](https://teledrive.space) • [**Product Hunt 🚀**](https://www.producthunt.com/products/teledrive-3) • [**Unduhan**](#-unduhan) • [**Dokumentasi Arsitektur 🏗️**](../docs/ARCHITECTURE.md) • [**Star History ⭐**](#star-history) • [**Apa yang Baru di v0.1.5 📝**](https://github.com/senapati484/teledrive/releases/tag/v0.1.5) • [**Jajak Pendapat Beta Testing 🧪**](https://github.com/senapati484/teledrive/discussions/35) • [**Demo Video**](#-demo-video) • [**Laporkan Bug**](https://github.com/dev0x08/teledrive/issues/new/choose) • [**Minta Fitur Baru**](https://github.com/dev0x08/teledrive/issues/new/choose)
 
 </div>
 
@@ -197,7 +197,7 @@ TeleDrive 100% open-source dan mudah disiapkan secara lokal dalam waktu kurang d
 
 #### 1. Klon Repositori
 ```bash
-git clone https://github.com/senapati484/teledrive.git
+git clone https://github.com/dev0x08/teledrive.git
 cd teledrive
 ```
 
@@ -306,10 +306,10 @@ Untuk konvensi pull request, penamaan branch, dan panduan arsitektur, silakan ba
 Kami menerima laporan bug, masukan, ide, dan pull request dari komunitas!
 
 - 🧪 **Pengujian Beta**: [Ingin mencoba versi TeleDrive berikutnya? 🧪](https://github.com/senapati484/teledrive/discussions/35) — Berikan suara Anda dalam jajak pendapat!
-- 💬 **Diskusi**: Bergabunglah di [Diskusi GitHub](https://github.com/senapati484/teledrive/discussions) untuk bertanya atau berbagi gagasan.
+- 💬 **Diskusi**: Bergabunglah di [Diskusi GitHub](https://github.com/dev0x08/teledrive/discussions) untuk bertanya atau berbagi gagasan.
 - 🛠️ **Panduan Pengembangan**: Baca [**CONTRIBUTING.md**](../CONTRIBUTING.md) untuk petunjuk setup lokal dan panduan PR.
 - 🏗️ **Referensi Arsitektur**: Baca [**docs/ARCHITECTURE.md**](../docs/ARCHITECTURE.md) untuk dokumentasi teknis mendalam engine MTProto dan Rust core.
-- 🐛 **Laporkan Masalah**: Gunakan [Formulir Issue](https://github.com/senapati484/teledrive/issues/new/choose) kami yang terstruktur.
+- 🐛 **Laporkan Masalah**: Gunakan [Formulir Issue](https://github.com/dev0x08/teledrive/issues/new/choose) kami yang terstruktur.
 
 ---
 
@@ -323,11 +323,11 @@ TeleDrive adalah perangkat lunak sumber terbuka yang dilisensikan di bawah [Lise
 
 ## Star History
 
-<a href="https://www.star-history.com/?repos=senapati484%2Fteledrive&type=date&releases=&legend=bottom-right">
+<a href="https://www.star-history.com/?repos=dev0x08%2Fteledrive&type=date&releases=&legend=bottom-right">
  <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=senapati484/teledrive&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=senapati484/teledrive&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=senapati484/teledrive&type=date&legend=top-left" />
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=dev0x08/teledrive&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=dev0x08/teledrive&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=dev0x08/teledrive&type=date&legend=top-left" />
  </picture>
 </a>
 
@@ -337,6 +337,6 @@ TeleDrive adalah perangkat lunak sumber terbuka yang dilisensikan di bawah [Lise
 
 Created with ❤️ by **[Senapati484](https://github.com/senapati484)**
 
-If you like TeleDrive, give it a ⭐ on [GitHub](https://github.com/senapati484/teledrive)!
+If you like TeleDrive, give it a ⭐ on [GitHub](https://github.com/dev0x08/teledrive)!
 
 </div>

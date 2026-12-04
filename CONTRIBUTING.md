@@ -9,7 +9,7 @@ By contributing to this project, you agree to abide by the terms of the **GNU GP
 ## 🗺️ How Can I Contribute?
 
 ### 1. Reporting Bugs
-- Search the [Issues](https://github.com/senapati484/teledrive/issues) tracker first to ensure the bug hasn't already been reported.
+- Search the [Issues](https://github.com/dev0x08/teledrive/issues) tracker first to ensure the bug hasn't already been reported.
 - If it's a new issue, open a bug report detailing:
   - Clear steps to reproduce the behavior.
   - Expected vs. actual results.
@@ -68,7 +68,7 @@ git clone https://github.com/your-username/teledrive.git
 cd teledrive
 
 # Or clone the official repository directly:
-git clone https://github.com/senapati484/teledrive.git
+git clone https://github.com/dev0x08/teledrive.git
 cd teledrive
 ```
 

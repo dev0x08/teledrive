@@ -15,7 +15,7 @@ Zero server costs. Zero subscriptions. Direct MTProto encryption straight to Tel
 [![Product Hunt](https://img.shields.io/badge/Product%20Hunt-Featured-FF6154.svg?style=flat-square&logo=producthunt&logoColor=white)](https://www.producthunt.com/products/teledrive-3)
 [![YouTube Walkthrough](https://img.shields.io/badge/YouTube-Video%20Demo-red.svg?style=flat-square&logo=youtube&logoColor=white)](https://youtu.be/4AiMn7HSlFg)
 [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-gray.svg?style=flat-square)](./LICENSE)
-[![GitHub stars](https://img.shields.io/github/stars/senapati484/teledrive?style=flat-square&logo=github)](https://github.com/senapati484/teledrive/stargazers)
+[![GitHub stars](https://img.shields.io/github/stars/dev0x08/teledrive?style=flat-square&logo=github)](https://github.com/dev0x08/teledrive/stargazers)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-FFC131.svg?style=flat-square&logo=tauri&logoColor=black)](https://tauri.app/)
 [![React 19](https://img.shields.io/badge/React-19-61dafb.svg?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
 
@@ -55,7 +55,7 @@ Zero server costs. Zero subscriptions. Direct MTProto encryption straight to Tel
 
 <br/>
 
-[**Website**](https://teledrive.space) • [**Product Hunt 🚀**](https://www.producthunt.com/products/teledrive-3) • [**Downloads**](#-downloads) • [**Architecture Docs 🏗️**](docs/ARCHITECTURE.md) • [**Star History ⭐**](#-star-history) • [**What's New in v0.1.5 📝**](https://github.com/senapati484/teledrive/releases/tag/v0.1.5) • [**Beta Testing Poll 🧪**](https://github.com/senapati484/teledrive/discussions/35) • [**Video Demo**](#-video-walkthrough--demo) • [**Report a Bug**](https://github.com/senapati484/teledrive/issues/new/choose) • [**Request a Feature**](https://github.com/senapati484/teledrive/issues/new/choose)
+[**Website**](https://teledrive.space) • [**Product Hunt 🚀**](https://www.producthunt.com/products/teledrive-3) • [**Downloads**](#-downloads) • [**Architecture Docs 🏗️**](docs/ARCHITECTURE.md) • [**Star History ⭐**](#-star-history) • [**What's New in v0.1.5 📝**](https://github.com/senapati484/teledrive/releases/tag/v0.1.5) • [**Beta Testing Poll 🧪**](https://github.com/senapati484/teledrive/discussions/35) • [**Video Demo**](#-video-walkthrough--demo) • [**Report a Bug**](https://github.com/dev0x08/teledrive/issues/new/choose) • [**Request a Feature**](https://github.com/dev0x08/teledrive/issues/new/choose)
 
 </div>
 
@@ -89,7 +89,7 @@ Telegram offers virtually unlimited cloud storage in private channels, but lacks
 
 - **Zero Relay Backend**: All file operations and MTProto connections happen directly from your local machine to Telegram data centers.
 - **Virtual Drive**: Nested directories, instant search, starred files, archive, and trash are indexed in a gzipped Schema v3 catalog pinned inside your channel and cached locally in IndexedDB.
-- **Client-Side Privacy & Vault**: Local credentials reside in an atomic Rust key-value vault / Tauri Stronghold snapshot, with optional zero-knowledge `TDE1` AES-256-GCM encryption for uploaded files.
+- **Client-Side Privacy & Vault**: Local credentials (Telegram session, settings) are kept in an atomic, owner-only (`0600` on Unix) JSON vault written by the Rust core. This file is **not encrypted at rest**, so rely on full-disk encryption and your OS account password. Optional `TDE1` AES-256-GCM encryption for uploaded files is available in two modes (see below).
 - **Multi-Account**: Switch between multiple phone numbers with complete session and local vault isolation.
 
 ---
@@ -139,7 +139,7 @@ shasum -a 256 <filename>
 - **Live In-App Update Checker (v0.1.5)**: Automated background and on-demand semantic version checks against official releases with in-app release alerts and direct SourceForge installer access.
 - **Unlimited Cloud**: Uses your private Telegram channel as the backing store with `0` recurring fees, SHA-256 duplicate detection (`<= 2 GiB` zero-upload message cloning), and resumable upload checkpoints.
 - **Bypass Single-File Caps (`> 2/4 GB`)**: Automatically splits oversized files into deterministic ordered segments and seamlessly streams them back together on download.
-- **Optional Zero-Knowledge E2EE (`TDE1`)**: Client-side PBKDF2-SHA256 + 512 KiB chunked AES-256-GCM encryption with random-access block seeking.
+- **Optional Client-Side Encryption (`TDE1`)**: 512 KiB chunked AES-256-GCM with random-access block seeking. In **passphrase** mode the key is derived with PBKDF2-SHA256 and never leaves your devices (zero-knowledge). In **auto** mode a random account key is generated and synced through your channel's metadata so other devices can decrypt without a passphrase. Anyone with access to the channel or your Telegram account can therefore read that key, so use passphrase mode if you need protection from that.
 - **Universal In-App Previewer & Grid Thumbnails**:
   - Real Grid thumbnails for images, browser-playable videos, and PDFs (page 1).
   - Native viewers for PDFs (`pdf.js`), Office & OpenDocument files (`.docx`, `.odt`, `.rtf`, `.epub`), multi-sheet spreadsheets (`.xlsx`, `.ods`, `.csv`, `.tsv`), presentation decks (`.pptx`, `.odp`), interactive archives (`.zip`, `.tar`, `.tar.gz`, `.tgz`, `.gz`, `.apk`, `.jar`), sandboxed HTML, CodeMirror 6 code editing (50+ languages), UTF-16 text, HEIC images, and media streaming.
@@ -166,7 +166,7 @@ shasum -a 256 <filename>
 ┌──────────────▼──────────┐              ┌─────────▼──────────────┐
 │     Tauri Rust Core     │              │   Telegram Cloud API   │
 │  ┌───────────────────┐  │              │  (Private Channel)     │
-│  │ Stronghold Vault  │  │              └────────────────────────┘
+│  │ Local Vault (JSON)│  │              └────────────────────────┘
 │  └───────────────────┘  │
 └─────────────────────────┘
 ```
@@ -197,7 +197,7 @@ TeleDrive is 100% open-source and easy to set up locally. It comes with built-in
 
 #### 1. Clone the Repository
 ```bash
-git clone https://github.com/senapati484/teledrive.git
+git clone https://github.com/dev0x08/teledrive.git
 cd teledrive
 ```
 
@@ -307,10 +307,10 @@ For pull request conventions, branch naming, and architectural guidelines, pleas
 We welcome issues, feedback, ideas, and pull requests!
 
 - 🧪 **Beta Testing**: [Want to beta test the next version of TeleDrive? 🧪](https://github.com/senapati484/teledrive/discussions/35) — Vote in the community poll!
-- 💬 **Discussions**: Join our [GitHub Discussions](https://github.com/senapati484/teledrive/discussions) to ask questions or suggest ideas.
+- 💬 **Discussions**: Join our [GitHub Discussions](https://github.com/dev0x08/teledrive/discussions) to ask questions or suggest ideas.
 - 🛠️ **Development Guide**: Read [**CONTRIBUTING.md**](CONTRIBUTING.md) for local environment setup, PR guidelines, and testing workflows.
 - 🏗️ **Architecture Reference**: Read [**docs/ARCHITECTURE.md**](docs/ARCHITECTURE.md) for deep technical documentation across the MTProto engine, Schema v3 catalog, E2EE wire format, and Rust core.
-- 🐛 **Report Issues**: Use our structured [Issue Forms](https://github.com/senapati484/teledrive/issues/new/choose).
+- 🐛 **Report Issues**: Use our structured [Issue Forms](https://github.com/dev0x08/teledrive/issues/new/choose).
 
 ---
 
@@ -324,11 +324,11 @@ TeleDrive is open-source software licensed under the [GNU GPL-3.0 License](./LIC
 
 ## Star History
 
-<a href="https://www.star-history.com/?repos=senapati484%2Fteledrive&type=date&releases=&legend=bottom-right">
+<a href="https://www.star-history.com/?repos=dev0x08%2Fteledrive&type=date&releases=&legend=bottom-right">
  <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=senapati484/teledrive&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=senapati484/teledrive&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=senapati484/teledrive&type=date&legend=top-left" />
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=dev0x08/teledrive&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=dev0x08/teledrive&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=dev0x08/teledrive&type=date&legend=top-left" />
  </picture>
 </a>
 
@@ -336,8 +336,8 @@ TeleDrive is open-source software licensed under the [GNU GPL-3.0 License](./LIC
 
 <div align="center">
 
-Created with ❤️ by **[Senapati484](https://github.com/senapati484)**
+Created with ❤️ by **[Senapati484](https://github.com/senapati484)** · Fork maintained by **[dev0x08](https://github.com/dev0x08)**
 
-If you like TeleDrive, give it a ⭐ on [GitHub](https://github.com/senapati484/teledrive)!
+If you like TeleDrive, give it a ⭐ on [GitHub](https://github.com/dev0x08/teledrive)!
 
 </div>
