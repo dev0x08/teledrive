@@ -627,5 +627,17 @@
   },
   "cache": {
     "description": "Quản lý bản sao ảnh, nhạc và video đã tải về thiết bị. Xóa bộ nhớ đệm không xóa tệp gốc trên Telegram."
+  },
+  "compactSettings": {
+    "theme": {
+      "light": "Sáng",
+      "dark": "Tối",
+      "system": "Theo thiết bị"
+    },
+    "language": {
+      "vi": "Tiếng Việt",
+      "en": "Tiếng Anh"
+    },
+    "appLock": "Khóa ứng dụng"
   }
 }
