@@ -31,10 +31,7 @@
     "synced": "Synced",
     "backupInProgress": "Backup in progress",
     "syncing": "Syncing",
-    "retry": "Retry",
-    "pagination": "Channel files pagination",
-    "previousPage": "Previous",
-    "nextPage": "Next"
+    "retry": "Retry"
   },
   "dropOverlay": {
     "title": "Drop files to upload to My Drive",
@@ -186,7 +183,10 @@
     "listFailed": "Could not refresh channels. Cached channels are retained.",
     "syncFailed": "Could not update new messages. Scanned data is retained.",
     "scanFailed": "Channel scan was interrupted. Resume from the saved position.",
-    "retry": "Retry"
+    "retry": "Retry",
+    "pagination": "Channel files pagination",
+    "previousPage": "Previous",
+    "nextPage": "Next"
   },
   "smart": {
     "allChannels": "All channels",
