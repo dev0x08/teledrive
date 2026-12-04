@@ -21,7 +21,7 @@ import { assertMessageAllowed, useFolderPrivacy } from "@/lib/secure/folderPriva
 import type { TeleFile } from "@/lib/types";
 
 const kind=(f:TeleFile):MediaKind=>{const k=mediaCacheKind(f);return k==='other'?'audio':k;};
-type Job={file:TeleFile;limit:number;next:number;done:boolean;key?:string;manualFull?:boolean;evicted?:boolean;refill?:boolean};
+type Job={file:TeleFile;limit:number;next:number;done:boolean;key?:string;manualFull?:boolean;evicted?:boolean;refill?:boolean;paused?:boolean};
 type Queue={jobs:Record<string,Job>;fullSources:string[]};
 const empty=():Queue=>({jobs:{},fullSources:[]});
 const storage=(account:string)=>"td-prefetch-v1:"+cacheAccount(account);
@@ -76,6 +76,7 @@ let lastVerified=0;
 let nextVerification=0;
 let activeJob:Promise<void>|null=null;
 let running:AbortController|null=null;
+let runningFile:string|null=null;
 let backgroundPermit=false;
 type LongBatch={account:string;session:string|null;targets:Map<string,number>;progress:Map<string,number>;total:number;granted:boolean;ready:Promise<boolean>};
 let longBatch:LongBatch|null=null;
@@ -117,7 +118,7 @@ function update(account:string,q=read(account)){
  if(useAuthStore.getState().phoneNumber!==account)return;
  const jobs=Object.values(reconcile(account,q).jobs).filter(j=>j.limit>0&&!j.evicted&&isPrefetchMedia(j.file));
  const policy=readPolicy(account),network=useAutoDownload.getState().network;
- const networkEligible=jobs.some(j=>j.next<networkCap(policy,network,j));
+ const networkEligible=jobs.some(j=>!j.paused&&j.next<networkCap(policy,network,j));
  useMediaPrefetch.setState({networkEligible,files:jobs.length,finished:jobs.filter(j=>j.done).length,cached:jobs.reduce((n,j)=>n+Math.min(j.next,j.limit),0),planned:jobs.reduce((n,j)=>n+j.limit,0)});
 }
 function networkCap(policy:Policy,network:NetworkKind,job:Job,limit=job.limit){
@@ -135,11 +136,38 @@ export function enqueueMedia(account:string,source:string,files:TeleFile[],full=
  for(const file of eligible){
   const k=id(file),old=q.jobs[k],manualFull=Boolean(old?.manualFull||all||q.fullSources.includes(file.channelId));
   const limit=plannedBytes(policy,kind(file),file.size,manualFull);
-  q.jobs[k]={file,limit,next:old?.next??0,done:(old?.next??0)>=limit,key:old?.key,manualFull,evicted:full?false:old?.evicted,refill:full||old?.refill};
+  q.jobs[k]={file,limit,next:old?.next??0,done:(old?.next??0)>=limit,key:old?.key,manualFull,evicted:full?false:old?.evicted,refill:full||old?.refill,paused:old?.paused};
  }
  // Preserve checkpoints and intentional eviction markers for small images too.
  // Removing them here would requeue already processed photos on every visit.
  save(account,q);update(account,q);verifyRequested=true;if(full&&policy.wifi.enabled){clearRetries();setPaused(false);useMediaPrefetch.setState({blocked:false});if(useAutoDownload.getState().network==="wifi")beginLong(account,eligible.filter(f=>f.size<=mediaBudget(account)&&allowedBytes(policy,"wifi",kind(f),f.size,true)>0));}void tick();
+}
+// Read queue identities once for the visible page; native verification, not job.done,
+ // is the authority for actual on-disk completion.
+export function channelCacheJobs(account:string){
+ if(useAuthStore.getState().phoneNumber!==account)return new Map<string,{key?:string;paused:boolean;active:boolean}>();
+ return new Map(Object.entries(read(account).jobs).map(([k,j])=>[k,{key:j.key,paused:Boolean(j.paused),active:runningFile===k}]));
+}
+export const channelCacheJobId=id;
+export function setChannelCachePaused(account:string,file:TeleFile,value:boolean){
+ if(useAuthStore.getState().phoneNumber!==account||!diskCacheAllowed(file))return;
+ const q=read(account),k=id(file),j=q.jobs[k];if(!j)return;
+ q.jobs[k]={...j,paused:value,...(!value?{evicted:false,refill:true}:{})};
+ save(account,q);update(account,q);
+ if(value&&runningFile===k){endLong();running?.abort();}
+ if(!value){retryAt.delete(k);retryDelay.delete(k);void tick();}
+}
+export async function removeChannelFileCache(account:string,file:TeleFile,key:string){
+ if(maintaining||useAuthStore.getState().phoneNumber!==account||!diskCacheAllowed(file))throw Error("Cache unavailable");
+ maintaining=true;endLong();running?.abort();
+ try{
+  await activeJob?.catch(()=>{});
+  if(useAuthStore.getState().phoneNumber!==account||useAppLockStore.getState().isLocked||!diskCacheAllowed(file))throw Error("Session changed");
+  await invoke("remove_media_cache",{account:cacheAccount(account),kinds:[],savedDays:null,channelDays:null,keys:[key]});
+  const q=read(account),k=id(file);
+  for(const [jobId,j] of Object.entries(q.jobs))if(jobId===k||j.key===key)q.jobs[jobId]={...j,next:0,done:false,evicted:true,refill:false,paused:true};
+  save(account,q);update(account,q);
+ }finally{maintaining=false;verifyRequested=true;}
 }
 export function pauseMediaPrefetch(){setPaused(true);endLong();running?.abort();}
 export function resumeMediaPrefetch(){setPaused(false);verifyRequested=true;nextVerification=0;clearRetries();useMediaPrefetch.setState({blocked:false});void tick();}
@@ -232,9 +260,9 @@ async function runTick(){
  }
  const currentBatch=longBatch;
  if(document.hidden&&!currentBatch?.granted)return;
- const job=Object.values(q.jobs).find(j=>!j.evicted&&(retryAt.get(id(j.file))??0)<=Date.now()&&j.next<cap(j)&&isPrefetchMedia(j.file)&&(!currentBatch||currentBatch.targets.has(id(j.file))));
+ const job=Object.values(q.jobs).find(j=>!j.evicted&&!j.paused&&(retryAt.get(id(j.file))??0)<=Date.now()&&j.next<cap(j)&&isPrefetchMedia(j.file)&&(!currentBatch||currentBatch.targets.has(id(j.file))));
  if(!job){if(currentBatch){endLong();}const waiting=Object.values(q.jobs).some(j=>!j.evicted&&j.next<cap(j)&&(retryAt.get(id(j.file))??0)>Date.now());useMediaPrefetch.setState({blocked:waiting});return;}
- const controller=new AbortController();running=controller;useMediaPrefetch.setState({running:true,blocked:false});
+ const controller=new AbortController();running=controller;runningFile=id(job.file);useMediaPrefetch.setState({running:true,blocked:false});
  let pinnedKey:string|null=null;
  let leaseStarted=false;
  const valid=()=>!paused&&!maintaining&&!controller.signal.aborted&&useAuthStore.getState().phoneNumber===account&&useAuthStore.getState().sessionString===session&&useAuthStore.getState().isAuthenticated&&lockAllowsActive()&&(!document.hidden||backgroundAllowed())&&navigator.onLine&&useAutoDownload.getState().network===network&&cap(job)>0&&diskCacheAllowed(job.file)&&!useMediaPlayback.getState().loading;
@@ -286,7 +314,7 @@ async function runTick(){
    if(start===end){retryAt.delete(id(job.file));retryDelay.delete(id(job.file));}
   }
  }catch(error){if(valid()){logger.warn("[MediaPrefetch] Job deferred",error);deferJob(id(job.file));endLong();useMediaPrefetch.setState({blocked:true});}}
- finally{backgroundPermit=false;if(leaseStarted)await invoke("media_background_task",{action:"end"}).catch(()=>{});if(pinnedKey)await invoke("pin_media_prefetch",{account:cacheAccount(account),key:pinnedKey,active:false}).catch(()=>{});if(running===controller)running=null;if(useAuthStore.getState().phoneNumber===account)useMediaPrefetch.setState({running:false});}
+ finally{backgroundPermit=false;if(leaseStarted)await invoke("media_background_task",{action:"end"}).catch(()=>{});if(pinnedKey)await invoke("pin_media_prefetch",{account:cacheAccount(account),key:pinnedKey,active:false}).catch(()=>{});if(running===controller){running=null;runningFile=null;}if(useAuthStore.getState().phoneNumber===account)useMediaPrefetch.setState({running:false});}
 }
 // Restore the last scanned source into the automatic queue on startup, even
 // when the user opens Storage instead of returning to the channel browser.
