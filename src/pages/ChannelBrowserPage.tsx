@@ -145,7 +145,7 @@ function ChannelBrowserContent({account}:{account:string}) {
   };
   const [channels, setChannels] = useState<Channel[]>(initial.channels.filter(c=>c.title!=="TeleDrive Private Vault"));
   const [channel, setChannel] = useState(initial.selected);
-  const [entries, setEntries] = useState<Entry[]>(initialScan.entries);
+  const [entries, setEntries] = useState<Entry[]>([]);
   const [pageIndex,setPageIndex]=useState(initialScan.pageIndex??0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<"scan"|"sync"|null>(null);
@@ -164,19 +164,19 @@ function ChannelBrowserContent({account}:{account:string}) {
   const changePage=(page:number)=>{setPageIndex(page);const id=cache.current.selected;const scan=cache.current.scans[id];if(scan)storeScan(id,{...scan,pageIndex:page,scrollTop:0});const host=scrollHost();if(host)host.scrollTop=0;};
   const showScan=(scan:BrowserScan)=>{setEntries(scan.entries);setScanned(scan.scanned);setDone(scan.done);};
   const loadChannels=async()=>{
-    if(loadingRef.current||appLocked)return;
+    if(loadingRef.current||useAppLockStore.getState().isLocked)return;
     loadingRef.current=true;setLoadingChannels(true);setChannelError(false);
     try{
       const client=getClient();if(!client.connected)await client.connect();
       const result=new Map<string,Channel>();
       for await(const dialog of client.iterDialogs({})){
-        if(!alive.current||useAuthStore.getState().phoneNumber!==account)return;
+        if(!alive.current||useAuthStore.getState().phoneNumber!==account||useAppLockStore.getState().isLocked)return;
         const entity=dialog.entity as any;
         if(entity?.className!=="Channel"||dialog.title==="TeleDrive Private Vault")continue;
         const id=canonicalChannelId(String(entity.id));
         result.set(id,{id,title:dialog.title||String(entity.id)});
       }
-      if(alive.current){const list=[...result.values()];setChannels(list);updateCache({channels:list});}
+      if(alive.current&&useAuthStore.getState().phoneNumber===account&&!useAppLockStore.getState().isLocked){const list=[...result.values()];setChannels(list);updateCache({channels:list});}
     }catch(e){logger.warn("[ChannelBrowser] Channel list refresh failed",e);if(alive.current)setChannelError(true);}
     finally{loadingRef.current=false;if(alive.current)setLoadingChannels(false);}
   };
@@ -194,10 +194,11 @@ function ChannelBrowserContent({account}:{account:string}) {
       setChannels(safeChannels);setChannel(selected);showScan(scans[selected]??emptyScan());setPageIndex(scans[selected]?.pageIndex??0);
       setQuery(value.query);setFilter(filters.includes(value.filter as Filter)?value.filter as Filter:"all");
       setTagFilter(value.tagFilter);setDuplicates(value.duplicates);restoreScroll.current=true;setHydrated(true);
-      if(!value.channels.length)void loadChannels();
+      if(!value.channels.length&&!useAppLockStore.getState().isLocked)void loadChannels();
     });
     return()=>{cancelled=true;alive.current=false;generation.current++;running.current=false;flushBrowserCache(account);};
   },[account]);
+  useEffect(()=>{if(hydrated&&!appLocked&&!cache.current.channels.length&&!loadingRef.current)void loadChannels();},[hydrated,appLocked]);
   useEffect(()=>{
     if(!hydrated)return;
     updateCache({filter,query,tagFilter,duplicates});
@@ -210,10 +211,12 @@ function ChannelBrowserContent({account}:{account:string}) {
       restoreScroll.current=false;
       host.scrollTop=cache.current.scans[cache.current.selected]?.scrollTop??0;
     }
+    const source=channel;
+    const persist=()=>{if(cache.current.selected!==source)return;const saved=cache.current.scans[source];if(saved&&saved.scrollTop!==host.scrollTop)storeScan(source,{...saved,scrollTop:host.scrollTop});};
     let timer:ReturnType<typeof setTimeout>|undefined;
-    const onScroll=()=>{if(timer!==undefined)clearTimeout(timer);timer=setTimeout(()=>{timer=undefined;rememberScroll();},250);};
+    const onScroll=()=>{if(timer!==undefined)clearTimeout(timer);timer=setTimeout(()=>{timer=undefined;persist();},250);};
     host.addEventListener("scroll",onScroll,{passive:true});
-    return()=>{host.removeEventListener("scroll",onScroll);if(timer!==undefined)clearTimeout(timer);};
+    return()=>{host.removeEventListener("scroll",onScroll);if(timer!==undefined){clearTimeout(timer);persist();if(!alive.current)flushBrowserCache(account);}};
   },[hydrated,channel]);
   useEffect(()=>{
     if(!preview)return;
@@ -239,7 +242,7 @@ function ChannelBrowserContent({account}:{account:string}) {
         while(valid()){
           const page=await client.getMessages(peer,{limit:100,offsetId:current.cursor});
           if(!valid())return;
-          if(!page.length){current={...current,offset:current.offset+1,cursor:0};storeScan(id,current);break;}
+          if(!page.length){current={...current,offset:current.offset+1,cursor:0,scrollTop:cache.current.scans[id]?.scrollTop??0,pageIndex:cache.current.scans[id]?.pageIndex??0};storeScan(id,current);break;}
           const oldest=Math.min(...page.map(m=>Number(m.id)).filter(n=>n>0));
           if(!Number.isFinite(oldest)||(current.cursor&&oldest>=current.cursor))throw Error("History pagination did not advance");
           for(const m of page){const e=toEntry(m,target);if(e)map.set(entryKey(e),e);}
@@ -284,19 +287,19 @@ function ChannelBrowserContent({account}:{account:string}) {
         heads[target]=newest;
       }
       if(valid()){
-        const current={...old,entries:[...map.values()].sort((a,b)=>b.date-a.date||b.id-a.id),heads,scanned:old.scanned+count,lastSync:Date.now(),scrollTop:cache.current.scans[id]?.scrollTop??0,pageIndex:cache.current.scans[id]?.pageIndex??0};
+        const current={...old,entries:count?[...map.values()].sort((a,b)=>b.date-a.date||b.id-a.id):old.entries,heads,scanned:old.scanned+count,lastSync:Date.now(),scrollTop:cache.current.scans[id]?.scrollTop??0,pageIndex:cache.current.scans[id]?.pageIndex??0};
         storeScan(id,current);showScan(current);
       }
     }catch(e){logger.warn("[ChannelBrowser] Incremental sync failed",e);if(valid())setError("sync");}
     finally{if(generation.current===token&&alive.current){running.current=false;setBusy(false);flushBrowserCache(account);}}
   };
   useEffect(()=>{
-    if(!hydrated||!channel||appLocked)return;
-    const run=()=>{if(!document.hidden&&cache.current.selected===channel&&!running.current){const saved=cache.current.scans[channel];if(!saved)void scan(channel,true);else if(!saved.done)void scan(channel,false);else void syncNew(channel);}};
+    if(!hydrated||!channel||appLocked||(channel==="*"&&loadingChannels&&!cache.current.channels.length))return;
+    const run=()=>{if(!document.hidden&&cache.current.selected===channel&&!running.current&&!(channel==="*"&&loadingRef.current&&!cache.current.channels.length)){const saved=cache.current.scans[channel];if(!saved)void scan(channel,true);else if(!saved.done)void scan(channel,false);else void syncNew(channel);}};
     // Let selection and cached rows paint before any network/history work begins.
     const timer=setTimeout(run,150);window.addEventListener("online",run);document.addEventListener("visibilitychange",run);
     return()=>{clearTimeout(timer);window.removeEventListener("online",run);document.removeEventListener("visibilitychange",run);};
-  },[hydrated,channel,appLocked]);
+  },[hydrated,channel,appLocked,loadingChannels]);
   useEffect(()=>{if(appLocked){generation.current++;running.current=false;setBusy(false);flushBrowserCache(account);}},[appLocked,account]);
   const select=(id:string)=>{
     if(id===cache.current.selected)return;
@@ -308,7 +311,6 @@ function ChannelBrowserContent({account}:{account:string}) {
   useEffect(()=>{
     if(!hydrated||new URLSearchParams(location.search).get("source")!=="me")return;
     if(cache.current.selected!=="me")select("me");
-    
     navigate("/drive/channels",{replace:true});
   },[hydrated,location.search]);
   const previewEntry=(e:Entry)=>{
@@ -349,20 +351,25 @@ function ChannelBrowserContent({account}:{account:string}) {
     (managedFiles.get(entryKey(e))?.name??e.name).toLowerCase().includes(query.trim().toLowerCase())
   ), [entries, filter, query, tagFilter, tags, duplicates, duplicateKeys, exactDuplicateKeys,blockedMessages,privacy.error,privacy.roots,storageChannel,indexReady,knownMessages,managedFiles]);
   const totalPages=Math.max(1,Math.ceil(visible.length/PAGE_SIZE));
-  const activePage=Math.min(pageIndex,totalPages-1);
+  const activePage=Math.max(0,Math.min(pageIndex,totalPages-1));
   const pageEntries=visible.slice(activePage*PAGE_SIZE,(activePage+1)*PAGE_SIZE);
   const navigatePhoto=(direction:-1|1)=>{if(!preview)return;const photos=visible.filter(e=>category(e)==="images");const index=photos.findIndex(e=>canonicalChannelId(preview.channelId)===e.channelId&&preview.messageId===e.id);if(index>=0&&photos[index+direction])previewEntry(photos[index+direction]);};
-  const mediaFiles=useMemo(()=>entries.filter(e=>!privacy.error&&!blockedMessages.has(entryKey(e))&&(!privacy.roots.length||(storageChannel&&(canonicalChannelId(storageChannel)!==e.channelId||(indexReady&&knownMessages.has(entryKey(e))))))).flatMap(e=>{
+  useEffect(()=>{
+    if(!hydrated||!channel||!done||appLocked||!isTauriRuntime()||!entries.length)return;
+    const timer=setTimeout(()=>{
+      if(useAuthStore.getState().phoneNumber!==account||useAppLockStore.getState().isLocked||cache.current.selected!==channel)return;
+      try{
+        const mediaFiles=entries.filter(e=>!privacy.error&&!blockedMessages.has(entryKey(e))&&(!privacy.roots.length||(storageChannel&&(canonicalChannelId(storageChannel)!==e.channelId||(indexReady&&knownMessages.has(entryKey(e))))))).flatMap(e=>{
     const f=managedFiles.get(entryKey(e));
     if(e.managed&&!f)return [];
     if(!["audio","video","images"].includes(category(e)))return [];
     return [f??{id:"channel-preview-"+accountHash+"-"+e.channelId.replace(/[^\w-]/g,"_")+"-"+e.id,channelId:e.channelId,messageId:e.id,name:e.name,mime:e.kind,size:e.size,folderPath:"/",uploadedAt:e.date*1000}];
-  }),[entries,managedFiles,accountHash,privacy.error,privacy.roots,blockedMessages,storageChannel,indexReady,knownMessages]);
-  useEffect(()=>{
-    if(!hydrated||!channel||!done||appLocked||!isTauriRuntime()||!mediaFiles.length)return;
-    const timer=setTimeout(()=>{if(useAuthStore.getState().phoneNumber!==account||useAppLockStore.getState().isLocked||cache.current.selected!==channel)return;try{enqueueMedia(account,channel,mediaFiles.filter(isPrefetchMedia));}catch(e){logger.warn("[ChannelBrowser] Prefetch enqueue failed",e);}},600);
+  });
+        if(mediaFiles.length)enqueueMedia(account,channel,mediaFiles.filter(isPrefetchMedia));
+      }catch(e){logger.warn("[ChannelBrowser] Prefetch enqueue failed",e);}
+    },600);
     return()=>clearTimeout(timer);
-  },[hydrated,channel,done,appLocked,mediaFiles,account]);
+  },[hydrated,channel,done,appLocked,account,entries,managedFiles,accountHash,privacy.error,privacy.roots,blockedMessages,storageChannel,indexReady,knownMessages]);
   const titles=useMemo(()=>new Map(channels.map(c=>[c.id,c.title])),[channels]);
   const channelTitle=(id:string)=>id==="me"?t("channels.savedMessages"):titles.get(id)??id;
   const tagOptions=["personal","work","important"].map(v=>({value:v,label:t("smart."+v),className:v==="important"?"text-red-600 dark:text-red-300":v==="work"?"text-green-600 dark:text-green-300":"text-blue-600 dark:text-blue-300"}));
