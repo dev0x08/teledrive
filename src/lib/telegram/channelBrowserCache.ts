@@ -1,6 +1,6 @@
 export type BrowserChannel={id:string;title:string};
 export type BrowserEntry={managed:boolean;channelId:string;id:number;name:string;size:number;kind:string;date:number};
-export type BrowserScan={entries:BrowserEntry[];targets:string[];offset:number;cursor:number;scanned:number;done:boolean;scrollTop:number;heads?:Record<string,number>;lastSync?:number};
+export type BrowserScan={entries:BrowserEntry[];targets:string[];offset:number;cursor:number;scanned:number;done:boolean;scrollTop:number;pageIndex?:number;heads?:Record<string,number>;lastSync?:number};
 export type BrowserCache={selected:string;channels:BrowserChannel[];scans:Record<string,BrowserScan>;filter:string;query:string;tagFilter:string;duplicates:boolean};
 export function scanTargets(source:string,channels:BrowserChannel[]):string[]{
  if(!source)return [];
