@@ -1,11 +1,13 @@
 import i18n from "@/i18n";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useFolderPrivacy } from "@/lib/secure/folderPrivacy";
+import { captureTransferDetails, historyMetadataAllowed, type TransferFileDetails } from "@/lib/transfer/historyMetadata";
 import { useAuthStore } from "@/stores/authStore";
 import { useAppLockStore } from "@/stores/appLockStore";
 import { useFileStore } from "@/stores/fileStore";
 import { useTransferStore } from "@/stores/transferStore";
 import { invoke } from "@tauri-apps/api/core";
-export type LocalRecord = { id:string; kind:string; status:string; at:number; size?:number };
+export type LocalRecord = { id:string; kind:string; status:string; at:number; size?:number } & TransferFileDetails;
 const eventName="td-local-history";
 const key=(account:string,category:string)=>"td-history-v1:"+account+":"+category;
 export function readHistory(account:string, category:string):LocalRecord[]{
@@ -18,9 +20,19 @@ function record(account:string,category:string,row:LocalRecord){
 }
 export function clearHistory(account:string,category:string){localStorage.removeItem(key(account,category));window.dispatchEvent(new Event(eventName));}
 export function useLocalHistory(category:string){
- const account=useAuthStore(s=>s.phoneNumber);const [rows,setRows]=useState<LocalRecord[]>([]);
- useEffect(()=>{const refresh=()=>setRows(account?readHistory(account,category):[]);refresh();window.addEventListener(eventName,refresh);return()=>window.removeEventListener(eventName,refresh);},[account,category]);
- return rows;
+ const account=useAuthStore(s=>s.phoneNumber);const privacy=useFolderPrivacy();
+ const [snapshot,setSnapshot]=useState<{account:string|null;category:string;rows:LocalRecord[]}>({account:null,category:"",rows:[]});
+ useEffect(()=>{const refresh=()=>setSnapshot({account,category,rows:account?readHistory(account,category):[]});refresh();window.addEventListener(eventName,refresh);return()=>window.removeEventListener(eventName,refresh);},[account,category]);
+ return useMemo(()=>{
+  if(snapshot.account!==account||snapshot.category!==category)return [];
+  if(category!=="transfer")return snapshot.rows;
+  return snapshot.rows.map(row=>{
+   if(!row.name&&!row.mime)return row;
+   if(privacy.account===account&&historyMetadataAllowed(row.historyFolders,privacy))return row;
+   const {name:_name,mime:_mime,historyFolders:_folders,...safe}=row;
+   return {...safe,hiddenName:true};
+  });
+ },[snapshot,account,category,privacy]);
 }
 export function useHistoryRecorder(){
  useEffect(()=>{
@@ -40,7 +52,7 @@ export function useHistoryRecorder(){
  if(next.enabled!==prev.enabled)security(next.enabled?"enabled":"disabled");
  });
  const owners=new Map<string,string>();
- const transfer=(kind:string,items:ReadonlyArray<{id:string;status:string;size:number}>,previous:ReadonlyArray<{id:string;status:string}>)=>{
+ const transfer=(kind:string,items:ReadonlyArray<{id:string;status:string;size:number;name?:string;mime?:string;file?:{type?:string};folderPath?:string;historyFolders?:string[]}>,previous:ReadonlyArray<{id:string;status:string}>)=>{
  const a=account();const old=new Map(previous.map(i=>[i.id,i.status]));
  const currentIds=new Set(items.map(i=>i.id));
  for(const p of previous)if(!currentIds.has(p.id))owners.delete(kind+":"+p.id);
@@ -49,7 +61,10 @@ export function useHistoryRecorder(){
  if(!owners.has(id)&&a&&!old.has(item.id))owners.set(id,a);
  if(!["done","error","cancelled"].includes(item.status)||old.get(item.id)===item.status)continue;
  const owner=owners.get(id);if(!owner)continue;
- record(owner,"transfer",{id,kind,status:item.status,at:Date.now(),size:item.size});
+ const privacy=useFolderPrivacy.getState();
+ const folders=kind==="upload"?[item.folderPath??"/"]:item.historyFolders;
+ const details=owner===a&&privacy.account===owner?captureTransferDetails(item.name,item.mime||item.file?.type,folders,privacy):{hiddenName:true};
+ record(owner,"transfer",{id,kind,status:item.status,at:Date.now(),size:item.size,...details});
  try { if(item.status==="done"&&owner===a)void invoke("notify_transfer_complete",{upload:kind==="upload",vietnamese:i18n.language.startsWith("vi")}).catch(()=>{}); } catch {/* Storage may be unavailable. */}
  }
  };
