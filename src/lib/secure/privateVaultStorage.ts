@@ -11,6 +11,8 @@ export interface PrivateVaultMeta {
   salt: string;
   ivB64: string;
   ciphertextB64: string;
+  wrappedKey?: string;
+  wrapIv?: string;
   revision: number;
   items: PrivateVaultEntry[];
   tombstones?: Record<string,string>;
