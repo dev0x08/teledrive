@@ -17,3 +17,13 @@ export function bufferedAhead(ranges:Pick<TimeRanges,"length"|"start"|"end">,tim
 export function enoughBuffer(ranges:Pick<TimeRanges,"length"|"start"|"end">,duration:number,time:number,rate=1){
  return bufferedAhead(ranges,time)+0.05>=bufferRequired(duration,time,rate);
 }
+
+// Approximate byte window for warming the disk, not proof of playable seconds.
+// Actual decoder time ranges remain the startup/rebuffer authority.
+export function readAheadWindow(total:number,duration:number,time:number,rate:number,kind:"audio"|"video",block=512*1024){
+ if(!Number.isSafeInteger(total)||total<=0||!Number.isFinite(duration)||duration<=0||!Number.isFinite(time)||time<0||time>=duration)return null;
+ const start=Math.floor(total*time/duration/block);
+ const cap=(kind==="audio"?32:128)*1024**2;
+ const bytes=Math.min(cap,Math.ceil(total/duration*FORWARD_BUFFER_SECONDS*Math.max(1,rate||1)));
+ return {start,end:Math.min(Math.ceil(total/block),start+Math.max(1,Math.ceil(bytes/block)))};
+}
