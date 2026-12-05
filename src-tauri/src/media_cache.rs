@@ -87,12 +87,11 @@ pub async fn media_cache_groups(app:AppHandle,account:String)->Result<CacheGroup
     result.offline+=n;
     // Legacy pinned downloads used a one-byte marker. Verify every block
     // before migrating; never delete or overwrite the original on failure.
-    if n>0&&n<=BLOCK*32768&&contiguous_prefix(&dir,n,n)==n{
-     let target=persistent.join(&key);
-     if dir!=target&&!target.exists(){
-      fs::create_dir_all(&persistent).map_err(|e|e.to_string())?;
-      fs::rename(&dir,&target).map_err(|e|e.to_string())?;
-     }
+    let target=persistent.join(&key);
+    if dir==target{result.offline_keys.push(key);}
+    else if n>0&&n<=BLOCK*32768&&contiguous_prefix(&dir,n,n)==n&&!target.exists(){
+     fs::create_dir_all(&persistent).map_err(|e|e.to_string())?;
+     fs::rename(&dir,&target).map_err(|e|e.to_string())?;
      result.offline_keys.push(key);
     }
    }else{result.temporary+=n;}
