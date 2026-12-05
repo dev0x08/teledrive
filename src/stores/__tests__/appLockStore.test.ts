@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
+const { invoke, platform } = vi.hoisted(() => ({ invoke: vi.fn(), platform: vi.fn(()=>"desktop") }));
+vi.mock("@/lib/platform",()=>({getPlatform:platform}));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@/lib/runtime/bridge", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/runtime/bridge")>(), isTauriRuntime: () => true }));
 
@@ -11,6 +12,7 @@ describe("useAppLockStore", () => {
 
   beforeEach(() => {
     mockVault = {};
+    platform.mockReturnValue("desktop");
     invoke.mockReset();
     invoke.mockImplementation(async (command: string, args: any) => {
       if (command === "save_vault_value") {
@@ -41,6 +43,9 @@ describe("useAppLockStore", () => {
       failedAttempts: 0,
       lockoutRemainingSec: 0,
       storedConfig: null,
+      biometricsAvailable:false,
+      biometricsType:"none",
+      mode:"device_biometric",
     });
   });
 
@@ -128,4 +133,40 @@ describe("useAppLockStore", () => {
     expect(state.isConfigured).toBe(false);
     expect(state.isLocked).toBe(false);
   });
+  it("requires a recovery PIN before enabling biometrics on iOS",async()=>{
+    platform.mockReturnValue("ios");
+    await useAppLockStore.getState().init();
+    expect(await useAppLockStore.getState().enableDeviceBiometrics()).toBe(false);
+    expect(useAppLockStore.getState().enabled).toBe(false);
+    expect(await useAppLockStore.getState().setCustomPasscode("135790","pin")).toBe(true);
+    const prior=useAppLockStore.getState().storedConfig;
+    expect(await useAppLockStore.getState().enableDeviceBiometrics()).toBe(true);
+    expect(useAppLockStore.getState().storedConfig).toMatchObject({mode:"custom_passcode",allowBiometricFallback:true,canaryCiphertextB64:prior?.canaryCiphertextB64});
+    useAppLockStore.getState().lockNow();
+    invoke.mockImplementationOnce(async()=>false);
+    expect(await useAppLockStore.getState().unlockWithBiometrics()).toBe(false);
+    expect(useAppLockStore.getState().isLocked).toBe(true);
+    expect((await useAppLockStore.getState().unlockWithPasscode("135790")).success).toBe(true);
+  });
+  it("keeps recovery PIN if biometric activation is declined",async()=>{
+    platform.mockReturnValue("ios");
+    await useAppLockStore.getState().init();
+    await useAppLockStore.getState().setCustomPasscode("01234567","pin");
+    invoke.mockImplementationOnce(async()=>false);
+    expect(await useAppLockStore.getState().enableDeviceBiometrics()).toBe(false);
+    expect(useAppLockStore.getState().storedConfig?.mode).toBe("custom_passcode");
+    useAppLockStore.getState().lockNow();
+    expect(await useAppLockStore.getState().disableAppLock()).toBe(false);
+    expect((await useAppLockStore.getState().unlockWithPasscode("01234567")).success).toBe(true);
+  });
+  it("preserves PIN and auto lock settings on method change",async()=>{
+    await useAppLockStore.getState().init();
+    await useAppLockStore.getState().setCustomPasscode("123456","pin",{autoLockMinutes:10});
+    await useAppLockStore.getState().enableDeviceBiometrics();
+    await useAppLockStore.getState().updateSettings({allowBiometricFallback:false});
+    expect(useAppLockStore.getState().autoLockMinutes).toBe(10);
+    useAppLockStore.getState().lockNow();
+    expect((await useAppLockStore.getState().unlockWithPasscode("123456")).success).toBe(true);
+  });
+
 });
