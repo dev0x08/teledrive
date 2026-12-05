@@ -286,6 +286,12 @@
     }
   },
   "media": {
+    "streamWarningTitle": "Phát qua mạng di động",
+    "streamWarning": "Phát trực tuyến sẽ sử dụng dung lượng 4G/5G và có thể phát sinh phí. Bạn muốn tiếp tục phát tệp này?",
+    "streamCancel": "Hủy",
+    "streamContinue": "Tiếp tục phát",
+    "streamBlocked": "Không thể phát trực tuyến trên mạng hiện tại. Kiểm tra cài đặt Bộ nhớ đệm → Phát trực tuyến.",
+    "streamCancelled": "Đã hủy phát qua mạng di động.",
     "play": "Phát",
     "pause": "Tạm dừng",
     "close": "Đóng trình phát",
