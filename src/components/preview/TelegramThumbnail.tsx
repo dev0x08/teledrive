@@ -45,7 +45,7 @@ async function thumbnail(account:string,channelId:string,messageId:number):Promi
  pending.set(key,task);
  try{return await task;}finally{if(pending.get(key)===task)pending.delete(key);}
 }
-export default function TelegramThumbnail({account,channelId,messageId,video}:{account:string;channelId:string;messageId:number;video:boolean}){
+export default function TelegramThumbnail({account,channelId,messageId,video,compact=false,audio=false}:{account:string;channelId:string;messageId:number;video:boolean;compact?:boolean;audio?:boolean}){
  const ref=useRef<HTMLDivElement>(null);
  const [src,setSrc]=useState<string|null>(null);
  const locked=useAppLockStore(s=>s.isLocked);
@@ -59,7 +59,7 @@ export default function TelegramThumbnail({account,channelId,messageId,video}:{a
   if(observer&&ref.current)observer.observe(ref.current);else load();
   return()=>{alive=false;observer?.disconnect();if(url)URL.revokeObjectURL(url);};
  },[account,channelId,messageId,locked,revision]);
- return <div ref={ref} className="relative aspect-video overflow-hidden rounded-xl bg-muted flex items-center justify-center">
-  {src&&!locked?<img src={src} alt="" className="w-full h-full object-cover"/>:video?<Film className="size-9 text-muted-foreground"/>:<Image className="size-9 text-muted-foreground"/>}
+ return <div ref={ref} className={compact?"relative size-full overflow-hidden flex items-center justify-center":"relative aspect-video overflow-hidden rounded-xl bg-muted flex items-center justify-center"}>
+  {src&&!locked?<img src={src} alt="" className="w-full h-full object-cover opacity-75"/>:compact||audio?null:video?<Film className="size-9 text-muted-foreground"/>:<Image className="size-9 text-muted-foreground"/>}
  </div>;
 }
