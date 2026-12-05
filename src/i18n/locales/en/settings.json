@@ -617,7 +617,10 @@
         "timeoutChanged": "Auto-lock timeout changed",
         "privacyChanged": "Privacy shield",
         "passcodeReset": "Passcode reset",
-        "recoveryFailed": "Passcode recovery failed"
+        "recoveryFailed": "Passcode recovery failed",
+        "recoveryRequested": "Passcode recovery requested",
+        "recoveryCancelled": "Passcode recovery cancelled",
+        "recoveryClockFailed": "Recovery time verification failed"
       },
       "folderAuth": "Authenticate to manage folder privacy",
       "folderDenied": "Protected folder. Unlock or remove protection before continuing.",
@@ -754,7 +757,17 @@
       "waitMinute": "Wait at least 60 seconds before requesting another code.",
       "wait": "Try again in {{seconds}} seconds.",
       "invalidCode": "Incorrect code.",
-      "invalidPassword": "Incorrect password."
+      "invalidPassword": "Incorrect password.",
+      "deviceDelay": "24-hour security delay",
+      "telegramDelay": "OTP: 12 hours · With 2FA: immediate",
+      "pending": "Recovery request pending",
+      "checkTime": "Check server time",
+      "checkAndVerify": "Verify online again",
+      "pendingHint": "No continuous connection required. Once the delay expires, reconnect and select the verification method again.",
+      "cancelRequest": "Cancel recovery request",
+      "cancelConfirm": "Cancel all pending requests? Your old passcode remains unchanged.",
+      "clockUnavailable": "Could not verify server time. Check your network and automatic date/time settings, then retry.",
+      "storageUnavailable": "Secure recovery storage unavailable. The app remains locked."
     }
   },
   "cache": {
