@@ -4,9 +4,7 @@ import { HardDrive, RefreshCw, Loader2, Files, Folder, Trash2, RotateCcw, Radio 
 import { useTranslation } from "react-i18next";
 import { useFileStore } from "@/stores/fileStore";
 import { useUIStore, type SyncIntervalMs } from "@/stores/uiStore";
-import { loadIndexOutcome } from "@/lib/storage/metadataStore";
 import { readLastSync, runSyncTickOnce, useSyncStatus } from "@/lib/sync/remoteSync";
-import { retryIndexDiscovery } from "@/lib/telegram/bootstrap";
 import { getStorageChannelId } from "@/lib/telegram/channelManager";
 import { useRecoveryStore } from "@/stores/recoveryStore";
 import { getSecret, VAULT_KEY_CHANNEL_ID, channelIdKey } from "@/lib/secure/vault";
@@ -34,7 +32,6 @@ function safeSize(raw: unknown): number {
 export default function StorageSection() {
   const { t,i18n } = useTranslation("settings");
   const files = useFileStore((state) => state.files);
-  const setFiles = useFileStore((state) => state.setFiles);
   const indexQueueState = useFileStore((state) => state.indexQueueState);
   const indexQueueRetryInSec = useFileStore(
     (state) => state.indexQueueRetryInSec
@@ -58,6 +55,7 @@ export default function StorageSection() {
   const formattedSize = formatBytes(totalSizeBytes, t("storage.units.bytes"));
 
   const handleRecalculate = useCallback(async () => {
+    const session=useAuthStore.getState().sessionString;
     setIsRefreshing(true);
     try {
       let channelId: string | null = null;
@@ -71,20 +69,13 @@ export default function StorageSection() {
         toast.error(t("storage.toasts.channelNotInitialised"));
         return;
       }
-      const outcome = await loadIndexOutcome(channelId);
-      if (outcome.status !== "ready") {
-        retryIndexDiscovery(channelId);
-        toast.error(t("storage.toasts.indexIncomplete"));
-        return;
-      }
-      let freshFiles = outcome.files;
-      try {
-        const { syncOfflineStatusWithDisk } = await import("@/lib/storage/offlineStorage");
-        freshFiles = await syncOfflineStatusWithDisk(freshFiles);
-      } catch (err) {
-        logger.warn("[StorageSection] Failed to sync offline status with disk:", err);
-      }
-      setFiles(freshFiles);
+      // Refresh through the serialized revision-aware sync engine; never replace
+      // local files directly while uploads or unsaved mutations are pending.
+      if(useAuthStore.getState().phoneNumber!==phoneNumber||useAuthStore.getState().sessionString!==session)return;
+      const before=readLastSync(phoneNumber);
+      const changed=await runSyncTickOnce(channelId);
+      if(useAuthStore.getState().phoneNumber!==phoneNumber||useAuthStore.getState().sessionString!==session)return;
+      if(!changed&&readLastSync(phoneNumber)<=before){toast.info(t("account.profile.syncDeferred"));return;}
       toast.success(t("storage.toasts.refreshed"));
     } catch (err: unknown) {
       logger.error("[StorageSection] Recalculate failed:", err);
@@ -92,7 +83,7 @@ export default function StorageSection() {
     } finally {
       setIsRefreshing(false);
     }
-  }, [setFiles, phoneNumber, t]);
+  }, [phoneNumber, t]);
 
   const handleOpenRecovery = useCallback(async () => {
     let channelId: string | null = null;
@@ -169,7 +160,7 @@ export default function StorageSection() {
             <p className="text-xs text-muted-foreground">{t("storage.compact.used")}</p>
             <p className="text-2xl font-semibold tracking-tight tabular-nums">{isRefreshing ? <span className="inline-flex items-center gap-2 text-sm"><Loader2 className="size-4 animate-spin"/>{t("storage.calculating")}</span> : formattedSize}</p>
           </div>
-          <Button variant="ghost" size="icon" disabled={busy} onClick={handleRecalculate} aria-label={t("storage.recalculate")} title={t("storage.recalculate")} className="shrink-0"><RefreshCw className={isRefreshing?"size-5 animate-spin":"size-5"}/></Button>
+          <Button variant="ghost" size="icon" disabled={busy||syncBusy} onClick={handleRecalculate} aria-label={t("storage.recalculate")} title={t("storage.recalculate")} className="shrink-0"><RefreshCw className={isRefreshing?"size-5 animate-spin":"size-5"}/></Button>
         </div>
         <div className="grid grid-cols-3 divide-x divide-border rounded-xl bg-muted/60 py-3">
           {stats.map(stat => <div key={stat.label} className="flex min-w-0 flex-col items-center gap-1 px-1 text-center">
