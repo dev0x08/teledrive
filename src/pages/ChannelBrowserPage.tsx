@@ -20,7 +20,7 @@ import { OptionMenu } from "@/components/ui/option-menu";
 import { useFolderPrivacy, fileBlocked, assertMessageAllowed } from "@/lib/secure/folderPrivacy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshCw, Radio, File, Loader2, Check, Play, Pause, Image as ImageIcon, Film, Search, Square, AlertCircle, ChevronDown, ChevronLeft, ChevronRight, MoreVertical, Copy, Link, ExternalLink, Info, Trash2, Share2, Star, Download } from "lucide-react";
+import { RefreshCw, Radio, File, Loader2, Check, Play, Pause, Image as ImageIcon, Film, Search, AlertCircle, ChevronDown, ChevronLeft, ChevronRight, MoreVertical, Copy, Link, ExternalLink, Info, Trash2, Share2, Star, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useConfirmAction } from "@/components/ui/use-confirm-action";
 import { hasNewHistoryWindow, newHistoryPage } from "@/lib/telegram/channelHistoryPagination";
@@ -181,6 +181,7 @@ function ChannelBrowserContent({account}:{account:string}) {
       setChannels(safeChannels);setChannel(selected);setDraft(scanTargets(selected,safeChannels));showScan(scans[selected]??emptyScan());setPageIndex(scans[selected]?.pageIndex??0);
       setQuery(value.query);setFilter(filters.includes(value.filter as Filter)?value.filter as Filter:"all");
       restoreScroll.current=true;setHydrated(true);
+      if(selected&&(!scans[selected]?.done||Date.now()-(scans[selected]?.lastSync??0)>60000))setLoadRequest(n=>n+1);
       if(!value.channels.length&&!useAppLockStore.getState().isLocked)void loadChannels();
     });
     return()=>{cancelled=true;alive.current=false;generation.current++;running.current=false;flushBrowserCache(account);};
@@ -290,7 +291,13 @@ function ChannelBrowserContent({account}:{account:string}) {
     const timer=setTimeout(()=>{
       if(cache.current.selected!==id||running.current)return;
       const saved=cache.current.scans[id];
-      if(!saved)void scan(id,true);else if(!saved.done)void scan(id,false);else void syncNew(id,true);
+      if(!saved)void scan(id,true);
+      else if(!saved.done){
+        const work=scan(id,false),token=generation.current;
+        // A new combination may reuse histories from old channels. After
+        // scanning its missing peers, catch up those reused histories too.
+        if(saved.offset>0)void work.then(()=>{if(alive.current&&generation.current===token&&cache.current.selected===id&&cache.current.scans[id]?.done&&!running.current)void syncNew(id,true);});
+      }else void syncNew(id,true);
     },150);
     return()=>clearTimeout(timer);
   },[hydrated,channel,loadRequest,appLocked]);
@@ -310,7 +317,7 @@ function ChannelBrowserContent({account}:{account:string}) {
   const requestLoad=()=>{if(!draft.length||appLocked)return;activate(draft);};
   const refreshSelected=()=>{
     if(appLocked)return;
-    if(busy){generation.current++;running.current=false;setBusy(false);setLoadRequest(0);showScan(cache.current.scans[channel]??emptyScan());flushBrowserCache(account);return;}
+    if(busy||running.current||loadingChannels)return;
     const ids=scanTargets(cache.current.selected,cache.current.channels);
     if(ids.length)activate(ids);else {setDraft([]);setChannelSearch("");setChannelPage(1);setPickerOpen(true);void loadChannels();}
   };
@@ -414,7 +421,7 @@ function ChannelBrowserContent({account}:{account:string}) {
       <Button type="button" variant="outline" disabled={appLocked} onClick={()=>{setDraft(selectedIds);setChannelSearch("");setChannelPage(1);setPickerOpen(true);}} className="flex-1 min-w-0 rounded-xl h-11 justify-between px-3">
         <span className="truncate">{selectedIds.length===1?channelTitle(selectedIds[0]):selectedIds.length?t("channels.selectedCount",{count:selectedIds.length}):t("channels.choose")}</span><ChevronDown className="size-4 shrink-0"/>
       </Button>
-      <Button type="button" variant="outline" size="icon" disabled={appLocked} aria-label={t(busy?"channels.stop":"channels.refreshFiles")} title={t(busy?"channels.stop":"channels.refreshFiles")} onClick={refreshSelected} className="size-11 shrink-0 rounded-xl">{busy?<Square className="size-4"/>:<RefreshCw className={loadingChannels?"size-4 animate-spin":"size-4"}/>}</Button>
+      <Button type="button" variant="outline" size="icon" disabled={appLocked||busy||loadingChannels} aria-label={t("channels.refreshFiles")} title={t("channels.refreshFiles")} onClick={refreshSelected} className="size-11 shrink-0 rounded-xl"><RefreshCw className={busy||loadingChannels?"size-4 animate-spin":"size-4"}/></Button>
     </div>
     <div className="space-y-2">
       {channel&&<div className="flex items-center gap-2 min-w-0">
