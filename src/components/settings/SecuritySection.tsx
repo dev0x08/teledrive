@@ -20,6 +20,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { compactChoiceClass, compactChoiceGroup } from "./compactChoiceStyles";
 import { toast } from "sonner";
 
 export default function SecuritySection({compact=false}:{compact?:boolean}={}) {
@@ -157,6 +158,19 @@ export default function SecuritySection({compact=false}:{compact?:boolean}={}) {
             {t("security.methodHeader", "Unlock Method")}
           </h3>
 
+          {compact ? <>
+            <div role="group" aria-label={t("security.methodHeader")} className={cn(compactChoiceGroup,"grid-cols-2")}>
+              <button type="button" aria-pressed={mode==="device_biometric"} disabled={!biometricsAvailable} onClick={()=>void handleSelectBiometrics()} className={compactChoiceClass(mode==="device_biometric")}>
+                <BioIcon className="size-5 shrink-0"/>
+                <span className="w-full min-w-0 text-center">{biometryType==="face_id"?"Face ID":t("compactSettings.biometrics")}</span>
+              </button>
+              <button type="button" aria-pressed={mode==="custom_passcode"} onClick={()=>{if(mode!=="custom_passcode")handleSelectCustom();}} className={compactChoiceClass(mode==="custom_passcode")}>
+                <KeyRound className="size-5 shrink-0"/>
+                <span className="w-full min-w-0 text-center">{t("compactSettings.passcode")}</span>
+              </button>
+            </div>
+            {mode==="custom_passcode"&&<Button type="button" variant="outline" onClick={()=>setDialogOpen(true)} className="w-full h-auto min-h-11 whitespace-normal rounded-xl text-center">{t("security.methods.changePasscode")}</Button>}
+          </> : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {/* Option 1: Device Credentials / Biometrics */}
             <div
@@ -262,6 +276,7 @@ export default function SecuritySection({compact=false}:{compact?:boolean}={}) {
               )}
             </div>
           </div>
+          )}
 
           {mode === "custom_passcode" && biometricsAvailable && <div className="rounded-xl border border-border bg-card p-4 flex items-center justify-between gap-3">
             <div><p className="font-medium text-sm">{t("security.advanced.biometricFallback")}</p><p className="text-xs text-muted-foreground">{t("security.advanced.biometricHint")}</p></div>
