@@ -99,6 +99,15 @@ pub async fn media_cache_groups(app:AppHandle,account:String)->Result<CacheGroup
   Ok(result)
  }).await.map_err(|e|e.to_string())?
 }
+#[tauri::command]
+pub async fn offline_media_keys(app:AppHandle,account:String,keys:Vec<String>)->Result<Vec<String>,String>{
+ if !valid(&account)||keys.len()>500||keys.iter().any(|k|!valid(k)){return Err("Invalid offline identities".into());}
+ tauri::async_runtime::spawn_blocking(move||{
+  let _lock=guard().lock().map_err(|_|"Cache lock")?;
+  let base=offline_root(&app)?.join(&account);
+  Ok(keys.into_iter().filter(|k|base.join(k).join("offline").is_file()).collect())
+ }).await.map_err(|e|e.to_string())?
+}
 #[derive(serde::Deserialize)]
 pub struct CacheLabel{key:String,kind:String,source:String}
 #[tauri::command]
@@ -238,6 +247,7 @@ mod checkpoint_tests{
 }
 /// Read an arbitrary range only when every required block exists at its exact size.
 pub(crate) fn read_cached_range(app:&AppHandle,account:&str,key:&str,total:u64,offset:u64,length:u64)->Option<Vec<u8>>{
+ let _lock=guard().lock().ok()?;
  if length==0||length>BLOCK||offset.checked_add(length)?>total{return None;}
  let mut result=Vec::with_capacity(length as usize);
  let mut at=offset;
@@ -257,6 +267,7 @@ pub(crate) fn read_cached_range(app:&AppHandle,account:&str,key:&str,total:u64,o
  Some(result)
 }
 fn read_block(app:&AppHandle,account:&str,key:&str,index:u64,expected:u64)->Result<Vec<u8>,String>{
+ let _lock=guard().lock().map_err(|_|"Cache lock")?;
  if expected==0||expected>BLOCK{return Err("Invalid length".into());}
  let p=entry(app,account,key,index)?;
  let data=if fs::metadata(&p).map(|m|m.len()==expected).unwrap_or(false){fs::read(&p).unwrap_or_default()}else{Vec::new()};
