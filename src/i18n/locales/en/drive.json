@@ -228,7 +228,11 @@
     "retry": "Retry",
     "pagination": "Channel files pagination",
     "previousPage": "Previous",
-    "nextPage": "Next"
+    "nextPage": "Next",
+    "offlineDownload": "Download offline",
+    "offlineWaitWifi": "Offline download will resume on Wi-Fi.",
+    "offlineDownloading": "Downloading offline",
+    "offlineSaved": "Saved offline"
   },
   "smart": {
     "allChannels": "All channels",
@@ -262,7 +266,14 @@
     "unknownName": "Filename not recorded",
     "privateName": "Private file",
     "unknownType": "Unknown file type",
-    "fileTypes": {"Documents":"Document","Images":"Image","Videos":"Video","Audio":"Audio","Archives":"Archive / package","Other":"Other file"},
+    "fileTypes": {
+      "Documents": "Document",
+      "Images": "Image",
+      "Videos": "Video",
+      "Audio": "Audio",
+      "Archives": "Archive / package",
+      "Other": "Other file"
+    },
     "inProgress": "In progress",
     "completed": "Completed",
     "current": "Current",
@@ -304,7 +315,15 @@
     "prefetchAll": "Cache all media",
     "prefetchConfirm": "Cache media in this source (currently about {{size}} GB), including new files on sync? Wi-Fi only, within your selected cache limit. Older cached files may be evicted.",
     "prefetchBlocked": "Prefetch paused (network or storage).",
-    "prefetchRunning": "Caching · {{done}}/{{total}} · {{size}} GB",
-    "prefetchProgress": "Cached {{done}}/{{total}} · {{size}} GB"
+    "prefetchRunning": "Downloading offline · {{done}}/{{total}} · {{size}} GB",
+    "prefetchProgress": "Offline downloads {{done}}/{{total}} · {{size}} GB",
+    "backward15": "Back 15 seconds",
+    "forward15": "Forward 15 seconds",
+    "volume": "Volume",
+    "mute": "Mute/unmute",
+    "speed": "Playback speed",
+    "systemVolume": "Use iPhone volume buttons",
+    "fillScreen": "Fill screen",
+    "fitScreen": "Fit screen"
   }
 }
