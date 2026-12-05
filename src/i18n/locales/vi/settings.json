@@ -227,6 +227,7 @@
     "callout": "<strong>Đồng bộ giao diện:</strong> TeleDrive sử dụng bảng màu HSL của Google Drive trên cả nền sáng (`#F8FAFD`) và tối (`#131314`), đảm bảo độ tương phản cao và giảm mỏi mắt."
   },
   "storage": {
+    "streaming": {"title":"Phát trực tuyến","wifi":"Phát qua Wi-Fi","cellular":"Phát qua 4G/5G","warn":"Cảnh báo dữ liệu di động","hint":"Chỉ áp dụng khi phát cần tải thêm dữ liệu. Tệp đã lưu đầy đủ vẫn phát ngoại tuyến."},
     "title": "Dung lượng",
     "description": "Theo dõi dung lượng đám mây Telegram, tệp đang hoạt động và thời gian lưu giữ trong thùng rác.",
     "totalUsed": "Tổng dung lượng đã sử dụng",
