@@ -37,6 +37,8 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { isIOSBackup,isPhotoResource,openIOSBackupLease,requireBackupWifi,type IOSBackupLease } from "./iosSources";
+import { sha256 } from "@noble/hashes/sha256";
+import { bytesToHex } from "@noble/hashes/utils";
 import { useEncryptionStore } from "../secure/e2ee";
 import { pathMatchesExclude } from "./sourceFolders";
 import { useAppLockStore } from "@/stores/appLockStore";
@@ -434,9 +436,9 @@ async function runBackupInner(opts: RunBackupOptions,lease?:IOSBackupLease): Pro
   // size only when the resource identity and modification date still match.
   if(lease)for(const file of walk.files){
     const prior=manifest.entries[file.absPath];
-    if(isPhotoResource(file.absPath)&&prior?.enc&&prior.hash&&prior.mtimeMs===file.mtimeMs)file.size=prior.size;
+    if(isPhotoResource(file.absPath)&&prior?.enc&&prior.hash&&prior.verifiedAt&&prior.mtimeMs===file.mtimeMs)file.size=prior.size;
   }
-  const changed=lease?new Set([...(opts.changedPaths??[]),...walk.files.filter(f=>!manifest.entries[f.absPath]?.enc||!manifest.entries[f.absPath]?.hash).map(f=>f.absPath)]):opts.changedPaths;
+  const changed=lease?new Set([...(opts.changedPaths??[]),...walk.files.filter(f=>!manifest.entries[f.absPath]?.enc||!manifest.entries[f.absPath]?.hash||!manifest.entries[f.absPath]?.verifiedAt).map(f=>f.absPath)]):opts.changedPaths;
   const diff = diffAgainstManifest(manifest, walk.files, changed);
   if(lease){
     // Do not treat an unavailable Telegram copy as a successful deduplication.
@@ -647,12 +649,18 @@ async function runBackupInner(opts: RunBackupOptions,lease?:IOSBackupLease): Pro
 
     const prior = manifest.entries[file.absPath];
     let staged:string|undefined;
-    let localPath=file.absPath;
+    let localPath=file.absPath;let sourceHash:string|undefined;
     try{
       if(lease){
         if(!lease.valid()||opts.signal?.aborted)throw Error("Backup session changed");
         await requireBackupWifi();
         const resource=await lease.materialize(file);staged=resource.path;localPath=resource.path;file.size=resource.size;
+        sourceHash=await hashLocalFile(localPath);
+        if(prior?.enc&&prior.hash===sourceHash&&prior.verifiedAt){
+          const ids=[prior.messageId,...(prior.segments??[]).map(p=>p.messageId)];
+          const found=await verifyMessageIds(ids);
+          if(ids.every(id=>found.has(id))){const touched=updateEntryStats(prior,file);await appendManifestEntry(channelId,manifest.generation,file.absPath,touched);manifest.entries[file.absPath]=touched;filesSkipped++;continue;}
+        }
       }
 
     if (!lease && prior?.hash && file.size <= hashSizeCap) {
@@ -769,10 +777,17 @@ async function runBackupInner(opts: RunBackupOptions,lease?:IOSBackupLease): Pro
 
       if(lease){
         if(!lease.valid()||opts.signal?.aborted)throw Error("Backup session changed");
-        if(!enc||!contentHash)throw Error("Backup did not return encrypted content and hash");
+        if(!enc||!contentHash||contentHash!==sourceHash)throw Error("Backup source hash mismatch");
         const ids=[messageId,...(segments??[]).map(p=>p.messageId)];
         const verified=await verifyMessageIds(ids);
         if(ids.some(id=>!verified.has(id)))throw Error("Telegram backup verification failed");
+        const {resolveDownloadSegments,iterateTelegramPlainChunks}=await import("../telegram/downloader");
+        const gate=async()=>{if(opts.signal?.aborted||!lease.valid()||useEncryptionStore.getState().masterKey!==encryption?.masterKey)throw Error("Backup verification interrupted");await requireBackupWifi();};
+        const remote=await resolveDownloadSegments(channelId,messageId,{segments,enc,plainSize:file.size,beforeMediaRequest:gate});
+        const hasher=sha256.create();let received=0;
+        for await(const chunk of iterateTelegramPlainChunks({peer:remote.peer,segments:remote.segments,enc,encryptionKey:encryption?.masterKey,signal:opts.signal,beforeMediaRequest:gate})){received+=chunk.length;if(received>file.size)throw Error("Backup verification size mismatch");hasher.update(chunk);}
+        if(received!==file.size||bytesToHex(hasher.digest())!==contentHash)throw Error("Backup verification hash mismatch");
+        await gate();
       }
       const { versions, previousMessageIds } = retireVersions(prior, messageId);
       const entry: ManifestEntryV2 = {
@@ -784,6 +799,7 @@ async function runBackupInner(opts: RunBackupOptions,lease?:IOSBackupLease): Pro
         ...(contentHash ? { hash: contentHash } : {}),
         ...(segments ? { segments } : {}),
         ...(enc ? { enc } : {}),
+        ...(lease ? {verifiedAt:Date.now()}:{}),
         ...(previousMessageIds.length > 0 ? { previousMessageIds } : {}),
         ...(versions.length > 0 ? { versions } : {}),
       };
