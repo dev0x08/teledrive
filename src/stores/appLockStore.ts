@@ -237,7 +237,7 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
     if (get().isLocked) return;
     if (partial.allowBiometricFallback === true) {
       if (!get().biometricsAvailable || current.mode !== "custom_passcode" || !isTauriRuntime()) return;
-      try { if (!await invoke<boolean>("authenticate_device_owner", { reason: "Enable biometric unlock" })) return; } catch { return; }
+      try { if (!await invoke<boolean>("authenticate_device_owner", { reason: "Enable biometric unlock", biometricsOnly: true })) return; } catch { return; }
       if (get().isLocked || get().storedConfig !== current) return;
     }
     const updated: StoredAppLockConfig = {
@@ -267,6 +267,7 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
       try {
         const ok = await invoke<boolean>("authenticate_device_owner", {
           reason: "Unlock TeleDrive",
+          biometricsOnly: state.mode === "custom_passcode",
         });
         if (ok && get().storedConfig === state.storedConfig && get().enabled && get().isLocked) {
           if (state.storedConfig && state.storedConfig.failedAttempts > 0) {
