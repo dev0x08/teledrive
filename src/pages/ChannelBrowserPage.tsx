@@ -302,6 +302,7 @@ function ChannelBrowserContent({account}:{account:string}) {
     return()=>clearTimeout(timer);
   },[hydrated,channel,loadRequest,appLocked]);
   useEffect(()=>{if(appLocked){generation.current++;running.current=false;setBusy(false);setPickerOpen(false);setMenuEntry(null);setInfoEntry(null);setLoadRequest(0);setStatusByEntry({});flushBrowserCache(account);}},[appLocked,account]);
+  useEffect(()=>{if(!hydrated||appLocked||!channel)return;const resume=()=>{const saved=cache.current.scans[cache.current.selected];if(!document.hidden&&!running.current&&(!saved?.done||Date.now()-(saved.lastSync??0)>60000))setLoadRequest(n=>n+1);};document.addEventListener("visibilitychange",resume);window.addEventListener("online",resume);resume();return()=>{document.removeEventListener("visibilitychange",resume);window.removeEventListener("online",resume);};},[hydrated,appLocked,channel]);
   const activate=(ids:string[])=>{
     if(!alive.current||useAppLockStore.getState().isLocked||useAuthStore.getState().phoneNumber!==account)return;
     const id=channelSource(ids);if(!id)return;
@@ -377,10 +378,11 @@ function ChannelBrowserContent({account}:{account:string}) {
           return {e,file,key:diskCacheAllowed(file)&&file.size>0&&file.size<=16*1024**3?key:undefined,job};
         });
         const checkpoints=rows.flatMap(r=>r.key?[{key:r.key,total:r.file.size,limit:r.file.size}]:[]);
-        const verified=checkpoints.length?await invoke<Record<string,number>>("verify_media_cache",{account:cacheAccount(account),checkpoints}):{};
+        const [verified,offlineKeys]=checkpoints.length?await Promise.all([invoke<Record<string,number>>("verify_media_cache",{account:cacheAccount(account),checkpoints}),invoke<string[]>("offline_media_keys",{account:cacheAccount(account),keys:[...new Set(checkpoints.map(c=>c.key))]})]):[{} as Record<string,number>,[] as string[]];
+        const offline=new Set(offlineKeys);
         if(disposed||useAuthStore.getState().phoneNumber!==account||useAppLockStore.getState().isLocked)return;
         const next:Record<string,CacheStatus>={};
-        for(const r of rows)next[entryKey(r.e)]=cacheStatus(r.file.size,r.key?verified[r.key]:undefined,r.key,Boolean(r.job?.active),Boolean(r.job?.paused),Boolean(r.job?.requested));
+        for(const r of rows)next[entryKey(r.e)]=cacheStatus(r.file.size,r.key?verified[r.key]:undefined,r.key,Boolean(r.job?.active),Boolean(r.job?.paused),Boolean(r.job?.requested),Boolean(r.key&&offline.has(r.key)));
         setStatusByEntry(old=>JSON.stringify(old)===JSON.stringify(next)?old:next);
       }catch{if(!disposed)setStatusByEntry({});}finally{inFlight=false;}
     };
@@ -458,7 +460,7 @@ function ChannelBrowserContent({account}:{account:string}) {
           <p className="break-words [overflow-wrap:anywhere] text-sm font-semibold text-foreground line-clamp-2">{file.name}</p>
           <div className="flex items-center gap-1.5 min-w-0 text-xs text-muted-foreground mt-1"><span className="shrink-0">{formatSize(file.size)} ·</span><span className="min-w-0 truncate">{channelTitle(e.channelId)}</span><ChannelCacheBadge status={status} eligible={isPrefetchMedia(file)} /></div>
         </button>
-        {isPrefetchMedia(file)&&!status?.complete&&<Button type="button" variant="ghost" size="icon" className="size-9 shrink-0 text-blue-600" aria-label={t(status?.requested&&!status.paused?"channels.pauseCache":"channels.offlineDownload")} onClick={()=>{if(status?.requested&&!status.paused){setChannelCachePaused(account,file,true);setStatusByEntry(old=>({...old,[entryKey(e)]:{...status,paused:true,active:false}}));}else requestOffline(e);}}>{status?.requested&&!status.paused?<Pause className="size-4"/>:<Download className="size-4"/>}</Button>}<Button type="button" variant="ghost" size="icon" className="size-9 shrink-0" aria-label={t("channels.fileActions")} onClick={()=>setMenuEntry(e)}><MoreVertical className="size-5"/></Button>
+        {isPrefetchMedia(file)&&!status?.offline&&<Button type="button" variant="ghost" size="icon" className="size-9 shrink-0 text-blue-600" aria-label={t(status?.requested&&!status.paused?"channels.pauseCache":"channels.offlineDownload")} onClick={()=>{if(status?.requested&&!status.paused){setChannelCachePaused(account,file,true);setStatusByEntry(old=>({...old,[entryKey(e)]:{...status,paused:true,active:false}}));}else requestOffline(e);}}>{status?.requested&&!status.paused?<Pause className="size-4"/>:<Download className="size-4"/>}</Button>}<Button type="button" variant="ghost" size="icon" className="size-9 shrink-0" aria-label={t("channels.fileActions")} onClick={()=>setMenuEntry(e)}><MoreVertical className="size-5"/></Button>
       </article>;
     })}
     </div>}
@@ -480,7 +482,7 @@ function ChannelBrowserContent({account}:{account:string}) {
             <Button variant="ghost" className="justify-start" disabled={!fileLink(e)} onClick={()=>action(()=>copyLink(e))}><Link className="size-4"/>{t("channels.copyLink")}</Button>
             <Button variant="ghost" className="justify-start" disabled={!fileLink(e)} onClick={()=>action(()=>openTelegram(e))}><ExternalLink className="size-4"/>{t("channels.openTelegram")}</Button>
             <Button variant="ghost" className="justify-start" onClick={()=>action(()=>toggleFavorite(e))}><Star className="size-4"/>{t(favorites.includes(entryKey(e))?"channels.unfavorite":"channels.favorite")}</Button>
-            <Button variant="ghost" className="justify-start" disabled={!isPrefetchMedia(file)||status?.complete} onClick={()=>action(()=>{if(status?.requested&&!status.paused)setChannelCachePaused(account,file,true);else requestOffline(e);})}>{status?.requested&&!status.paused?<Pause className="size-4"/>:<Download className="size-4"/>}{t(status?.requested&&!status.paused?"channels.pauseCache":"channels.offlineDownload")}</Button>
+            <Button variant="ghost" className="justify-start" disabled={!isPrefetchMedia(file)||status?.offline} onClick={()=>action(()=>{if(status?.requested&&!status.paused)setChannelCachePaused(account,file,true);else requestOffline(e);})}>{status?.requested&&!status.paused?<Pause className="size-4"/>:<Download className="size-4"/>}{t(status?.requested&&!status.paused?"channels.pauseCache":"channels.offlineDownload")}</Button>
             <Button variant="ghost" className="justify-start" onClick={()=>action(()=>setInfoEntry(e))}><Info className="size-4"/>{t("channels.fileInfo")}</Button>
             <Button variant="ghost" className="justify-start text-destructive" disabled={!status?.key||!status.bytes} onClick={()=>action(()=>removeCache(e))}><Trash2 className="size-4"/>{t("channels.clearFileCache")}</Button>
           </div>;
