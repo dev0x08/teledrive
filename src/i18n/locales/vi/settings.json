@@ -689,6 +689,7 @@
     "mediaLimitHint": "Cache phát và tệp ngoại tuyến",
     "retentionHint": "Tự dọn dữ liệu tạm không sử dụng",
     "neverExpire": "Không giới hạn thời gian",
-    "overBudget": "Đang vượt giới hạn. Tệp ngoại tuyến vẫn được giữ; cần giải phóng dung lượng để lưu thêm."
+    "overBudget": "Đang vượt giới hạn. Tệp ngoại tuyến vẫn được giữ; cần giải phóng dung lượng để lưu thêm.",
+    "thumbTotalHint": "Giới hạn tổng dung lượng ảnh thu nhỏ của tài khoản, không phải từng ảnh."
   }
 }
