@@ -148,7 +148,7 @@ export function enqueueMedia(account:string,source:string,files:TeleFile[],full=
  // is the authority for actual on-disk completion.
 export function channelCacheJobs(account:string){
  if(useAuthStore.getState().phoneNumber!==account)return new Map<string,{key?:string;paused:boolean;active:boolean}>();
- return new Map(Object.entries(read(account).jobs).map(([k,j])=>[k,{key:j.key,paused:Boolean(j.paused),active:runningFile===k}]));
+ return new Map(Object.entries(read(account).jobs).map(([k,j])=>[k,{key:j.key,paused:Boolean(j.paused||j.evicted),active:runningFile===k}]));
 }
 export const channelCacheJobId=id;
 export function setChannelCachePaused(account:string,file:TeleFile,value:boolean){
