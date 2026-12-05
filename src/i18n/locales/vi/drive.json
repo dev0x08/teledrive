@@ -228,7 +228,11 @@
     "retry": "Thử lại",
     "pagination": "Phân trang tệp trong kênh",
     "previousPage": "Trang trước",
-    "nextPage": "Trang sau"
+    "nextPage": "Trang sau",
+    "offlineDownload": "Tải về cache",
+    "offlineWaitWifi": "Tải ngoại tuyến sẽ tiếp tục khi có Wi-Fi.",
+    "offlineDownloading": "Đang tải ngoại tuyến",
+    "offlineSaved": "Đã lưu ngoại tuyến"
   },
   "smart": {
     "allChannels": "Tất cả kênh",
@@ -262,7 +266,14 @@
     "unknownName": "Tệp chưa có tên trong lịch sử",
     "privateName": "Tệp riêng tư",
     "unknownType": "Chưa rõ loại tệp",
-    "fileTypes": {"Documents":"Tài liệu","Images":"Hình ảnh","Videos":"Video","Audio":"Âm thanh","Archives":"Tệp nén / gói cài đặt","Other":"Tệp khác"},
+    "fileTypes": {
+      "Documents": "Tài liệu",
+      "Images": "Hình ảnh",
+      "Videos": "Video",
+      "Audio": "Âm thanh",
+      "Archives": "Tệp nén / gói cài đặt",
+      "Other": "Tệp khác"
+    },
     "inProgress": "Đang truyền",
     "completed": "Hoàn tất",
     "current": "Đang xử lý",
@@ -304,7 +315,15 @@
     "prefetchAll": "Tải đệm toàn bộ",
     "prefetchConfirm": "Tải đệm media của nguồn này (hiện khoảng {{size}} GB), gồm cả tệp mới khi đồng bộ? Chỉ tải qua Wi-Fi, trong giới hạn cache bạn đã chọn. Tệp cũ có thể bị dọn để nhường chỗ.",
     "prefetchBlocked": "Tải đệm tạm dừng (mạng hoặc dung lượng).",
-    "prefetchRunning": "Đang tải đệm · {{done}}/{{total}} · {{size}} GB",
-    "prefetchProgress": "Đã tải đệm {{done}}/{{total}} · {{size}} GB"
+    "prefetchRunning": "Đang tải ngoại tuyến · {{done}}/{{total}} · {{size}} GB",
+    "prefetchProgress": "Đã tải ngoại tuyến {{done}}/{{total}} · {{size}} GB",
+    "backward15": "Lùi 15 giây",
+    "forward15": "Tới 15 giây",
+    "volume": "Âm lượng",
+    "mute": "Bật/tắt âm thanh",
+    "speed": "Tốc độ phát",
+    "systemVolume": "Điều chỉnh âm lượng bằng nút iPhone",
+    "fillScreen": "Lấp đầy",
+    "fitScreen": "Vừa màn hình"
   }
 }
