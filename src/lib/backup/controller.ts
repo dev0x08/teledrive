@@ -11,6 +11,7 @@ import { useBackupProgressStore } from "@/stores/backupProgressStore";
 
 interface ActiveRun {
   controller: AbortController;
+  pendingPhone?:string|null;
   promise: Promise<BackupRunResult>;
 }
 
@@ -37,7 +38,7 @@ export function startBackup(
   const config=useLicenseStore.getState().backupFolders;
   if(phone)try{setPendingIOSBackup(phone,config);}catch{/* The manifest still persists each verified file. */}
   const sameSession=()=>!ios||(useAuthStore.getState().phoneNumber===auth.phoneNumber&&useAuthStore.getState().sessionString===auth.sessionString);
-  const settlePending=(status:string,error:string|null)=>{if(phone&&sameSession())try{if(controller.signal.aborted||status==="success"||status==="cancelled"||!shouldRetryIOSBackup(error))clearPendingIOSBackup(phone);else setPendingIOSBackup(phone,config);}catch{/* Local storage unavailable. */}};
+  const settlePending=(status:string,error:string|null)=>{if(phone&&sameSession())try{if(controller.signal.aborted||status==="success"||(status!=="cancelled"&&!shouldRetryIOSBackup(error)))clearPendingIOSBackup(phone);else setPendingIOSBackup(phone,config);}catch{/* Local storage unavailable. */}};
   const relayAbort = () => controller.abort();
   opts.signal?.addEventListener("abort", relayAbort, { once: true });
 
@@ -94,12 +95,13 @@ export function startBackup(
     }
   })();
 
-  active = { controller, promise };
+  active = { controller, promise,pendingPhone:phone };
   return promise;
 }
 
 export function cancelBackup(): boolean {
   if (!active) return false;
+  if(active.pendingPhone)try{clearPendingIOSBackup(active.pendingPhone);}catch{}
   active.controller.abort();
   useBackupProgressStore.getState().cancel();
   return true;
