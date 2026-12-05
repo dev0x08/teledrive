@@ -9,7 +9,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { logger } from "@/lib/logger";
-import type { TeleFile, TeleFileSegment } from "../types";
+import type { TeleFile, TeleFileSegment, TeleFileEncryption } from "../types";
 import { rawChannelId } from "../telegram/peerId";
 
 const LEGACY_MANIFEST_KEY = "teledrive_backup_manifest_v1";
@@ -31,6 +31,7 @@ export interface ManifestEntryV2 {
   uploadedAt: string;
   hash?: string;
   segments?: TeleFileSegment[];
+  enc?: TeleFileEncryption;
   sourceMissing?: boolean;
   /** Superseded uploads waiting to be deleted from the channel. */
   previousMessageIds?: number[];
@@ -44,6 +45,7 @@ export interface ManifestVersion {
   uploadedAt: string;
   hash?: string;
   segments?: TeleFileSegment[];
+  enc?: TeleFileEncryption;
 }
 
 /** How many earlier versions of each backed-up file stay restorable. */
@@ -699,6 +701,9 @@ export function manifestEntryToTeleFile(
     messageId: entry.messageId,
     channelId,
     uploadedAt: Number.isFinite(uploadedMs) ? uploadedMs : Date.now(),
+    ...(entry.hash?{hash:entry.hash}:{}),
+    ...(entry.segments?{segments:entry.segments}:{}),
+    ...(entry.enc?{enc:entry.enc}:{}),
     starred: false,
     trashed: false,
     archived: false,
