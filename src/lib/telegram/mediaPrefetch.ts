@@ -127,6 +127,7 @@ export function enqueueMedia(account:string,_source:string,files:TeleFile[],full
  restorePause(account);
  const q=read(account);
  const eligible=files.filter(f=>isPrefetchMedia(f)&&f.size<=mediaBudget(account));
+ if(!eligible.length){update(account,q);return;}
  for(const file of eligible){
   const k=id(file),old=q.jobs[k];
   q.jobs[k]={...old,file,limit:file.size,next:old?.requested?Math.min(old.next,Math.max(0,file.size-1)):0,done:false,key:old?.key,requested:true,evicted:false,refill:true,paused:false};
@@ -158,7 +159,7 @@ export async function removeChannelFileCache(account:string,file:TeleFile,key:st
   if(useAuthStore.getState().phoneNumber!==account||useAppLockStore.getState().isLocked||!diskCacheAllowed(file))throw Error("Session changed");
   await invoke("remove_media_cache",{account:cacheAccount(account),kinds:[],savedDays:null,channelDays:null,keys:[key]});
   const q=read(account),k=id(file);
-  for(const [jobId,j] of Object.entries(q.jobs))if(jobId===k||j.key===key)q.jobs[jobId]={...j,next:0,done:false,evicted:true,refill:false,paused:true};
+  for(const [jobId,j] of Object.entries(q.jobs))if(jobId===k||j.key===key)q.jobs[jobId]={...j,next:0,done:false,evicted:true,refill:false,paused:false,requested:false};
   save(account,q);update(account,q);
  }finally{maintaining=false;verifyRequested=true;}
 }
@@ -197,7 +198,7 @@ export async function removeCachedMedia(account:string,kinds:string[],retention?
   // Preserve the deletion across automatic queue restores. An explicit download can refill it.
   for(const j of Object.values(q.jobs)){
    if((j.key&&keys.has(j.key))||kinds.includes(mediaCacheKind(j.file))){
-    Object.assign(j,{next:0,done:false,evicted:true,refill:false});
+    Object.assign(j,{next:0,done:false,evicted:true,refill:false,requested:false,paused:false});
    }
   }
   save(account,q);
