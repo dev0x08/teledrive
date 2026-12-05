@@ -337,7 +337,7 @@
       "back": "Quay lại",
       "reset": "Đặt lại cài đặt tự động tải",
       "summary": "Ảnh {{image}} · Nhạc {{audio}} · Video {{video}}",
-      "limitHint": "Giới hạn tải đệm mỗi tệp. Tải đệm toàn bộ chỉ chạy qua Wi-Fi khi bật tự động tải và loại media tương ứng. Chế độ tiết kiệm dữ liệu sẽ tạm dừng tải đệm.",
+      "limitHint": "Giới hạn tải đệm mỗi tệp. Tự tải theo cấu hình Wi-Fi hoặc di động đã chọn; mạng chưa xác định hoặc mạng giới hạn khác sẽ tạm chờ.",
       "saveFailed": "Không lưu được cấu hình tải tự động.",
       "cacheBudget": "Giới hạn cache",
       "budgetConfirm": "Đặt giới hạn cache {{size}} GB? Khi cần dung lượng, media ít sử dụng nhất sẽ được xóa khỏi cache. Tệp gốc Telegram vẫn được giữ.",
