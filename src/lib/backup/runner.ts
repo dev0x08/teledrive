@@ -38,6 +38,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { isIOSBackup,isPhotoResource,openIOSBackupLease,requireBackupWifi,type IOSBackupLease } from "./iosSources";
 import { useEncryptionStore } from "../secure/e2ee";
+import { pathMatchesExclude } from "./sourceFolders";
 import { useAppLockStore } from "@/stores/appLockStore";
 import { logger } from "@/lib/logger";
 import {
@@ -358,7 +359,7 @@ async function runBackupInner(opts: RunBackupOptions,lease?:IOSBackupLease): Pro
 
   useBackupProgressStore.getState().setWalking();
   const walk = await walkSourceFolders(folders, { signal: opts.signal });
-  if(lease){walk.files.push(...lease.files);if(!lease.valid())throw Error("Backup account changed");}
+  if(lease){walk.files.push(...lease.files.filter(f=>!pathMatchesExclude(f.relPath,folders.excludes).matches));if(!lease.valid())throw Error("Backup account changed");}
   void logVaultState(`BACKUP_WALK_DONE files=${walk.files.length} complete=${walk.complete}`);
   if (opts.signal?.aborted || walk.cancelled) {
     return {
@@ -435,7 +436,7 @@ async function runBackupInner(opts: RunBackupOptions,lease?:IOSBackupLease): Pro
     const prior=manifest.entries[file.absPath];
     if(isPhotoResource(file.absPath)&&prior?.enc&&prior.hash&&prior.mtimeMs===file.mtimeMs)file.size=prior.size;
   }
-  const changed=lease?new Set([...opts.changedPaths??[],...walk.files.filter(f=>!manifest.entries[f.absPath]?.enc||!manifest.entries[f.absPath]?.hash).map(f=>f.absPath)]):opts.changedPaths;
+  const changed=lease?new Set([...(opts.changedPaths??[]),...walk.files.filter(f=>!manifest.entries[f.absPath]?.enc||!manifest.entries[f.absPath]?.hash).map(f=>f.absPath)]):opts.changedPaths;
   const diff = diffAgainstManifest(manifest, walk.files, changed);
   if(lease){
     // Do not treat an unavailable Telegram copy as a successful deduplication.
@@ -651,9 +652,7 @@ async function runBackupInner(opts: RunBackupOptions,lease?:IOSBackupLease): Pro
       if(lease){
         if(!lease.valid()||opts.signal?.aborted)throw Error("Backup session changed");
         await requireBackupWifi();
-        if(isPhotoResource(file.absPath)){
-          const resource=await lease.materialize(file.absPath);staged=resource.path;localPath=resource.path;file.size=resource.size;
-        }
+        const resource=await lease.materialize(file);staged=resource.path;localPath=resource.path;file.size=resource.size;
       }
 
     if (!lease && prior?.hash && file.size <= hashSizeCap) {
@@ -748,7 +747,7 @@ async function runBackupInner(opts: RunBackupOptions,lease?:IOSBackupLease): Pro
         },
         hashUpload,
         undefined,
-        { ...(encryption?.masterKey&&encryption.config?{encryptionKey:encryption.masterKey,encryptionSaltB64:encryption.config.saltB64}:{}), checkpointKey: buildUploadCheckpointKey({
+        { ...(lease?{waitUntilReady:async()=>{if(opts.signal?.aborted||!lease.valid()||useEncryptionStore.getState().masterKey!==encryption?.masterKey)throw Error("Backup paused: session or encryption changed");await requireBackupWifi();}}:{}), ...(encryption?.masterKey&&encryption.config?{encryptionKey:encryption.masterKey,encryptionSaltB64:encryption.config.saltB64}:{}), checkpointKey: buildUploadCheckpointKey({
           channelId,
           folderPath: target.folderPath,
           name: target.fileName,
@@ -892,7 +891,8 @@ async function runBackupInner(opts: RunBackupOptions,lease?:IOSBackupLease): Pro
         });
         break;
       }
-    }    }catch(err){filesFailed++;firstError??=err instanceof Error?err.message:String(err);if(opts.signal?.aborted||!lease?.valid())break;}
+    }
+    }catch(err){filesFailed++;firstError??=err instanceof Error?err.message:String(err);if(opts.signal?.aborted||(lease&&!lease.valid()))break;}
     finally{if(staged&&lease)await lease.release(staged).catch(e=>logger.warn("[backup] staged cleanup failed",e));}
 
   }
