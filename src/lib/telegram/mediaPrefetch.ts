@@ -144,19 +144,20 @@ export function channelCacheJobs(account:string){
 }
 export const channelCacheJobId=id;
 export function setChannelCachePaused(account:string,file:TeleFile,value:boolean){
- if(useAuthStore.getState().phoneNumber!==account||!diskCacheAllowed(file))return;
+ if(useAuthStore.getState().phoneNumber!==account||useAppLockStore.getState().isLocked||!diskCacheAllowed(file))return;
  const q=read(account),k=id(file),j=q.jobs[k];if(!j?.requested)return;
  q.jobs[k]={...j,paused:value,...(!value?{evicted:false,refill:true}:{})};
  save(account,q);update(account,q);
  if(value&&runningFile===k){endLong();running?.abort();}
- if(!value){retryAt.delete(k);retryDelay.delete(k);void tick();}
+ if(!value){retryAt.delete(k);retryDelay.delete(k);void tick().catch(error=>logger.warn("[OfflineDownload] Retry",error));}
 }
 export async function removeChannelFileCache(account:string,file:TeleFile,key:string){
- if(maintaining||useAuthStore.getState().phoneNumber!==account||!diskCacheAllowed(file))throw Error("Cache unavailable");
+ const session=useAuthStore.getState().sessionString;
+ if(maintaining||useAuthStore.getState().phoneNumber!==account||useAppLockStore.getState().isLocked||!diskCacheAllowed(file))throw Error("Cache unavailable");
  maintaining=true;endLong();running?.abort();
  try{
   await activeJob?.catch(()=>{});
-  if(useAuthStore.getState().phoneNumber!==account||useAppLockStore.getState().isLocked||!diskCacheAllowed(file))throw Error("Session changed");
+  if(useAuthStore.getState().phoneNumber!==account||useAuthStore.getState().sessionString!==session||useAppLockStore.getState().isLocked||document.hidden||!diskCacheAllowed(file))throw Error("Session changed");
   await invoke("remove_media_cache",{account:cacheAccount(account),kinds:[],savedDays:null,channelDays:null,keys:[key]});
   const q=read(account),k=id(file);
   for(const [jobId,j] of Object.entries(q.jobs))if(jobId===k||j.key===key)q.jobs[jobId]={...j,next:0,done:false,evicted:true,refill:false,paused:false,requested:false};
@@ -164,7 +165,7 @@ export async function removeChannelFileCache(account:string,file:TeleFile,key:st
  }finally{maintaining=false;verifyRequested=true;}
 }
 export function pauseMediaPrefetch(){setPaused(true);endLong();running?.abort();}
-export function resumeMediaPrefetch(){setPaused(false);verifyRequested=true;nextVerification=0;clearRetries();useMediaPrefetch.setState({blocked:false});void tick();}
+export function resumeMediaPrefetch(){setPaused(false);verifyRequested=true;nextVerification=0;clearRetries();useMediaPrefetch.setState({blocked:false});void tick().catch(error=>logger.warn("[OfflineDownload] Retry",error));}
 export async function resetMediaPrefetch(account:string){pauseMediaPrefetch();await activeJob?.catch(()=>{});localStorage.removeItem("td-media-full:"+cacheAccount(account));save(account,empty());update(account);useMediaPrefetch.setState({blocked:false});}
 export const RETENTION_DAYS=[0,1,3,7,30,90] as const;
 export type CacheRetention={saved:number;channel:number};
@@ -198,7 +199,7 @@ export async function removeCachedMedia(account:string,kinds:string[],retention?
   const keys=new Set(removed),q=read(account);
   // Preserve the deletion across automatic queue restores. An explicit download can refill it.
   for(const j of Object.values(q.jobs)){
-   if((j.key&&keys.has(j.key))||(!j.key&&!j.done&&(kinds.includes("offline")||kinds.includes(mediaCacheKind(j.file))))){
+   if((j.key&&keys.has(j.key))||(!j.key&&!j.done&&(kinds.includes("temporary")||kinds.includes(mediaCacheKind(j.file))))){
     Object.assign(j,{next:0,done:false,evicted:true,refill:false,requested:false,paused:false});
    }
   }
@@ -209,7 +210,7 @@ export async function removeCachedMedia(account:string,kinds:string[],retention?
 let lastPruneAccount="",lastPrune=0;
 async function pruneIfDue(){
  const account=useAuthStore.getState().phoneNumber;
- if(!account||document.hidden||useAppLockStore.getState().isLocked||useMediaPlayback.getState().file||maintaining)return;
+ if(!account||document.hidden||useAppLockStore.getState().isLocked||useMediaPlayback.getState().file||maintaining||activeJob||running)return;
  if(lastPruneAccount===account&&Date.now()-lastPrune<3600000)return;
  const r=readCacheRetention(account);
  lastPruneAccount=account;lastPrune=Date.now();
@@ -290,7 +291,7 @@ async function runTick(){
   if(prefix===-1&&!job.refill){const latest=read(account);const current=latest.jobs[id(job.file)];if(current){latest.jobs[id(job.file)]={...current,key,next:0,done:false,evicted:true};save(account,latest);update(account,latest);}return;}
   let start=Math.max(0,prefix);
   const checkpoint=()=>{const latest=read(account),current=latest.jobs[id(job.file)];if(!current)return false;latest.jobs[id(job.file)]={...current,key,next:start,done:start>=current.limit,refill:start>=end?false:current.refill};save(account,latest);update(account,latest);reportLong(job,start);return true;};
-  if(start===total){await invoke("protect_offline_media",{account:cacheAccount(account),key,total});checkpoint();return;}
+  if(start===total){await invoke("protect_offline_media",{account:cacheAccount(account),key,total});if(valid())checkpoint();return;}
   if(!checkpoint())return;
   const leaseValid=async()=>{if(longBatch&&!await checkLong())return false;return !document.hidden||Boolean(longBatch?.granted)||(backgroundAllowed()&&await invoke<boolean>("media_background_task",{action:"status"}).catch(()=>false));};
   while(start<end&&valid()){
@@ -315,7 +316,7 @@ async function runTick(){
    if(!valid())return;
    start=Math.min(end,offset+length);
    // Avoid rewriting the whole queue for every 512 KiB block.
-   if(start===end&&end===total)await invoke("protect_offline_media",{account:cacheAccount(account),key,total});
+   if(start===end&&end===total){await invoke("protect_offline_media",{account:cacheAccount(account),key,total});if(!valid())return;}
    if((document.hidden||start% (4*1024*1024)===0||start===end)&&!checkpoint())return;
    if(start===end){retryAt.delete(id(job.file));retryDelay.delete(id(job.file));}
   }
@@ -328,9 +329,9 @@ export function useMediaPrefetchWorker(){
   const timer=setInterval(()=>{void refreshNetwork();void tick().catch(error=>logger.warn("[OfflineDownload] Retry",error));void pruneIfDue();},1500);
   const policyWatch=useAutoDownload.subscribe((n,p)=>{if(n.network!==p.network){clearRetries();endLong();running?.abort();refresh();}});
   const a=useAuthStore.subscribe((n,p)=>{if(n.phoneNumber!==p.phoneNumber||n.sessionString!==p.sessionString){endLong();running?.abort();clearRetries();if(volatileQueue?.account!==n.phoneNumber)volatileQueue=null;pauseAccount=null;verifyRequested=true;lastVerified=0;nextVerification=0;useMediaPrefetch.setState(initial);restorePause(n.phoneNumber);refresh();}});
-  const b=useAppLockStore.subscribe(n=>{if(n.isLocked&&!(n.lockReason==="background"&&(backgroundPermit||longBatch?.granted))){endLong();running?.abort();}else if(!n.isLocked){verifyRequested=true;void tick();}});
+  const b=useAppLockStore.subscribe(n=>{if(n.isLocked&&!(n.lockReason==="background"&&(backgroundPermit||longBatch?.granted))){endLong();running?.abort();}else if(!n.isLocked){verifyRequested=true;void tick().catch(error=>logger.warn("[OfflineDownload] Retry",error));}});
   const c=useFolderPrivacy.subscribe((n,p)=>{if(n.account!==p.account||n.error!==p.error||n.roots.join("\n")!==p.roots.join("\n")){endLong();running?.abort();}else if(n.revision!==p.revision&&!backgroundAllowed()){running?.abort();}});
-  const d=useMediaPlayback.subscribe((n,p)=>{if(n.loading&&!p.loading)running?.abort();else if(!n.loading&&p.loading)void tick();});
+  const d=useMediaPlayback.subscribe((n,p)=>{if(n.loading&&!p.loading)running?.abort();else if(!n.loading&&p.loading)void tick().catch(error=>logger.warn("[OfflineDownload] Retry",error));});
   const visibility=()=>{if(document.hidden){if(!backgroundPermit&&!longBatch?.granted)running?.abort();}else{if(useAppLockStore.getState().isLocked)running?.abort();verifyRequested=true;refresh();}};
   document.addEventListener("visibilitychange",visibility);window.addEventListener("online",refresh);refresh();
   return()=>{clearInterval(timer);endLong();running?.abort();policyWatch();a();b();c();d();document.removeEventListener("visibilitychange",visibility);window.removeEventListener("online",refresh);};
