@@ -170,9 +170,10 @@ export const RETENTION_DAYS=[0,1,3,7,30,90] as const;
 export type CacheRetention={saved:number;channel:number};
 const retentionKey=(account:string)=>"td-cache-retention:"+cacheAccount(account);
 export function readCacheRetention(account:string):CacheRetention{
- const d={saved:0,channel:0};try{const p=JSON.parse(localStorage.getItem(retentionKey(account))||"null");for(const k of ["saved","channel"] as const)if(RETENTION_DAYS.some(v=>v===p?.[k]))d[k]=p[k];}catch{}return d;
+ const d={saved:7,channel:7};try{const p=JSON.parse(localStorage.getItem(retentionKey(account))||"null");for(const k of ["saved","channel"] as const)if(RETENTION_DAYS.some(v=>v===p?.[k]))d[k]=p[k];}catch{}return d;
 }
 export function saveCacheRetention(account:string,value:CacheRetention){localStorage.setItem(retentionKey(account),JSON.stringify(value));lastPrune=0;}
+export function offlineJobs(account:string){if(useAuthStore.getState().phoneNumber!==account||useAppLockStore.getState().isLocked)return [];return Object.values(read(account).jobs).filter(j=>j.requested&&!j.evicted&&diskCacheAllowed(j.file)).map(j=>({file:j.file,key:j.key,done:j.done,paused:!!j.paused,next:j.next}));}
 export async function labelKnownCache(account:string){
  const labels=Object.values(read(account).jobs).flatMap(j=>j.key?[{key:j.key,kind:mediaCacheKind(j.file),source:mediaCacheSource(j.file)}]:[]);
  if(labels.length)await invoke("label_media_cache",{account:cacheAccount(account),labels:labels.slice(0,5000)});
@@ -197,7 +198,7 @@ export async function removeCachedMedia(account:string,kinds:string[],retention?
   const keys=new Set(removed),q=read(account);
   // Preserve the deletion across automatic queue restores. An explicit download can refill it.
   for(const j of Object.values(q.jobs)){
-   if((j.key&&keys.has(j.key))||kinds.includes(mediaCacheKind(j.file))){
+   if(j.key&&keys.has(j.key)){
     Object.assign(j,{next:0,done:false,evicted:true,refill:false,requested:false,paused:false});
    }
   }
