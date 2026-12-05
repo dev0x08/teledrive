@@ -111,8 +111,9 @@ fn expired(dir:&Path,days:u32)->bool{
  stamp.elapsed().map(|d|d>=Duration::from_secs(u64::from(days)*86400)).unwrap_or(false)
 }
 #[tauri::command]
-pub async fn remove_media_cache(app:AppHandle,account:String,kinds:Vec<String>,saved_days:Option<u32>,channel_days:Option<u32>)->Result<Vec<String>,String>{
- if kinds.iter().any(|k|!KINDS.contains(&k.as_str()))||saved_days.unwrap_or(0)>3650||channel_days.unwrap_or(0)>3650{return Err("Invalid cache removal".into());}
+pub async fn remove_media_cache(app:AppHandle,account:String,kinds:Vec<String>,saved_days:Option<u32>,channel_days:Option<u32>,keys:Option<Vec<String>>)->Result<Vec<String>,String>{
+ let keys=keys.unwrap_or_default();
+ if keys.len()>500||keys.iter().any(|k|!valid(k))||kinds.iter().any(|k|!KINDS.contains(&k.as_str()))||saved_days.unwrap_or(0)>3650||channel_days.unwrap_or(0)>3650{return Err("Invalid cache removal".into());}
  tauri::async_runtime::spawn_blocking(move||{
   let _lock=guard().lock().map_err(|_|"Cache lock")?;
   let mut removed=Vec::new();
@@ -121,7 +122,7 @@ pub async fn remove_media_cache(app:AppHandle,account:String,kinds:Vec<String>,s
   for (key,dir) in entries(&app,&account)?{
    let (kind,source)=meta(&dir);
    let days=match source.as_str(){"saved"=>saved_days.unwrap_or(0),"channel"=>channel_days.unwrap_or(0),_=>0};
-   if kinds.contains(&kind)||expired(&dir,days){fs::remove_dir_all(&dir).map_err(|e|e.to_string())?;removed.push(key);}
+   if keys.contains(&key)||kinds.contains(&kind)||expired(&dir,days){fs::remove_dir_all(&dir).map_err(|e|e.to_string())?;removed.push(key);}
   }
   Ok(removed)
  }).await.map_err(|e|e.to_string())?

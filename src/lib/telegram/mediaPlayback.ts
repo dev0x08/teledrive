@@ -36,7 +36,7 @@ function allowed(s:NonNullable<typeof active>){
 }
 function dispose(){const s=active;active=null;if(s){s.abort.abort();if(s.native)void invoke("native_audio_action",{token:s.token,action:"stop"}).catch(()=>{});void invoke("stop_media_stream",{token:s.token}).catch(()=>{});}}
 export function closeMedia(){generation++;dispose();useMediaPlayback.setState(initial);}
-export function playMedia(file:TeleFile){
+export function playMedia(file:TeleFile,verifiedCacheKey?:string){
  const mime=streamMime(file);
  if(!mime||!canStreamMedia(file)||useAppLockStore.getState().isLocked)return false;
  const previous=useMediaPlayback.getState();
@@ -53,11 +53,18 @@ export function playMedia(file:TeleFile){
   const valid=()=>active===state&&version===generation&&!state.abort.signal.aborted&&allowed(state);
   if(!valid())return;
   try{
-   const {peer,segments}=await resolveDownloadSegments(file.channelId,file.messageId,{segments:file.segments});
-   const total=segments.reduce((n,s)=>n+s.size,0);
+   // A fully verified channel cache can start the player without Telegram RPC.
+   let localKey:string|null=null;
+   if(verifiedCacheKey&&state.diskEnabled&&file.size>0){
+    const verified=await invoke<Record<string,number>>("verify_media_cache",{account:cacheAccount(state.account),checkpoints:[{key:verifiedCacheKey,total:file.size,limit:file.size}]}).catch(()=>({} as Record<string,number>));
+    if(verified[verifiedCacheKey]===file.size)localKey=verifiedCacheKey;
+   }
    if(!valid())return;
-   if(!Number.isSafeInteger(total)||total<=0||segments.some(s=>s.size<=0))throw Error("Invalid media length");
-   const diskKey=mediaContentKey(file,segments);
+   const resolved=localKey?null:await resolveDownloadSegments(file.channelId,file.messageId,{segments:file.segments});
+   const total=resolved?resolved.segments.reduce((n,s)=>n+s.size,0):file.size;
+   if(!valid())return;
+   if(!Number.isSafeInteger(total)||total<=0||resolved?.segments.some(s=>s.size<=0))throw Error("Invalid media length");
+   const diskKey=localKey??(resolved?mediaContentKey(file,resolved.segments):null);
    const blocks=new Map<number,Uint8Array>();
    const inflight=new Map<number,Promise<Uint8Array>>();
    async function loadBlock(index:number):Promise<Uint8Array>{
@@ -72,11 +79,12 @@ export function playMedia(file:TeleFile){
       if(!valid())throw Error("Playback closed");
       if(saved)return saved;
      }
+     if(!resolved)throw Error("Offline cache block missing");
      const out=new Uint8Array(end-start);let base=0,written=0;
-     for(const seg of segments){
+     for(const seg of resolved.segments){
       const a=Math.max(start,base),b=Math.min(end,base+seg.size);
       if(a<b){
-       for await(const chunk of iteratePipelinedDownloadParts({client:getClient(),media:seg.media,peer,messageId:seg.messageId,fileSize:seg.size,startOffset:a-base,endOffset:b-base-1,concurrency:1,signal:state.abort.signal})){
+       for await(const chunk of iteratePipelinedDownloadParts({client:getClient(),media:seg.media,peer:resolved.peer,messageId:seg.messageId,fileSize:seg.size,startOffset:a-base,endOffset:b-base-1,concurrency:1,signal:state.abort.signal})){
         if(!valid())throw Error("Playback closed");
         out.set(chunk,written);written+=chunk.length;
        }

@@ -29,6 +29,7 @@ import { useTranslation } from "react-i18next";
 interface FileContextMenuProps {
   file: TeleFile;
   children: React.ReactNode;
+  disabled?: boolean;
   onPreview: (file: TeleFile) => void;
   onDownload: (file: TeleFile) => void;
   onOpenInSystemApp?: (file: TeleFile) => void;
@@ -47,6 +48,7 @@ interface FileContextMenuProps {
 export const FileContextMenu = React.memo(function FileContextMenu({
   file,
   children,
+  disabled = false,
   onPreview,
   onDownload,
   onOpenInSystemApp,
@@ -64,6 +66,8 @@ export const FileContextMenu = React.memo(function FileContextMenu({
   const { t } = useTranslation("files");
   const isDirectory = file.mime === "inode/directory" || file.mime === "application/x-directory";
 
+  // Mobile uses the single FileBrowser bottom sheet instead of Radix long press.
+  if(disabled)return <>{children}</>;
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>

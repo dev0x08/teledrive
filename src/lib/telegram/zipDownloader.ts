@@ -214,6 +214,8 @@ export async function downloadSelectionAsZip(
   useTransferStore.getState().addDownload({
     id: jobId,
     name: archiveName,
+    mime: "application/zip",
+    historyFolders: [...new Set(entries.map(e=>e.file.folderPath))],
     size: totalBytes,
     progress: 0,
     receivedBytes: 0,

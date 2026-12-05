@@ -494,6 +494,11 @@ export async function downloadFileFromTelegram(
       options
     );
 
+    const sourceFiles=privacyFileStore.getState().files.filter(f=>canonicalChannelId(f.channelId)===canonicalChannelId(channelId)&&(f.messageId===messageId||f.segments?.some(seg=>seg.messageId===messageId)));
+    const media=segments[0]?.media;
+    const mime=sourceFiles[0]?.mime||media?.document?.mimeType||(media?.photo?"image/jpeg":undefined);
+    const historyFolders=sourceFiles.length?[...new Set(sourceFiles.map(f=>f.folderPath))]:undefined;
+
     // Ask where to save before burning bandwidth.
     const safeFileName =
       fileName.replace(/[/\\?%*:|"<>]/g, "_").trim() || "download";
@@ -526,6 +531,8 @@ export async function downloadFileFromTelegram(
       useTransferStore.getState().addDownload({
         id,
         name: fileName,
+        mime,
+        historyFolders,
         size: totalSize,
         progress: 0,
         receivedBytes: 0,
@@ -612,6 +619,8 @@ export async function downloadFileFromTelegram(
     useTransferStore.getState().addDownload({
       id,
       name: fileName,
+        mime,
+        historyFolders,
       size: totalSize,
       progress: 0,
       receivedBytes: 0,

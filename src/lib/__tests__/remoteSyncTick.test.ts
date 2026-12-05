@@ -57,6 +57,8 @@ beforeEach(() => {
   useBackupProgressStore.setState({ active: false, status: "idle" });
   useFileStore.setState({
     files: [],
+    uploadQueue: [],
+    isSyncing: false,
     indexLoadState: "ready",
     indexLoadError: null,
     bootstrapComplete: true,
@@ -71,12 +73,19 @@ describe("remote sync tick", () => {
     try {
       useFileStore.setState({ lastIndexMsgId: 0 });
       startRemoteSync(CHANNEL);
-      await vi.advanceTimersByTimeAsync(30_000);
+      await vi.advanceTimersByTimeAsync(DEFAULT_POLL_INTERVAL_MS);
       expect(h.revisionCalls).toBe(1);
     } finally {
       stopRemoteSync();
       vi.useRealTimers();
     }
+  });
+
+  it("rejects a second manual sync while a tick is running", async()=>{
+    const first=runSyncTickOnce(CHANNEL);
+    await expect(runSyncTickOnce(CHANNEL)).rejects.toThrow("Sync is already running");
+    await first;
+    expect(h.revisionCalls).toBe(1);
   });
 
   it("polls an empty ready index instead of waiting for a cursor", async () => {

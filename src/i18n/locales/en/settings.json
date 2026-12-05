@@ -11,7 +11,7 @@
     "storage": "Storage",
     "about": "About",
     "encryption": "Encryption",
-    "security": "Security & App Lock",
+    "security": "Settings and security",
     "general": "General",
     "cache": "Cache"
   },
@@ -31,6 +31,20 @@
     "loggingOut": "Logging out…"
   },
   "account": {
+    "profile": {
+      "phone": "Phone number",
+      "userId": "Telegram ID",
+      "copyId": "Copy Telegram ID",
+      "idCopied": "Telegram ID copied",
+      "copyFailed": "Could not copy Telegram ID",
+      "refresh": "Load account profile",
+      "autoSync": "Automatic sync",
+      "cycle": "Sync interval",
+      "minutes": "{{count}} min",
+      "lastSync": "Last successful sync",
+      "neverSynced": "Not synced yet",
+      "syncDeferred": "Sync deferred. Please try again later."
+    },
     "compact": {
       "connected": "Connected to Telegram",
       "storage": "Cloud storage",
@@ -613,5 +627,19 @@
   },
   "cache": {
     "description": "Manage copies of images, audio and videos downloaded to this device. Clearing the cache does not delete original files on Telegram."
+  },
+  "compactSettings": {
+    "biometrics": "Biometrics",
+    "passcode": "Passcode",
+    "theme": {
+      "light": "Light",
+      "dark": "Dark",
+      "system": "System"
+    },
+    "language": {
+      "vi": "Vietnamese",
+      "en": "English"
+    },
+    "appLock": "App lock"
   }
 }

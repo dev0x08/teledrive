@@ -3,35 +3,34 @@ import { useState } from "react";
 import { logger } from "@/lib/logger";
 import { LogOut } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, ChevronRight, Smartphone, Eye, HardDrive, Database, Info, Shield, Languages, Lock } from "lucide-react";
+import { ArrowLeft, ChevronRight, Smartphone, HardDrive, Database, Info, Shield, Lock } from "lucide-react";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { Button } from "@/components/ui/button";
 import TelegramAccountSection from "@/components/settings/TelegramAccountSection";
-import AppearanceSection from "@/components/settings/AppearanceSection";
-import LanguageSection from "@/components/settings/LanguageSection";
 import StorageSection from "@/components/settings/StorageSection";
 import CacheSection from "@/components/settings/CacheSection";
 import { isTauriRuntime } from "@/lib/runtime/bridge";
 import BackupSection from "@/components/settings/BackupSection";
 import PrivateVaultSection from "@/components/settings/PrivateVaultSection";
-import SecuritySection from "@/components/settings/SecuritySection";
+import SettingsSecuritySection from "@/components/settings/SettingsSecuritySection";
 import AboutSection from "@/components/settings/AboutSection";
 import RecoveryDialog from "@/components/settings/RecoveryDialog";
 
-type SectionType = "history" | "vault" | "account" | "backup" | "security" | "appearance" | "language" | "storage" | "cache" | "about";
+type SectionType = "history" | "vault" | "account" | "backup" | "security" | "storage" | "cache" | "about";
 
 export default function SettingsPage() {
   const { t } = useTranslation("settings");
   const navigate = useNavigate();
   const isMobile = useIsMobile();
+  const [params]=useSearchParams();
 
   // Default active section is Telegram Account
   const [activeSection, setActiveSection] = useState<SectionType>("account");
 
   // For mobile navigation flow: nav list -> tap -> shows content screen with a back button to nav list
-  const [mobileShowContent, setMobileShowContent] = useState(false);
+  const [mobileShowContent, setMobileShowContent] = useState(()=>params.get("section")==="account");
 
   const sections = [
     {
@@ -48,24 +47,12 @@ export default function SettingsPage() {
     },
     {
       id: "security" as const,
-      label: t("nav.security", "Security & App Lock"),
+      label: t("nav.security"),
       icon: Lock,
-      component: SecuritySection,
+      component: SettingsSecuritySection,
     },
     { id: "history" as const, label: t("security.advanced.securityHistory"), icon: Shield, component: SecurityHistorySection },
     { id: "vault" as const, label: t("security.advanced.vaultTitle"), icon: Lock, component: PrivateVaultSection },
-    {
-      id: "appearance" as const,
-      label: t("nav.appearance"),
-      icon: Eye,
-      component: AppearanceSection,
-    },
-    {
-      id: "language" as const,
-      label: t("nav.language"),
-      icon: Languages,
-      component: LanguageSection,
-    },
     {
       id: "storage" as const,
       label: t("nav.storage"),

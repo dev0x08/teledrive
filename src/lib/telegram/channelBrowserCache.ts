@@ -1,10 +1,20 @@
 export type BrowserChannel={id:string;title:string};
-export type BrowserEntry={managed:boolean;channelId:string;id:number;name:string;size:number;kind:string;date:number};
-export type BrowserScan={entries:BrowserEntry[];targets:string[];offset:number;cursor:number;scanned:number;done:boolean;scrollTop:number;heads?:Record<string,number>;lastSync?:number};
+export type BrowserEntry={managed:boolean;channelId:string;id:number;name:string;size:number;kind:string;date:number;cacheKey?:string};
+export type BrowserScan={entries:BrowserEntry[];targets:string[];offset:number;cursor:number;scanned:number;done:boolean;scrollTop:number;pageIndex?:number;heads?:Record<string,number>;lastSync?:number};
 export type BrowserCache={selected:string;channels:BrowserChannel[];scans:Record<string,BrowserScan>;filter:string;query:string;tagFilter:string;duplicates:boolean};
+// Stable order-independent cache key for explicitly selected peers.
+export function channelSource(ids:readonly string[]):string{
+ const unique=[...new Set(ids.filter(id=>id==="me"||/^-100\d+$/.test(id)))].sort();
+ return unique.length===0?"":unique.length===1?unique[0]:"multi:"+JSON.stringify(unique);
+}
 export function scanTargets(source:string,channels:BrowserChannel[]):string[]{
  if(!source)return [];
- return source==="*"?[...new Set(["me",...channels.map(c=>c.id)])]:[source];
+ const vault=new Set(channels.filter(c=>c.title==="TeleDrive Private Vault").map(c=>c.id));
+ if(source==="*")return [...new Set(["me",...channels.map(c=>c.id)])].filter(id=>!vault.has(id));
+ if(source.startsWith("multi:")){
+  try{const ids:unknown=JSON.parse(source.slice(6));return Array.isArray(ids)?[...new Set(ids.filter((id):id is string=>typeof id==="string"&&(id==="me"||/^-100\d+$/.test(id))))].filter(id=>!vault.has(id)):[];}catch{return [];}
+ }
+ return vault.has(source)?[]:[source];
 }
 export const emptyScan=():BrowserScan=>({entries:[],targets:[],offset:0,cursor:0,scanned:0,done:false,scrollTop:0});
 export const emptyCache=():BrowserCache=>({selected:"",channels:[],scans:{},filter:"all",query:"",tagFilter:"",duplicates:false});

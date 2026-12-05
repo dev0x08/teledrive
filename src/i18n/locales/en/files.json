@@ -1,5 +1,6 @@
 {
   "menu": {
+      "getInfo": "File information",
     "preview": "Preview",
     "openInSystemApp": "Open in System App",
     "edit": "Edit",
@@ -17,6 +18,7 @@
     "downloadAsZip": "Download as ZIP"
   },
   "browser": {
+      "selectAll": "Select all",
     "fileType": {
       "folder": "Folder",
       "pdf": "PDF Document",
@@ -133,6 +135,7 @@
       "items_other": "{{count}} items"
     },
     "bulkBar": {
+      "downloadFailed": "Could not download selected files",
       "selected_one": "selected",
       "selected_other": "selected",
       "restoreSelected": "Restore selected",
@@ -142,6 +145,8 @@
       "downloadSelected": "Download selected"
     },
     "mobileMenu": {
+      "selectMultiple": "Select multiple files",
+      "fileActions": "File actions",
       "addToStarred": "Add to Starred",
       "removeFromStarred": "Remove from Starred"
     },
