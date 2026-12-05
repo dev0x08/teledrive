@@ -198,7 +198,7 @@ export async function removeCachedMedia(account:string,kinds:string[],retention?
   const keys=new Set(removed),q=read(account);
   // Preserve the deletion across automatic queue restores. An explicit download can refill it.
   for(const j of Object.values(q.jobs)){
-   if(j.key&&keys.has(j.key)){
+   if((j.key&&keys.has(j.key))||(!j.key&&!j.done&&(kinds.includes("offline")||kinds.includes(mediaCacheKind(j.file))))){
     Object.assign(j,{next:0,done:false,evicted:true,refill:false,requested:false,paused:false});
    }
   }
