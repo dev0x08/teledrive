@@ -40,7 +40,7 @@ export function resolveItemFullPath(item: TeleFile): string {
 
 /**
  * Computes metadata and recursive statistics for a file or folder.
- * For folders, sums all non-trashed descendant files (and counts nested folders)
+ * For folders, sums descendant files in the same drive view (and counts nested folders)
  * along with a category-level storage breakdown.
  */
 export function computeItemStats(item: TeleFile, allFiles: TeleFile[]): ItemStats {
@@ -83,8 +83,9 @@ export function computeItemStats(item: TeleFile, allFiles: TeleFile[]): ItemStat
 
   for (const candidate of allFiles) {
     if (candidate.id === item.id) continue;
-    // Match the same trash/archive state as the inspected folder
     if (Boolean(candidate.trashed) !== Boolean(item.trashed)) continue;
+    // FIX: Keep archived items out of active folder totals. Trash includes both archive states.
+    if (!item.trashed && Boolean(candidate.archived) !== Boolean(item.archived)) continue;
 
     const candidateFolder = normalizeFolderPath(candidate.folderPath || "/");
     const isDescendant =

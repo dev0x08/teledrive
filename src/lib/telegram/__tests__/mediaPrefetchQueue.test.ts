@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/stores/authStore";
+import { useAppLockStore } from "@/stores/appLockStore";
+import { invoke } from "@tauri-apps/api/core";
 import { MEDIA_BLOCK, setMediaBudget } from "../mediaDiskCache";
 import { enqueueMedia, removeCachedMedia, useMediaPrefetch } from "../mediaPrefetch";
 import type { TeleFile } from "@/lib/types";
@@ -31,12 +33,23 @@ const account = "+15550000000";
 
 describe("media prefetch queue", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     const storage = new Map<string, string>();
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => storage.get(key) ?? null,
       setItem: (key: string, value: string) => storage.set(key, value),
     });
-    useAuthStore.setState({ phoneNumber: account, isAuthenticated: false });
+    useAuthStore.setState({ phoneNumber: account, sessionString: "original", isAuthenticated: false });
+    useAppLockStore.setState({ isLocked: false });
+  });
+
+  it.each(["session", "lock"])("does not delete cached files after a %s change", async (change) => {
+    const removal = removeCachedMedia(account, ["image"]);
+    if (change === "session") useAuthStore.setState({ sessionString: "replacement" });
+    else useAppLockStore.setState({ isLocked: true });
+
+    await expect(removal).rejects.toThrow("Cache unavailable");
+    expect(invoke).not.toHaveBeenCalledWith("remove_media_cache", expect.anything());
   });
 
   afterEach(() => {

@@ -35,7 +35,8 @@
   },
   "dropOverlay": {
     "title": "Drop files to upload to My Drive",
-    "description": "Release to begin uploading immediately"
+    "description": "Release to begin uploading immediately",
+    "readFailed": "Could not read the dropped files or folders. Please try again."
   },
   "offlineBanner": "You are currently offline. Some features may be unavailable.",
   "shortcuts": {

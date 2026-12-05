@@ -47,7 +47,7 @@ export type DuplicateMatch =
 
 /**
  * Fast O(n) metadata check (~0.1ms) to decide whether a pre-upload disk read
- * for full SHA-256 dedupe could possibly match any existing drive entry.
+ * for full SHA-256 dedupe could possibly match an active drive entry.
  */
 export function hasUploadDuplicateSizeCandidate(
   files: TeleFile[],
@@ -56,7 +56,7 @@ export function hasUploadDuplicateSizeCandidate(
 ): boolean {
   if (fileSize <= 0) return false;
   for (const file of files) {
-    if (file.trashed || !file.hash) continue;
+    if (file.trashed || file.archived || !file.hash) continue;
     const effectiveSize = file.enc?.plainSize ?? file.size;
     if (effectiveSize !== fileSize) continue;
     if (Boolean(file.enc) !== isEncrypted) continue;
@@ -66,7 +66,7 @@ export function hasUploadDuplicateSizeCandidate(
 }
 
 /**
- * Finds an identical non-trashed file in the drive by content `hash` and `size`.
+ * Finds an identical active file in the drive by content `hash` and `size`.
  * Enforces matching encryption status (`Boolean(enc)`) so plaintext copies are
  * never cloned into an encrypted target or vice versa.
  */
@@ -83,7 +83,8 @@ export function findUploadDuplicateMatch(
 
   let cloneCandidate: TeleFile | null = null;
   for (const file of files) {
-    if (file.trashed || !file.hash || file.hash !== hash) continue;
+    // FIX: An archived copy must not suppress an upload into the active drive.
+    if (file.trashed || file.archived || !file.hash || file.hash !== hash) continue;
     const effectiveSize = file.enc?.plainSize ?? file.size;
     if (effectiveSize !== fileSize) continue;
     if (Boolean(file.enc) !== isEncrypted) continue;
@@ -95,9 +96,7 @@ export function findUploadDuplicateMatch(
     ) {
       return { kind: "exact_in_folder", existing: file };
     }
-    if (!cloneCandidate && !file.archived) {
-      cloneCandidate = file;
-    }
+    cloneCandidate ??= file;
   }
 
   return cloneCandidate ? { kind: "cloneable", existing: cloneCandidate } : null;
@@ -128,17 +127,18 @@ export async function cloneTelegramFileMessages(
   for (const m of Array.isArray(msgs) ? msgs : []) {
     if (m?.id) byId.set(Number(m.id), m);
   }
+  // FIX: Validate every source segment before sending any clone messages.
+  const documents = segs.map(({ messageId }) => {
+    const document = byId.get(messageId)?.media?.document;
+    if (!document) throw new Error("Source document missing on Telegram; falling back to upload.");
+    return document;
+  });
 
   const clonedSegments: TeleFileSegment[] = [];
   let primaryMessage: any = null;
 
   const uploadId = segs.length > 1 ? crypto.randomUUID() : undefined;
   for (let i = 0; i < segs.length; i++) {
-    const srcMsg = byId.get(segs[i].messageId);
-    const doc = srcMsg?.media?.document;
-    if (!doc) {
-      throw new Error("Source document missing on Telegram; falling back to upload.");
-    }
     const isMulti = segs.length > 1;
     const caption = `${i === 0 ? "teledrive_file:" : "teledrive_file_part:"}${JSON.stringify({
       folder: destinationFolder,
@@ -152,7 +152,7 @@ export async function cloneTelegramFileMessages(
     })}`;
 
     const sent = await client.sendFile(peer, {
-      file: doc,
+      file: documents[i],
       forceDocument: true,
       caption,
     });

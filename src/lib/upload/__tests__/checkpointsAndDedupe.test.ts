@@ -111,6 +111,7 @@ describe("dedupeCheck & zero-byte clone", () => {
       size: 8192,
       trashed: true,
     };
+    const archivedFile = { ...plainWithHash, archived: true };
 
     const files = [plainWithHash, encWithHash, withoutHash, trashedFile];
 
@@ -122,6 +123,7 @@ describe("dedupeCheck & zero-byte clone", () => {
     expect(hasUploadDuplicateSizeCandidate(files, 8192, false)).toBe(false);
     expect(hasUploadDuplicateSizeCandidate(files, 1234, false)).toBe(false);
     expect(hasUploadDuplicateSizeCandidate(files, 0, false)).toBe(false);
+    expect(hasUploadDuplicateSizeCandidate([archivedFile], 4096, false)).toBe(false);
   });
 
   it("computes exact SHA-256 and detects exact vs cross-folder cloneable matches respecting encryption", async () => {
@@ -149,6 +151,10 @@ describe("dedupeCheck & zero-byte clone", () => {
       findUploadDuplicateMatch([existingPlain], "/Docs", "report.pdf", data.length, expectedHash, false)?.kind
     ).toBe("exact_in_folder");
 
+    expect(
+      findUploadDuplicateMatch([{ ...existingPlain, archived: true }], "/Docs", "report.pdf", data.length, expectedHash, false)
+    ).toBeNull();
+
     // Different folder -> cloneable zero-byte
     expect(
       findUploadDuplicateMatch([existingPlain], "/Shared", "copy.pdf", data.length, expectedHash, false)?.kind
@@ -158,6 +164,19 @@ describe("dedupeCheck & zero-byte clone", () => {
     expect(
       findUploadDuplicateMatch([existingPlain], "/Shared", "copy.pdf", data.length, expectedHash, true)
     ).toBeNull();
+  });
+
+  it("does not send a partial clone when a later source segment is missing", async () => {
+    const existing: TeleFile = {
+      id: "src", name: "big.tar", size: 3000, mime: "application/x-tar", folderPath: "/Source",
+      messageId: 10, segments: [{ messageId: 10, size: 2000 }, { messageId: 11, size: 1000 }],
+      channelId: "-100123", uploadedAt: 1000,
+    };
+    getMessagesMock.mockResolvedValueOnce([{ id: 10, media: { document: { id: "doc10" } } }]);
+    sendFileMock.mockResolvedValueOnce({ id: 201 });
+
+    await expect(cloneTelegramFileMessages("-100123", existing, "/Dest", "copy.tar")).rejects.toThrow("Source document missing");
+    expect(sendFileMock).not.toHaveBeenCalled();
   });
 
   it("clones multi-segment Telegram documents with new independent messageIds", async () => {

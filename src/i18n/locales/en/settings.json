@@ -344,6 +344,7 @@
       "image": "Images"
     },
     "cacheUsage": {
+      "readFailed": "Unable to read cache usage. Try refreshing.",
       "fileExceedsBudget": "Increase the cache limit to download the largest file in this source.",
       "title": "Cache usage",
       "cached": "Cached",

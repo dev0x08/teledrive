@@ -34,14 +34,24 @@ describe("wakeLock", () => {
   });
 
   it("reuses existing wake lock for concurrent acquisitions", async () => {
-    await acquireWakeLock();
-    await acquireWakeLock();
+    await Promise.all([acquireWakeLock(), acquireWakeLock()]);
     expect(mockRequest).toHaveBeenCalledTimes(1);
 
     await releaseWakeLock();
     expect(mockRelease).not.toHaveBeenCalled();
 
     await releaseWakeLock();
+    expect(mockRelease).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases a lock that arrives after the last operation ends", async () => {
+    let resolveRequest!: (sentinel: { release: typeof mockRelease; addEventListener: () => void }) => void;
+    mockRequest.mockReturnValue(new Promise((resolve) => { resolveRequest = resolve; }));
+    const acquisition = acquireWakeLock();
+    const release = releaseWakeLock();
+    resolveRequest({ release: mockRelease, addEventListener: vi.fn() });
+    await Promise.all([acquisition, release]);
+
     expect(mockRelease).toHaveBeenCalledTimes(1);
   });
 

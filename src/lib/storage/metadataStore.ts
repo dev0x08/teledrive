@@ -8,7 +8,7 @@ import { useEncryptionStore } from "../secure/e2ee";
 import { enqueueSave, getIndexQueue } from "./indexQueue";
 import { filterDeletedMessages } from "./tombstones";
 import { normalizeFolderPath } from "../utils";
-import { folderIdForPath } from "./folderIdentity";
+import { reserveFolderId } from "./folderIdentity";
 export { folderIdForPath } from "./folderIdentity";
 import { withTelegramRetry } from "../telegram/rateLimit";
 import {
@@ -313,6 +313,19 @@ export function reconstructMissingFolders(
   channelId: string
 ): { healedFiles: TeleFile[]; changed: boolean } {
   const existingFolderPaths = new Set<string>();
+  const occupiedIds = new Set(files.map((file) => file.id));
+  const folderPathById = new Map<string, string>();
+  let changed = false;
+  const repairedFiles = files.map((file) => {
+    if (!isFolderMime(file.mime)) return file;
+    const path = getFolderFullPath(file);
+    const ownerPath = folderPathById.get(file.id);
+    if (ownerPath === undefined) folderPathById.set(file.id, path);
+    if (ownerPath === undefined || ownerPath === path) return file;
+    // FIX: Repair legacy IDs shared by folders at different paths.
+    changed = true;
+    return { ...file, id: reserveFolderId(path, occupiedIds) };
+  });
   for (const f of files) {
     if (f.mime === "inode/directory" || f.mime === "application/x-directory") {
       const parent = normalizeFolderPath(f.folderPath);
@@ -335,7 +348,6 @@ export function reconstructMissingFolders(
   }
 
   const reconstructedFolders: TeleFile[] = [];
-  let changed = false;
 
   for (const path of distinctPaths) {
     const segments = path.split("/").filter(Boolean);
@@ -350,7 +362,7 @@ export function reconstructMissingFolders(
           // Stable id derived from the full path. Two cold starts computing
           // this folder will agree on the same id, so the deduplication pass
           // on recovery doesn't see two different ids for the same folder.
-          id: folderIdForPath(folderFullPath),
+          id: reserveFolderId(folderFullPath, occupiedIds),
           name,
           size: 0,
           mime: "inode/directory",
@@ -372,7 +384,7 @@ export function reconstructMissingFolders(
   }
 
   return {
-    healedFiles: [...files, ...reconstructedFolders],
+    healedFiles: [...repairedFiles, ...reconstructedFolders],
     changed,
   };
 }
@@ -629,11 +641,17 @@ export type DiscoveryResult =
   | { status: "incomplete"; reason: DiscoveryIncompleteReason };
 
 function mergeChunkFiles(chunks: ParsedIndexChunk[]): TeleFile[] {
-  const byId = new Map<string, TeleFile>();
+  const byIdentity = new Map<string, TeleFile>();
   for (const chunk of chunks) {
-    for (const file of chunk.files) byId.set(file.id, file);
+    for (const file of chunk.files) {
+      // FIX: Preserve distinct folder paths until recovery can repair reused IDs.
+      const identity = isFolderMime(file.mime)
+        ? JSON.stringify([file.id, getFolderFullPath(file)])
+        : JSON.stringify([file.id]);
+      byIdentity.set(identity, file);
+    }
   }
-  return Array.from(byId.values());
+  return Array.from(byIdentity.values());
 }
 
 function readyFromChunks(
@@ -1223,15 +1241,11 @@ export async function loadIndexIncremental(
     return { files: [], highestMsgId };
   }
 
-  const byId = new Map<string, TeleFile>();
-  for (const c of chosenSet) {
-    for (const f of c.files) byId.set(f.id, f);
-  }
   // Dedupe by messageId so any overlapping entries across the slice collapse.
   // We do NOT collapse folders here (folders have messageId=0) — folder
   // uniqueness is enforced at the bootstrap / healAndSave layer.
   return {
-    files: dedupeByMessageId(Array.from(byId.values())),
+    files: dedupeByMessageId(mergeChunkFiles(chosenSet)),
     highestMsgId,
   };
 }

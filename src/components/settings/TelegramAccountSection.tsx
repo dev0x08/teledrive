@@ -3,11 +3,9 @@ import { logger } from "@/lib/logger";
 import { useTranslation } from "react-i18next";
 import { Smartphone, RefreshCw, Copy, ChevronRight, LogOut, Star, UserRound, Fingerprint } from "lucide-react";
 import { useAuthStore } from "@/stores/authStore";
-import { useFileStore } from "@/stores/fileStore";
 import { useUIStore } from "@/stores/uiStore";
 import { useTelegramProfile, refreshTelegramProfile } from "@/lib/telegram/accountProfile";
-import { useSyncStatus, readLastSync, runSyncTickOnce } from "@/lib/sync/remoteSync";
-import { getStorageChannelId } from "@/lib/telegram/channelManager";
+import { useSyncStatus, readLastSync } from "@/lib/sync/remoteSync";
 import { deleteSecret, VAULT_KEY_SESSION } from "@/lib/secure/vault";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -29,26 +27,10 @@ export default function TelegramAccountSection(){
  const lastAuto=useUIStore(s=>s.lastAutoSyncMs);
  const setInterval=useUIStore(s=>s.setSyncIntervalMs);
  const status=useSyncStatus();
- const ready=useFileStore(s=>s.bootstrapComplete&&s.indexLoadState==="ready");
  const [logoutOpen,setLogoutOpen]=useState(false);
  const [isLoggingOut,setIsLoggingOut]=useState(false);
- const [manual,setManual]=useState(false);
- const busy=manual||(status.busy&&status.account===phoneNumber);
+ const busy=status.busy&&status.account===phoneNumber;
  const last=status.account===phoneNumber?status.lastSuccess:readLastSync(phoneNumber);
- const handleSyncNow=async()=>{
-  if(!phoneNumber||busy||!ready||interval!==0)return;
-  const session=useAuthStore.getState().sessionString;
-  setManual(true);
-  try{
-   const channel=await getStorageChannelId(phoneNumber);
-   if(!channel||useAuthStore.getState().sessionString!==session||useAuthStore.getState().phoneNumber!==phoneNumber)throw Error("Storage unavailable");
-   const changed=await runSyncTickOnce(channel);
-   if(useAuthStore.getState().phoneNumber!==phoneNumber||useAuthStore.getState().sessionString!==session)return;
-   if(changed)toast.success(t("account.toasts.syncSuccess"));
-   else if(useSyncStatus.getState().lastSuccess>last)toast.info(t("account.toasts.alreadyUpToDate"));
-   else toast.info(t("account.profile.syncDeferred"));
-  }catch{toast.error(t("account.toasts.syncFailed"));}finally{setManual(false);}
- };
  const copyId=async()=>{if(!profile?.id)return;try{await navigator.clipboard.writeText(profile.id);toast.success(t("account.profile.idCopied"));}catch{toast.error(t("account.profile.copyFailed"));}};
   const handleDisconnect = async () => {
     if (isLoggingOut) return;
@@ -112,8 +94,8 @@ export default function TelegramAccountSection(){
    {profile?.id&&<div className="border-t border-border/60 flex items-center gap-3 px-3.5 py-1.5"><Fingerprint className="size-4 shrink-0 text-muted-foreground"/><span className="text-sm">{t("account.profile.userId")}</span><span className="ml-auto text-sm font-mono break-all text-right">{profile.id}</span><Button type="button" variant="ghost" size="icon" className="size-10 shrink-0" aria-label={t("account.profile.copyId")} onClick={()=>void copyId()}><Copy className="size-4"/></Button></div>}
   </section>
   <section className="rounded-2xl border border-border bg-card p-3.5 space-y-3">
-   <div className="flex items-center gap-3"><RefreshCw className={cn("size-5 text-blue-600 dark:text-sky-300 shrink-0",busy&&"motion-safe:animate-spin")}/><span className="flex-1 text-sm font-semibold">{t("account.profile.autoSync")}</span><button type="button" role="switch" aria-label={t("account.profile.autoSync")} aria-checked={interval!==0} disabled={manual||isLoggingOut} onClick={()=>setInterval(interval===0?lastAuto:0)} className={cn("w-12 h-7 rounded-full p-0.5 transition-colors shrink-0",interval!==0?"bg-emerald-500":"bg-muted-foreground/40")}><span className={cn("block size-6 bg-white rounded-full shadow-sm transition-transform",interval!==0&&"translate-x-5")}/></button></div>
-   {interval!==0?<div className="border-t border-border pt-3 space-y-2"><p className="text-xs text-muted-foreground">{t("account.profile.cycle")}</p><div role="group" aria-label={t("account.profile.cycle")} className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1">{cycles.map(ms=><button key={ms} type="button" aria-pressed={interval===ms} onClick={()=>setInterval(ms)} className={cn("min-w-0 min-h-10 px-1 rounded-lg text-xs font-medium",interval===ms?"bg-background shadow-sm text-foreground":"text-muted-foreground")}>{t("account.profile.minutes",{count:ms/60000})}</button>)}</div></div>:<Button type="button" variant="outline" disabled={busy||!ready||isLoggingOut} onClick={()=>void handleSyncNow()} className="w-full min-h-11 rounded-xl"><RefreshCw className={cn("size-4",busy&&"animate-spin")}/>{t(busy?"account.syncing":"account.syncNow")}</Button>}
+   <div className="flex items-center gap-3"><RefreshCw className={cn("size-5 text-blue-600 dark:text-sky-300 shrink-0",busy&&"motion-safe:animate-spin")}/><span className="flex-1 text-sm font-semibold">{t("account.profile.autoSync")}</span><button type="button" role="switch" aria-label={t("account.profile.autoSync")} aria-checked={interval!==0} disabled={isLoggingOut} onClick={()=>setInterval(interval===0?lastAuto:0)} className={cn("w-12 h-7 rounded-full p-0.5 transition-colors shrink-0",interval!==0?"bg-emerald-500":"bg-muted-foreground/40")}><span className={cn("block size-6 bg-white rounded-full shadow-sm transition-transform",interval!==0&&"translate-x-5")}/></button></div>
+   {interval!==0&&<div className="border-t border-border pt-3 space-y-2"><p className="text-xs text-muted-foreground">{t("account.profile.cycle")}</p><div role="group" aria-label={t("account.profile.cycle")} className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1">{cycles.map(ms=><button key={ms} type="button" aria-pressed={interval===ms} onClick={()=>setInterval(ms)} className={cn("min-w-0 min-h-10 px-1 rounded-lg text-xs font-medium",interval===ms?"bg-background shadow-sm text-foreground":"text-muted-foreground")}>{t("account.profile.minutes",{count:ms/60000})}</button>)}</div></div>}
    <div className="border-t border-border pt-3 flex flex-wrap justify-between items-center gap-2 text-xs"><span className="text-muted-foreground">{t("account.profile.lastSync")}</span><span className="font-medium">{last?new Date(last).toLocaleString(i18n.language):t("account.profile.neverSynced")}</span></div>
    {busy&&<p className="text-xs text-blue-600 dark:text-sky-300">{t("account.syncing")}</p>}
    {!busy&&status.account===phoneNumber&&status.error&&<p className="text-xs text-destructive">{t("account.toasts.syncFailed")}</p>}

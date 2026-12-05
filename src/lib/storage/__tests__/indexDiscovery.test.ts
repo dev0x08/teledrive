@@ -106,6 +106,15 @@ beforeEach(() => {
 });
 
 describe("discoverIndex", () => {
+  it("preserves distinct folder paths with a shared legacy ID", async () => {
+    const original = { ...file(1), name: "Moved", mime: "inode/directory", messageId: 0 };
+    const recreated = { ...original, name: "Original" };
+    installFake({ recent: [indexMessage(100, 0, 1, [original, recreated], { version: 1 })] });
+
+    const result = await discoverIndex("chan");
+    expect(result).toMatchObject({ status: "ready", files: [original, recreated] });
+  });
+
   it("loads a v2 manifest and its named chunks", async () => {
     const c0 = indexMessage(500, 0, 2, [file(1)], {
       savedAt: 1700000000000,

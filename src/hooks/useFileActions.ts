@@ -5,10 +5,10 @@ import { logger } from "@/lib/logger";
 import { getErrorMessage } from "@/lib/utils";
 import {
   deleteTelegramMessage,
-  folderIdForPath,
   fullPathForFolder,
   findFoldersByPath,
 } from "../lib/storage/metadataStore";
+import { reserveFolderId } from "../lib/storage/folderIdentity";
 import { useFileStore } from "../stores/fileStore";
 import { useAuthStore } from "../stores/authStore";
 import { TeleFile } from "../lib/types";
@@ -356,13 +356,7 @@ export function useFileActions() {
       }
 
       const newFolder: TeleFile = {
-        // Deterministic id keyed on the full path. Mirrors the canonical
-        // scheme used by `reconstructMissingFolders` in metadataStore.ts —
-        // every cold start computing this folder arrives at the same id,
-        // so the dedup pass on recovery (collapseDuplicateFolders) does not
-        // see two different ids for the same path. A random id here would
-        // create one entry per cold start with no way to dedupe later.
-        id: folderIdForPath(newFullPath),
+        id: reserveFolderId(newFullPath, new Set(files.map((file) => file.id))),
         name: trimmed,
         size: 0,
         mime: "inode/directory",
@@ -402,9 +396,12 @@ export function useFileActions() {
         // which is exactly what produced the "stale folder" bug.
         oldPath = fullPathForFolder(fileToRename);
         const trimmedName = newName.trim();
-        newPath = fileToRename.folderPath === "/"
-          ? `/${trimmedName}`
-          : `${fileToRename.folderPath}/${trimmedName}`;
+        newPath = fullPathForFolder({ ...fileToRename, name: trimmedName });
+        // FIX: Reject a rename that would merge two distinct folder paths.
+        if (newPath !== oldPath && findFoldersByPath(allFiles, newPath).length > 0) {
+          toast.info(t("actions.folder.alreadyExists", { name: trimmedName }));
+          return;
+        }
       }
 
       const updatedFiles = allFiles.map((f) => {
@@ -941,9 +938,12 @@ export function useFileActions() {
 
       const rootSelectedIds = new Set<string>();
       for (const file of selectedFiles) {
-        const filePath = isFolder(file) ? getFolderFullPath(file) : normalizeFolderPath(file.folderPath);
+        const folderEntry = isFolder(file);
+        const filePath = folderEntry ? getFolderFullPath(file) : normalizeFolderPath(file.folderPath);
+        // FIX: Duplicate entries for the same folder are peers, not ancestors.
         const isCoveredBySelectedParent = selectedFolderPaths.some(
-          ({ folder, fullPath }) => folder.id !== file.id && isSameOrDescendantPath(filePath, fullPath)
+          ({ folder, fullPath }) => folder.id !== file.id &&
+            (!folderEntry || filePath !== fullPath) && isSameOrDescendantPath(filePath, fullPath)
         );
 
         if (!isCoveredBySelectedParent) {
@@ -960,6 +960,22 @@ export function useFileActions() {
             : `${normalizedTargetPath}/${folder.name}`;
           return { folder, oldFullPath, newFullPath };
         });
+
+      // FIX: Reserve destination paths before changing any entry, including in batch moves.
+      const sourceByDestination = new Map<string, string>();
+      for (const file of files) {
+        if (isFolder(file)) {
+          const path = getFolderFullPath(file);
+          sourceByDestination.set(path, path);
+        }
+      }
+      for (const { folder, oldFullPath, newFullPath } of movedRootFolders) {
+        const otherSource = sourceByDestination.get(newFullPath);
+        if (otherSource !== undefined && otherSource !== oldFullPath) {
+          throw new Error(t("actions.folder.alreadyExists", { name: folder.name }));
+        }
+        sourceByDestination.set(newFullPath, oldFullPath);
+      }
       
       const updatedFiles = files.map((f) => {
         // Files/folers explicitly selected: re-home them.
@@ -969,11 +985,13 @@ export function useFileActions() {
         }
 
         for (const { oldFullPath, newFullPath } of movedRootFolders) {
+          if (oldFullPath === newFullPath) continue;
           // Apply the path shift to EVERY folder entry sharing the old full
           // path — handles duplicates from the pre-fix bootstrap bug. Files
           // (non-folders) match by their `folderPath` field as before.
-          if (isFolder(f) && fullPathForFolder(f) === oldFullPath) {
-            return { ...f, folderPath: newFullPath };
+          if (isFolder(f) && getFolderFullPath(f) === oldFullPath) {
+            // FIX: The duplicate entry belongs in the destination parent.
+            return { ...f, folderPath: normalizedTargetPath };
           }
           const currentPath = normalizeFolderPath(f.folderPath);
           if (currentPath === oldFullPath) {

@@ -23,3 +23,14 @@ export function folderIdForPath(fullPath: string): string {
   const digest = bytesToHex(sha256(new TextEncoder().encode(normalized)));
   return `folder_${digest.slice(0, 32)}`;
 }
+
+export function reserveFolderId(fullPath: string, occupiedIds: Set<string>): string {
+  const baseId = folderIdForPath(fullPath);
+  // FIX: A moved or renamed folder can still own the original path's ID.
+  let id = baseId;
+  for (let suffix = 1; occupiedIds.has(id); suffix++) {
+    id = `${baseId}_${suffix}`;
+  }
+  occupiedIds.add(id);
+  return id;
+}

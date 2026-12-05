@@ -15,10 +15,10 @@ import { channelIdKey, getSecret, VAULT_KEY_CHANNEL_ID } from "../secure/vault";
 import { enqueueSave } from "../storage/indexQueue";
 import {
   findFoldersByPath,
-  folderIdForPath,
   loadIndex,
   reconstructMissingFolders,
 } from "../storage/metadataStore";
+import { reserveFolderId } from "../storage/folderIdentity";
 import { getClient } from "../telegram/client";
 import {
   isHashedUploadResult,
@@ -210,7 +210,7 @@ function scheduleQueueRetry(delayMs = 5000): void {
 
 /**
  * Triggers the upload queue processor.
- * Starts up to 3 concurrent uploads from 'pending' status.
+ * Starts up to 2 concurrent uploads from 'pending' status.
  */
 export async function processQueue(): Promise<void> {
   // If already executing this function, do not overlap
@@ -222,6 +222,11 @@ export async function processQueue(): Promise<void> {
       useFileStore.getState();
     const authSnapshot=useAuthStore.getState();
     if (!authSnapshot.isAuthenticated || !authSnapshot.phoneNumber) return;
+    const uploadOwner = authSnapshot.phoneNumber;
+    const isCurrentSession = () => {
+      const auth = useAuthStore.getState();
+      return auth.isAuthenticated && auth.phoneNumber === uploadOwner && auth.sessionString === authSnapshot.sessionString;
+    };
 
     const pendingItems = uploadQueue.filter((item) => item.status === "pending" && !item.paused && !folderBlocked(item.folderPath ?? "/"));
     if (typeof navigator !== "undefined" && !navigator.onLine) { if(pendingItems.length) scheduleQueueRetry(5000); return; }
@@ -256,10 +261,7 @@ export async function processQueue(): Promise<void> {
     await invoke("log_vault_state", { state: "PROCESS_QUEUE: Fetching channelId from vault..." }).catch(() => {});
     let channelId: string | null = null;
     try {
-      const { phoneNumber } = useAuthStore.getState();
-      if (phoneNumber) {
-        channelId = await getSecret(channelIdKey(phoneNumber));
-      }
+      channelId = await getSecret(channelIdKey(uploadOwner));
       if (!channelId) {
         channelId = await getSecret(VAULT_KEY_CHANNEL_ID);
       }
@@ -273,6 +275,7 @@ export async function processQueue(): Promise<void> {
       return;
     }
 
+    if (!isCurrentSession()) return;
     if (!channelId) {
       toast.error(i18n.t("messages:upload.channelNotConfigured"));
       await invoke("log_vault_state", { state: "PROCESS_QUEUE: channelId is empty/null" }).catch(() => {});
@@ -282,15 +285,21 @@ export async function processQueue(): Promise<void> {
 
     const activeChannelId: string = channelId;
 
-    // Determine how many parallel uploads we can start (max 2 concurrent)
-    const openSlots = MAX_CONCURRENT_UPLOADS - uploadingItems.length;
-    const itemsToStart = pendingItems.filter(item=>useFileStore.getState().uploadQueue.some(current=>current.id===item.id && current.status==="pending" && !current.paused && !folderBlocked(current.folderPath??"/"))).slice(0, openSlots);
-    const uploadOwner = authSnapshot.phoneNumber;
-    if (useAuthStore.getState().sessionString !== authSnapshot.sessionString || useAuthStore.getState().phoneNumber !== uploadOwner) return;
-
     await invoke("log_vault_state", {
-      state: `PROCESS_QUEUE: Starting ${itemsToStart.length} uploads`
+      state: "PROCESS_QUEUE: Starting upload selection"
     }).catch(() => {});
+
+    // FIX: Recheck the session, index and queue after the last asynchronous step.
+    const latest = useFileStore.getState();
+    if (!isCurrentSession() || !latest.bootstrapComplete || !isIndexReady()) return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      scheduleQueueRetry();
+      return;
+    }
+    const openSlots = Math.max(0, MAX_CONCURRENT_UPLOADS - latest.uploadQueue.filter(item => item.status === "uploading").length);
+    const itemsToStart = latest.uploadQueue
+      .filter(item => item.status === "pending" && !item.paused && !folderBlocked(item.folderPath ?? "/"))
+      .slice(0, openSlots);
 
     // Immediately set status to uploading to prevent double processing in concurrent processQueue calls
     for (const item of itemsToStart) {
@@ -356,7 +365,7 @@ export async function processQueue(): Promise<void> {
           const encryptionSaltB64 = shouldEncrypt ? encryption.config?.saltB64 ?? null : null;
           if (shouldEncrypt && (!encryptionSaltB64 || !encryption.activeChannelId || canonicalChannelId(encryption.activeChannelId) !== canonicalChannelId(activeChannelId))) throw new Error(i18n.t("settings:security.advanced.encryptionUnavailable"));
           const encryptionKey = shouldEncrypt ? await requireEncryptionKey(encryptionSaltB64!) : null;
-          if (useAuthStore.getState().phoneNumber !== uploadOwner) throw new Error("Upload session ended");
+          if (!isCurrentSession()) return;
 
           // Only pay a pre-upload disk read when an active drive file actually
           // shares the exact byte size & encryption state; otherwise stream SHA-256
@@ -375,6 +384,7 @@ export async function processQueue(): Promise<void> {
           let uploadedEnc = undefined;
           let clonedZeroByte = false;
 
+          if (!isCurrentSession()) return;
           if (preHash) {
             const match = findUploadDuplicateMatch(
               useFileStore.getState().files.filter(f=>!fileBlocked(f)),
@@ -500,7 +510,7 @@ export async function processQueue(): Promise<void> {
                 waitUntilReady: async () => {
                   while(true){
                     const current=useFileStore.getState().uploadQueue.find(row=>row.id===item.id);
-                    if(!current || useAuthStore.getState().sessionString!==authSnapshot.sessionString || useAuthStore.getState().phoneNumber!==uploadOwner) throw new Error("Upload session ended");
+                    if(!current || !isCurrentSession()) throw new Error("Upload session ended");
                     if(!current.paused && !folderBlocked(current.folderPath??"/") && (typeof navigator==="undefined"||navigator.onLine))return;
                     await new Promise<void>(resolve=>setTimeout(resolve,350));
                   }
@@ -526,7 +536,7 @@ export async function processQueue(): Promise<void> {
             void seedThumbnailCache(activeChannelId, Number(message.id), thumbBytes).catch(() => {});
           }
 
-          if (useAuthStore.getState().sessionString !== authSnapshot.sessionString || useAuthStore.getState().phoneNumber !== uploadOwner) return;
+          if (!isCurrentSession()) return;
           const newFile: TeleFile = {
             id: item.id,
             name: item.name,
@@ -691,47 +701,47 @@ export async function ensureDroppedEmptyFolders(
     baseFolderOverride ?? useFileStore.getState().currentFolder
   );
 
-  await new Promise<void>((resolve) => {
-    uploadCommitChain = uploadCommitChain
-      .catch(() => {})
-      .then(async () => {
-        const currentFiles = useFileStore.getState().files;
-        let nextFiles = [...currentFiles];
-        let mutated = false;
+  // FIX: Return the commit promise so failures reach the drop handler.
+  uploadCommitChain = uploadCommitChain
+    .catch(() => {})
+    .then(() => {
+      const currentFiles = useFileStore.getState().files;
+      const nextFiles = [...currentFiles];
+      const occupiedIds = new Set(currentFiles.map((file) => file.id));
+      let mutated = false;
 
-        for (const relFolder of emptyRelativeFolderPaths) {
-          const fullTarget = joinVirtualFolderPath(baseFolder, relFolder);
-          if (fullTarget === "/") continue;
-          const segments = fullTarget.split("/").filter(Boolean);
-          let curParent = "/";
-          for (const seg of segments) {
-            const candidateFull = curParent === "/" ? `/${seg}` : `${curParent}/${seg}`;
-            if (findFoldersByPath(nextFiles, candidateFull).length === 0) {
-              nextFiles.push({
-                id: folderIdForPath(candidateFull),
-                name: seg,
-                size: 0,
-                mime: "inode/directory",
-                folderPath: curParent,
-                messageId: 0,
-                channelId,
-                uploadedAt: Date.now(),
-                starred: false,
-                trashed: false,
-              });
-              mutated = true;
-            }
-            curParent = candidateFull;
+      for (const relFolder of emptyRelativeFolderPaths) {
+        const fullTarget = joinVirtualFolderPath(baseFolder, relFolder);
+        if (fullTarget === "/") continue;
+        const segments = fullTarget.split("/").filter(Boolean);
+        let curParent = "/";
+        for (const seg of segments) {
+          const candidateFull = curParent === "/" ? `/${seg}` : `${curParent}/${seg}`;
+          if (findFoldersByPath(nextFiles, candidateFull).length === 0) {
+            nextFiles.push({
+              id: reserveFolderId(candidateFull, occupiedIds),
+              name: seg,
+              size: 0,
+              mime: "inode/directory",
+              folderPath: curParent,
+              messageId: 0,
+              channelId,
+              uploadedAt: Date.now(),
+              starred: false,
+              trashed: false,
+            });
+            mutated = true;
           }
+          curParent = candidateFull;
         }
+      }
 
-        if (mutated) {
-          useFileStore.getState().setFiles(nextFiles);
-          scheduleUploadIndexSave(channelId);
-        }
-        resolve();
-      });
-  });
+      if (mutated) {
+        useFileStore.getState().setFiles(nextFiles);
+        scheduleUploadIndexSave(channelId);
+      }
+    });
+  await uploadCommitChain;
 }
 
 /**

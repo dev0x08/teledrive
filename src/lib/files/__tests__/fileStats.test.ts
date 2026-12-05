@@ -54,6 +54,7 @@ describe("computeItemStats", () => {
     const f2 = makeItem("f2", "banner.png", "/Projects/Assets", "image/png", 7000, { uploadedAt: 6000 });
     const trashed = makeItem("f3", "old.mp4", "/Projects", "video/mp4", 99999, { trashed: true });
     const siblingFile = makeItem("f4", "other.txt", "/ProjectsOld", "text/plain", 50000);
+    const archived = makeItem("f5", "archive.txt", "/Projects", "text/plain", 30000, { archived: true });
 
     const stats = computeItemStats(rootFolder, [
       rootFolder,
@@ -63,6 +64,7 @@ describe("computeItemStats", () => {
       f2,
       trashed,
       siblingFile,
+      archived,
     ]);
 
     expect(stats.isDirectory).toBe(true);

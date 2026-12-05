@@ -104,6 +104,58 @@ describe("collectDroppedFilesAndFolders", () => {
     expect(collected.emptyFolderPaths).toEqual(["/Project/EmptySub"]);
   });
 
+  it("captures files without entries before traversing dropped directories", async () => {
+    const file = new File(["hi"], "note.md");
+    let traversing = false;
+    const collected = await collectDroppedFilesAndFolders({
+      items: [
+        {
+          kind: "file",
+          webkitGetAsEntry: () => ({
+            isFile: false,
+            isDirectory: true,
+            name: "Empty",
+            createReader: () => ({
+              readEntries: (done: (entries: []) => void) => {
+                traversing = true;
+                done([]);
+              },
+            }),
+          }),
+        },
+        {
+          kind: "file",
+          webkitGetAsEntry: () => null,
+          getAsFile: () => traversing ? null : file,
+        },
+      ] as unknown as DataTransferItemList,
+      files: [file] as unknown as FileList,
+    });
+
+    expect(collected.files).toEqual([{ file }]);
+    expect(collected.emptyFolderPaths).toEqual(["/Empty"]);
+  });
+
+  it("rejects an unreadable directory instead of reporting it as empty", async () => {
+    const error = new Error("Directory read failed");
+    const dropped = collectDroppedFilesAndFolders({
+      items: [{
+        kind: "file",
+        webkitGetAsEntry: () => ({
+          isFile: false,
+          isDirectory: true,
+          name: "Project",
+          createReader: () => ({
+            readEntries: (_: unknown, fail: (error: Error) => void) => fail(error),
+          }),
+        }),
+      }] as unknown as DataTransferItemList,
+      files: [] as unknown as FileList,
+    });
+
+    await expect(dropped).rejects.toBe(error);
+  });
+
   it("falls back cleanly to dataTransfer.files when webkitGetAsEntry is unavailable", async () => {
     const f = new File(["hi"], "note.md", { type: "text/markdown" });
     Object.defineProperty(f, "webkitRelativePath", { value: "Notes/note.md" });

@@ -67,7 +67,7 @@ interface DropEntryLike {
 function readAllDirectoryEntries(
   reader: NonNullable<DropEntryLike["createReader"]> extends () => infer R ? R : never
 ): Promise<DropEntryLike[]> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const all: DropEntryLike[] = [];
     const readNextBatch = () => {
       reader.readEntries(
@@ -79,7 +79,8 @@ function readAllDirectoryEntries(
           all.push(...batch);
           readNextBatch();
         },
-        () => resolve(all)
+        // FIX: A directory read failure must not look like an empty or complete directory.
+        reject
       );
     };
     readNextBatch();
@@ -88,12 +89,8 @@ function readAllDirectoryEntries(
 
 function readEntryAsFile(entry: DropEntryLike): Promise<File | null> {
   if (!entry.file) return Promise.resolve(null);
-  return new Promise((resolve) => {
-    entry.file!(
-      (file) => resolve(file),
-      () => resolve(null)
-    );
-  });
+  // FIX: Stop the drop when a file entry cannot be read.
+  return new Promise((resolve, reject) => entry.file!(resolve, reject));
 }
 
 async function walkDropEntry(
@@ -137,34 +134,27 @@ export async function collectDroppedFilesAndFolders(
   const result: CollectedDropTree = { files: [], emptyFolderPaths: [] };
 
   const items = dataTransfer.items ? Array.from(dataTransfer.items) : [];
-  const entries: DropEntryLike[] = [];
+  const sources: Array<DropEntryLike | File> = [];
   for (const item of items) {
     if (item.kind !== "file") continue;
     const getEntry = (item as unknown as { webkitGetAsEntry?: () => DropEntryLike | null })
       .webkitGetAsEntry;
-    if (typeof getEntry === "function") {
-      const entry = getEntry.call(item);
-      if (entry) {
-        entries.push(entry);
-      }
+    const entry = getEntry?.call(item);
+    // FIX: Capture file-only items from mixed drops before the drop event expires.
+    const source = entry ?? item.getAsFile();
+    if (source) sources.push(source);
+  }
+
+  const droppedSources = sources.length > 0 ? sources : Array.from(dataTransfer.files ?? []);
+  for (const source of droppedSources) {
+    if ("isFile" in source) {
+      await walkDropEntry(source, "", result);
+    } else {
+      const rel = source.webkitRelativePath;
+      result.files.push({ file: source, relativePath: rel?.includes("/") ? rel : undefined });
     }
   }
 
-  if (entries.length > 0) {
-    for (const entry of entries) {
-      await walkDropEntry(entry, "", result);
-    }
-    return result;
-  }
-
-  const files = dataTransfer.files ? Array.from(dataTransfer.files) : [];
-  for (const file of files) {
-    const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath;
-    result.files.push({
-      file,
-      relativePath: rel && rel.includes("/") ? rel : undefined,
-    });
-  }
   return result;
 }
 

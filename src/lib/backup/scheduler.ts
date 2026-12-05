@@ -39,7 +39,24 @@ import { channelIdKey, getSecret } from "../secure/vault";
 import { isWebRuntime } from "../runtime/bridge";
 
 let tickUnlisten: UnlistenFn | null = null;
-let currentIntervalMinutes: number | null = null;
+let tickListenerGeneration = 0;
+let currentIntervalMinutes: number | null | undefined = null;
+let timerCommand = Promise.resolve();
+
+function updateNativeTimer(intervalMinutes: number | null, force = false): Promise<void> {
+  // FIX: Serialize start/stop commands and compare against the last applied interval.
+  timerCommand = timerCommand.catch(() => {}).then(async () => {
+    if (!force && intervalMinutes === currentIntervalMinutes) return;
+    currentIntervalMinutes = undefined;
+    if (intervalMinutes === null || intervalMinutes <= 0) {
+      await invoke("stop_backup_scheduler");
+    } else {
+      await invoke("start_backup_scheduler", { intervalMinutes });
+    }
+    currentIntervalMinutes = intervalMinutes;
+  });
+  return timerCommand;
+}
 
 /**
  * Apply a new interval. Pass null to stop the timer entirely. Pass a
@@ -54,19 +71,10 @@ export async function applyIntervalChange(intervalMinutes: number | null): Promi
     currentIntervalMinutes = intervalMinutes;
     return;
   }
-  if (intervalMinutes === currentIntervalMinutes) {
-    return;
-  }
-  currentIntervalMinutes = intervalMinutes;
   try {
-    if (intervalMinutes === null || intervalMinutes <= 0) {
-      await invoke("stop_backup_scheduler");
-      return;
-    }
-    await invoke("start_backup_scheduler", { intervalMinutes });
+    await updateNativeTimer(intervalMinutes);
   } catch (err) {
     logger.warn("[backup.scheduler] Tauri command failed:", err);
-    currentIntervalMinutes = null; // back to "unknown" so a retry is possible
     throw err;
   }
 }
@@ -77,33 +85,38 @@ export async function applyIntervalChange(intervalMinutes: number | null): Promi
  */
 export async function ensureTickListenerStarted(): Promise<void> {
   if (isWebRuntime()) return;
-  if (tickUnlisten) {
-    await tickUnlisten();
-    tickUnlisten = null;
-  }
-  tickUnlisten = await listen("teledrive://backup-tick", async () => {
-    await onTick();
+  const generation = ++tickListenerGeneration;
+  const previous = tickUnlisten;
+  tickUnlisten = null;
+  if (previous) await previous();
+  if (generation !== tickListenerGeneration) return;
+  const unlisten = await listen("teledrive://backup-tick", async () => {
+    if (generation === tickListenerGeneration) await onTick();
   });
+  // FIX: A listener that resolves after cleanup must not replace the active one.
+  if (generation !== tickListenerGeneration) {
+    await unlisten();
+    return;
+  }
+  tickUnlisten = unlisten;
 }
 
 /**
  * Stop listening for tick events and stop the Rust timer. Used by logout.
  */
 export async function stopBackupSchedule(): Promise<void> {
-  if (tickUnlisten) {
-    await tickUnlisten();
-    tickUnlisten = null;
-  }
+  tickListenerGeneration++;
+  const unlisten = tickUnlisten;
+  tickUnlisten = null;
   if (isWebRuntime()) {
     currentIntervalMinutes = null;
     return;
   }
   try {
-    await invoke("stop_backup_scheduler");
+    await Promise.all([unlisten?.(), updateNativeTimer(null, true)]);
   } catch (err) {
     logger.warn("[backup.scheduler] stop_backup_scheduler failed:", err);
   }
-  currentIntervalMinutes = null;
 }
 
 /**
@@ -158,11 +171,14 @@ export async function loadBackupLastRun(): Promise<BackupLastRun | null> {
  */
 export async function checkDueBackup(): Promise<boolean> {
   if (isBackupRunning()) return false;
+  const auth = useAuthStore.getState();
+  if (!auth.isAuthenticated) return false;
   const interval =
     useLicenseStore.getState().license?.scheduledBackupIntervalMinutes ?? null;
   const folders = useLicenseStore.getState().backupFolders;
   if (!interval || interval <= 0 || !folders.paths?.length) return false;
   if (!isIndexReady()) return false;
+  const scheduleEnabledAt = getBackupScheduleEnabledAt();
 
   const channelId = await resolveChannelId();
   if (!channelId) return false;
@@ -175,10 +191,19 @@ export async function checkDueBackup(): Promise<boolean> {
     return false;
   }
 
+  // FIX: A manifest read must not start a backup for a changed session or schedule.
+  const currentAuth = useAuthStore.getState();
+  const currentLicense = useLicenseStore.getState();
+  if (!currentAuth.isAuthenticated || currentAuth.phoneNumber !== auth.phoneNumber ||
+      currentAuth.sessionString !== auth.sessionString ||
+      currentLicense.license?.scheduledBackupIntervalMinutes !== interval ||
+      currentLicense.backupFolders !== folders || getBackupScheduleEnabledAt() !== scheduleEnabledAt ||
+      !isIndexReady() || isBackupRunning()) return false;
+
   const due = isBackupDue({
     now: Date.now(),
     ...state,
-    scheduleEnabledAt: getBackupScheduleEnabledAt(),
+    scheduleEnabledAt,
     intervalMinutes: interval,
   });
   if (!due) return false;

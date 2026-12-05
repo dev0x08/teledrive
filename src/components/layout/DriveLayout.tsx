@@ -4,6 +4,7 @@ import { Outlet, Link, useNavigate, useLocation } from "react-router-dom";
 import { logger } from "@/lib/logger";
 import React, { useEffect, useMemo, useState, useRef, useCallback } from "react";
 import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
 import {
   HardDrive,
   Clock,
@@ -381,9 +382,14 @@ export default function DriveLayout() {
     setIsDragging(false);
     dragCounter.current = 0;
 
-    // Capture webkitGetAsEntry synchronously before any await clears DataTransferItemList.
-    const dropPromise = collectDroppedFilesAndFolders(e.dataTransfer);
-    const { files: droppedFiles, emptyFolderPaths } = await dropPromise;
+    // FIX: Report read failures before creating folders or queueing uploads.
+    const dropped = await collectDroppedFilesAndFolders(e.dataTransfer).catch((err) => {
+      logger.warn("[DnD] Failed to read dropped files:", err);
+      toast.error(t("dropOverlay.readFailed"));
+      return null;
+    });
+    if (!dropped) return;
+    const { files: droppedFiles, emptyFolderPaths } = dropped;
 
     if (emptyFolderPaths.length > 0) {
       await ensureDroppedEmptyFolders(emptyFolderPaths).catch((err) => {

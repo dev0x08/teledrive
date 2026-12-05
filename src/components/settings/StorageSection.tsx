@@ -5,8 +5,9 @@ import { useTranslation } from "react-i18next";
 import { useFileStore } from "@/stores/fileStore";
 import { useUIStore, type SyncIntervalMs } from "@/stores/uiStore";
 import { loadIndexOutcome } from "@/lib/storage/metadataStore";
-import { runSyncTickOnce } from "@/lib/sync/remoteSync";
+import { readLastSync, runSyncTickOnce, useSyncStatus } from "@/lib/sync/remoteSync";
 import { retryIndexDiscovery } from "@/lib/telegram/bootstrap";
+import { getStorageChannelId } from "@/lib/telegram/channelManager";
 import { useRecoveryStore } from "@/stores/recoveryStore";
 import { getSecret, VAULT_KEY_CHANNEL_ID, channelIdKey } from "@/lib/secure/vault";
 import { useAuthStore } from "@/stores/authStore";
@@ -39,6 +40,7 @@ export default function StorageSection() {
     (state) => state.indexQueueRetryInSec
   );
   const phoneNumber = useAuthStore((state) => state.phoneNumber);
+  const syncBusy = useSyncStatus((state) => state.busy && state.account === phoneNumber);
   const syncIntervalMs = useUIStore((state) => state.syncIntervalMs);
   const setSyncIntervalMs = useUIStore((state) => state.setSyncIntervalMs);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -105,26 +107,32 @@ export default function StorageSection() {
   }, [openRecovery, phoneNumber, t]);
 
   const handleSyncNow = useCallback(async () => {
+    const auth = useAuthStore.getState();
+    if (!auth.isAuthenticated || auth.phoneNumber !== phoneNumber) return;
+    const isCurrentSession = () => {
+      const current = useAuthStore.getState();
+      return current.isAuthenticated && current.phoneNumber === phoneNumber && current.sessionString === auth.sessionString;
+    };
     setIsSyncingNow(true);
     try {
-      let channelId: string | null = null;
-      if (phoneNumber) {
-        channelId = await getSecret(channelIdKey(phoneNumber));
-      }
-      if (!channelId) {
-        channelId = await getSecret(VAULT_KEY_CHANNEL_ID);
-      }
+      const channelId = await getStorageChannelId(phoneNumber);
+      if (!isCurrentSession()) return;
       if (!channelId) {
         toast.error(t("storage.toasts.channelNotInitialised"));
         return;
       }
+      const before = useSyncStatus.getState();
+      const lastSuccess = Math.max(readLastSync(phoneNumber), before.account === phoneNumber ? before.lastSuccess : 0);
       const changed = await runSyncTickOnce(channelId);
-      toast.success(
-        changed
-          ? t("storage.sync.syncedChanges")
-          : t("storage.sync.upToDate"),
-      );
+      if (!isCurrentSession()) return;
+      const after = useSyncStatus.getState();
+      // FIX: A skipped tick also returns false, so check whether it actually completed.
+      if (changed) toast.success(t("storage.sync.syncedChanges"));
+      else if (after.account === phoneNumber && after.lastSuccess > lastSuccess) {
+        toast.info(t("storage.sync.upToDate"));
+      } else toast.info(t("account.profile.syncDeferred"));
     } catch (err: unknown) {
+      if (!isCurrentSession()) return;
       logger.error("[StorageSection] Manual sync failed:", err);
       toast.error(
         err instanceof Error
@@ -142,11 +150,11 @@ export default function StorageSection() {
     { icon: Folder, label: t("storage.compact.folders"), count: activeFolders.length, color: "text-amber-600 dark:text-amber-400" },
     { icon: Trash2, label: t("storage.compact.trash"), count: trashedItems.length, color: "text-rose-600 dark:text-rose-400" },
   ];
+  // FIX: Match the intervals supported by the store and Telegram account settings.
   const intervals: {value: SyncIntervalMs; label: string}[] = [
-    {value: 15000, label: t("storage.sync.every15s")},
-    {value: 30000, label: t("storage.compact.defaultInterval")},
-    {value: 60000, label: t("storage.sync.every60s")},
     {value: 300000, label: t("storage.sync.every5m")},
+    {value: 600000, label: t("account.profile.minutes", { count: 10 })},
+    {value: 1800000, label: t("account.profile.minutes", { count: 30 })},
     {value: 0, label: t("storage.sync.manual")},
   ];
   return (
@@ -179,7 +187,7 @@ export default function StorageSection() {
             <div className="size-9 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0"><Radio className="size-4"/></div>
             <h3 className="font-semibold text-sm">{t("storage.compact.sync")}</h3>
           </div>
-          <Button variant="outline" size="sm" disabled={busy} onClick={handleSyncNow} className="rounded-xl min-h-9 gap-1.5 shrink-0">
+          <Button variant="outline" size="sm" disabled={busy || syncBusy} onClick={handleSyncNow} className="rounded-xl min-h-9 gap-1.5 shrink-0">
             <RefreshCw className={isSyncingNow?"size-4 animate-spin":"size-4"}/>{t("storage.sync.syncNow")}
           </Button>
         </div>

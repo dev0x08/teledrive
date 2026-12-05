@@ -186,14 +186,21 @@ export async function labelKnownCache(account:string){
  if(labels.length)await invoke("label_media_cache",{account:cacheAccount(account),labels:labels.slice(0,5000)});
 }
 export async function removeCachedMedia(account:string,kinds:string[],retention?:CacheRetention){
- if(maintaining||useAuthStore.getState().phoneNumber!==account)throw Error("Cache busy");
+ const session=useAuthStore.getState().sessionString;
+ const canRemove=()=>{
+  const auth=useAuthStore.getState();
+  return auth.phoneNumber===account&&auth.sessionString===session&&!useAppLockStore.getState().isLocked&&
+   (typeof document==="undefined"||!document.hidden);
+ };
+ if(maintaining||!canRemove())throw Error("Cache unavailable");
  maintaining=true;endLong();
  running?.abort();
  try{
   await activeJob?.catch(()=>{});
-  if(useAuthStore.getState().phoneNumber!==account)throw Error("Account changed");
+  if(!canRemove())throw Error("Cache unavailable");
   await labelKnownCache(account);
-  if(useAuthStore.getState().phoneNumber!==account)throw Error("Account changed");
+  // FIX: Revalidate the session and lock after waiting for maintenance work.
+  if(!canRemove())throw Error("Cache unavailable");
   const removed=await invoke<string[]>("remove_media_cache",{account:cacheAccount(account),kinds,savedDays:retention?.saved??null,channelDays:retention?.channel??null});
   const keys=new Set(removed),q=read(account);
   // Preserve the deletion across automatic queue restores. An explicit download can refill it.
@@ -202,9 +209,9 @@ export async function removeCachedMedia(account:string,kinds:string[],retention?
     Object.assign(j,{next:0,done:false,evicted:true,refill:false});
    }
   }
-  save(account,q);update(account,q);
-  useMediaPrefetch.setState({blocked:false});
- }finally{maintaining=false;verifyRequested=true;if(useAuthStore.getState().phoneNumber===account)update(account); }
+  save(account,q);
+  if(canRemove())useMediaPrefetch.setState({blocked:false});
+ }finally{maintaining=false;verifyRequested=true;if(canRemove())update(account); }
 }
 let lastPruneAccount="",lastPrune=0;
 async function pruneIfDue(){

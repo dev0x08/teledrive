@@ -42,6 +42,7 @@ function CachePanel({account}:{account:string}){
  const [cache,setCache]=useState<BrowserCache|null>(null);
  const [source,setSource]=useState("*");
  const [breakdown,setBreakdown]=useState<Breakdown|null>(null);
+ const [breakdownFailed,setBreakdownFailed]=useState(false);
  const [selected,setSelected]=useState<Kind[]>(categories.map(c=>c.id));
  const [retention,setRetention]=useState<CacheRetention>(()=>readCacheRetention(account));
  const bytes=breakdown?categories.reduce((n,c)=>n+breakdown[c.id],0):null;
@@ -68,11 +69,14 @@ function CachePanel({account}:{account:string}){
  const changeBudget=(value:string)=>{const gb=Number(value);if(safe()&&CACHE_BUDGETS.some(v=>v===gb)&&gb!==budget)setBudgetRequest(gb);};
  const confirmBudget=()=>{const gb=budgetRequest;setBudgetRequest(null);if(gb===null||!safe())return;try{setMediaBudget(account,gb);setBudget(gb);if(!useMediaPrefetch.getState().paused)resumeMediaPrefetch();}catch{toast.error(t("storage.autoDownload.saveFailed"));}};
  useEffect(()=>{let alive=true;void loadBrowserCache(account).then(c=>{if(alive){setCache(c);setSource(c.selected&&Object.values(c.scans).some(scan=>scan.entries.some(e=>e.channelId===c.selected))?c.selected:"*");}});return()=>{alive=false;};},[account]);
- useEffect(()=>{let alive=true;let pending=false;
- const update=async()=>{if(pending)return;pending=true;try{const n=await invoke<Breakdown>("media_cache_breakdown",{account:cacheAccount(account)});if(alive)setBreakdown(n);}catch{}finally{pending=false;}};
+ useEffect(()=>{if(clearing)return;let alive=true;let pending=false;
+ const update=async()=>{if(!alive||pending)return;pending=true;try{
+  const n=await invoke<Breakdown>("media_cache_breakdown",{account:cacheAccount(account)});
+  if(alive){setBreakdown(n);setBreakdownFailed(false);}
+ }catch{if(alive){setBreakdown(null);setBreakdownFailed(true);}}finally{pending=false;}};
  void labelKnownCache(account).catch(()=>{}).then(update);
  const timer=setInterval(()=>void update(),5000);return()=>{alive=false;clearInterval(timer);};
- },[account,refresh]);
+ },[account,refresh,clearing]);
  const options=useMemo(()=>{
   const ids=new Set(Object.values(cache?.scans??{}).flatMap(s=>s.entries.map(e=>e.channelId)));
   return [{value:"*",label:t("storage.compact.cacheAllSources")},...[...ids].map(id=>({value:id,label:id==="me"?t("drive:channels.savedMessages"):cache?.channels.find(c=>c.id===id)?.title??id}))];
@@ -112,9 +116,11 @@ function CachePanel({account}:{account:string}){
  clearBusy.current=true;setClearing(true);
  try{
   closeMedia();await removeCachedMedia(account,request.kinds);
-  setBreakdown(await invoke<Breakdown>("media_cache_breakdown",{account:cacheAccount(account)}));
- }catch{toast.error(t("storage.compact.clearMediaFailed"));}
- finally{clearBusy.current=false;setClearing(false);setRefresh(v=>v+1);}
+ }catch{if(safe())toast.error(t("storage.compact.clearMediaFailed"));}
+ finally{
+  // FIX: Refresh from one reader after removal so an earlier poll cannot overwrite the result.
+  setBreakdown(null);clearBusy.current=false;setClearing(false);setRefresh(v=>v+1);
+ }
  };
  const hasPending=progress.finished<progress.files;
  const stopped=progress.paused;
@@ -122,6 +128,7 @@ function CachePanel({account}:{account:string}){
  const progressText=progress.paused?(progress.running?"storage.cacheUsage.stopping":"storage.cacheUsage.paused"):disabledByPolicy?"storage.cacheUsage.autoOff":progress.running?"drive:media.prefetchRunning":hasPending&&!progress.networkEligible?"storage.cacheUsage.waitNetwork":progress.blocked&&hasPending?"storage.cacheUsage.retrying":progress.files>0&&!hasPending?"storage.cacheUsage.completed":progress.files===0?"storage.cacheUsage.noPending":"drive:media.prefetchProgress";
  return <section className="rounded-2xl border border-border bg-card p-3 space-y-3">
   <div className="flex items-center justify-between"><h3 className="text-sm font-semibold">{t("storage.cacheUsage.title")}</h3><Button variant="ghost" size="icon" aria-label={t("storage.recalculate")} onClick={()=>setRefresh(v=>v+1)} disabled={clearing}><RefreshCw className="size-4"/></Button></div>
+  {breakdownFailed&&<p role="status" className="text-xs text-destructive">{t("storage.cacheUsage.readFailed")}</p>}
   <div className="flex flex-col items-center py-3 gap-3">
    <div role="img" aria-label={t("storage.cacheUsage.chart",{size:bytes===null?"—":format(bytes)})} className="relative size-[180px] rounded-full bg-muted flex items-center justify-center" style={{background:gradient?"conic-gradient("+gradient+")":"transparent"}}>
     <div className="size-[108px] rounded-full bg-card flex flex-col items-center justify-center"><span className="text-xl font-semibold tabular-nums">{bytes===null?"—":format(bytes)}</span><span className="text-[10px] text-muted-foreground">{t("storage.cacheUsage.cached")}</span></div>

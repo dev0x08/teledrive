@@ -35,7 +35,8 @@
   },
   "dropOverlay": {
     "title": "Thả tệp để tải lên Drive của tôi",
-    "description": "Thả tay để bắt đầu tải lên ngay"
+    "description": "Thả tay để bắt đầu tải lên ngay",
+    "readFailed": "Không đọc được tệp hoặc thư mục vừa thả. Vui lòng thử lại."
   },
   "offlineBanner": "Bạn đang ngoại tuyến. Một số tính năng có thể không khả dụng.",
   "shortcuts": {
