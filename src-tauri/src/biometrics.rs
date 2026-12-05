@@ -9,7 +9,7 @@ pub struct BiometricInfo {
 #[cfg(target_os = "ios")]
 extern "C" {
     fn teledrive_can_authenticate_biometrics(out_biometry_type: *mut i32) -> bool;
-    fn teledrive_authenticate_device_owner(reason_utf8: *const std::os::raw::c_char, biometrics_only: bool) -> bool;
+    fn teledrive_authenticate_device_owner(reason_utf8: *const std::os::raw::c_char, biometrics_only: bool, passcode_only: bool) -> bool;
 }
 
 #[tauri::command]
@@ -46,7 +46,7 @@ pub async fn check_biometrics_available() -> Result<BiometricInfo, String> {
 }
 
 #[tauri::command]
-pub async fn authenticate_device_owner(reason: Option<String>, biometrics_only: Option<bool>) -> Result<bool, String> {
+pub async fn authenticate_device_owner(reason: Option<String>, biometrics_only: Option<bool>, passcode_only: Option<bool>) -> Result<bool, String> {
     #[cfg(target_os = "ios")]
     {
         let reason_str = reason.unwrap_or_else(|| "Unlock TeleDrive".to_string());
@@ -54,7 +54,7 @@ pub async fn authenticate_device_owner(reason: Option<String>, biometrics_only: 
             .map_err(|e| format!("Invalid UTF-8 in reason: {e}"))?;
 
         let success = tauri::async_runtime::spawn_blocking(move || {
-            unsafe { teledrive_authenticate_device_owner(c_reason.as_ptr(), biometrics_only.unwrap_or(false)) }
+            unsafe { teledrive_authenticate_device_owner(c_reason.as_ptr(), biometrics_only.unwrap_or(false), passcode_only.unwrap_or(false)) }
         })
         .await
         .map_err(|e| format!("Task join error: {e}"))?;
@@ -64,7 +64,7 @@ pub async fn authenticate_device_owner(reason: Option<String>, biometrics_only: 
 
     #[cfg(not(target_os = "ios"))]
     {
-        let _ = (reason, biometrics_only);
+        let _ = (reason, biometrics_only, passcode_only);
         Ok(false)
     }
 }
