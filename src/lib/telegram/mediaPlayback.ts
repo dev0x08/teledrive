@@ -123,6 +123,7 @@ export function playMedia(file:TeleFile,verifiedCacheKey?:string){
    const channel=new Channel<Request>();
    channel.onmessage=async({requestId,offset,length})=>{
     let result=new Uint8Array(0);
+    let failure:string|undefined;
     try{
      if(!valid()||!Number.isSafeInteger(offset)||!Number.isSafeInteger(length)||offset<0||length<1||length>BLOCK||offset+length>total)throw Error("Invalid media range");
      result=new Uint8Array(length);
@@ -133,8 +134,9 @@ export function playMedia(file:TeleFile,verifiedCacheKey?:string){
       result.set(block.subarray(within,within+n),at);at+=n;
      }
      if(!valid())result=new Uint8Array(0);
-    }catch(err){result=new Uint8Array(0);if(valid()){useMediaPlayback.setState({error:true,errorMessage:err instanceof Error?err.message:undefined,loading:false,playing:false});}}
+    }catch(err){result=new Uint8Array(0);if(valid())failure=err instanceof Error?err.message:String(err);}
     try{await invoke("respond_media_part",result,{headers:{"x-media-token":token,"x-media-request":requestId}});}catch{/* Session closed */}
+    if(failure&&valid()){dispose();useMediaPlayback.setState({error:true,errorMessage:failure,loading:false,playing:false,url:null,nativeToken:null});}
    };
    const useDisk=state.diskEnabled&&diskKey;
    const url=await invoke<string>("start_media_stream",{token,size:total,mime,onPart:channel,cacheAccount:useDisk?cacheAccount(state.account):null,cacheKey:useDisk?diskKey:null});
