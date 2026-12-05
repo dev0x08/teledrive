@@ -16,8 +16,8 @@ import type { TeleFile } from "@/lib/types";
 
 const BLOCK=512*1024;
 type Request={requestId:string;offset:number;length:number};
-type State={file:TeleFile|null;kind:"audio"|"video";url:string|null;loading:boolean;error:boolean;errorMessage?:string;expanded:boolean;playing:boolean;time:number;duration:number;rate:number;volume:number;toggleRequest:number;nativeToken:string|null};
-const initial:State={file:null,kind:"audio",url:null,loading:false,error:false,errorMessage:undefined,expanded:false,playing:false,time:0,duration:0,rate:1,volume:1,toggleRequest:0,nativeToken:null};
+type State={file:TeleFile|null;kind:"audio"|"video";url:string|null;loading:boolean;error:boolean;errorMessage?:string;expanded:boolean;playing:boolean;time:number;duration:number;rate:number;volume:number;buffered:number;localComplete:boolean;toggleRequest:number;nativeToken:string|null};
+const initial:State={file:null,kind:"audio",url:null,loading:false,error:false,errorMessage:undefined,expanded:false,playing:false,time:0,duration:0,rate:1,volume:1,buffered:0,localComplete:false,toggleRequest:0,nativeToken:null};
 export const useMediaPlayback=create<State>(()=>initial);
 let generation=0;
 let active:{token:string;abort:AbortController;account:string;session:string|null;file:TeleFile;native:boolean;diskEnabled:boolean}|null=null;
@@ -142,15 +142,15 @@ export function playMedia(file:TeleFile,verifiedCacheKey?:string){
    const url=await invoke<string>("start_media_stream",{token,size:total,mime,onPart:channel,cacheAccount:useDisk?cacheAccount(state.account):null,cacheKey:useDisk?diskKey:null});
    if(!valid()){void invoke("stop_media_stream",{token}).catch(()=>{});return;}
    if(state.native){
-    const status=await invoke<NativeAudioStatus>("native_audio_action",{token,action:"start",url,title:file.name});
+    const status=await invoke<NativeAudioStatus>("native_audio_action",{token,action:"start",url,title:file.name,value:localKey?1:0});
     if(!valid()){void invoke("native_audio_action",{token,action:"stop"}).catch(()=>{});void invoke("stop_media_stream",{token}).catch(()=>{});return;}
-    useMediaPlayback.setState({...status,nativeToken:token,url});
-   }else useMediaPlayback.setState({url,loading:false});
+    useMediaPlayback.setState({...status,nativeToken:token,url,localComplete:Boolean(localKey)});
+   }else useMediaPlayback.setState({url,loading:true,localComplete:Boolean(localKey)});
   }catch(err){if(valid()){dispose();useMediaPlayback.setState({loading:false,error:true,errorMessage:err instanceof Error?err.message:undefined,playing:false});}}
  });
  return true;
 }
-type NativeAudioStatus=Pick<State,"time"|"duration"|"rate"|"volume"|"playing"|"loading"|"error">;
+type NativeAudioStatus=Pick<State,"time"|"duration"|"rate"|"volume"|"buffered"|"playing"|"loading"|"error">;
 export async function nativeAudioAction(token:string,action:"toggle"|"seek"|"rate"|"volume"|"status",value?:number){
  if(active?.token!==token||!allowed(active))return;
  try{
