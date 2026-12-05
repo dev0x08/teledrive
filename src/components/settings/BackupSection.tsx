@@ -35,12 +35,18 @@ import { useNavigate } from "react-router-dom";
 import { onManifestCorruptChange, rebuildManifest } from "@/lib/backup/manifest";
 import { formatClock, formatRemaining, useNow } from "@/lib/backup/waitFormat";
 import { isWebRuntime } from "@/lib/runtime/bridge";
+import { isIOSBackup,PHOTO_ROOT,VIDEO_ROOT,isPhotoRoot,photoPermission,pickIOSBackupFolder,forgetIOSBackupFolder,iosBackupSession,type PhotoPermission } from "@/lib/backup/iosSources";
+import { useLicenseStore } from "@/stores/licenseStore";
+import { useEncryptionStore } from "@/lib/secure/e2ee";
+import { useAuthStore } from "@/stores/authStore";
+import { Image,Video,Wifi } from "lucide-react";
 const INTERVAL_PRESETS: Array<{
   value: string;
   labelKey: string;
   minutes: number | null;
 }> = [
   { value: "off", labelKey: "backup.cadence.off", minutes: null },
+  { value: "1h", labelKey: "backup.ios.every1h", minutes: 60 },
   { value: "6h", labelKey: "backup.cadence.every6h", minutes: 360 },
   { value: "12h", labelKey: "backup.cadence.every12h", minutes: 720 },
   { value: "24h", labelKey: "backup.cadence.every24h", minutes: 1440 },
@@ -128,6 +134,48 @@ export default function BackupSection() {
   const [pendingInterval, setPendingInterval] = useState<string | null>(null);
   const [excludesOpen, setExcludesOpen] = useState(false);
   const isRunning = scheduleIsRunning || runnerIsRunning;
+  const ios=isIOSBackup();
+  const account=useAuthStore(s=>s.phoneNumber);
+  const encryptionReady=useEncryptionStore(s=>Boolean(s.configured&&s.masterKey&&s.config));
+  const setFolders=useLicenseStore(s=>s.setProBackupFolders);
+  const [permission,setPermission]=useState<PhotoPermission>("notDetermined");
+  const [sourceBusy,setSourceBusy]=useState(false);
+  const folderPaths=paths.filter(p=>!isPhotoRoot(p));
+  useEffect(()=>{
+    if(!ios||!account)return;
+    let alive=true;
+    const refresh=()=>{if(!document.hidden)void photoPermission().then(p=>{if(alive)setPermission(p);}).catch(()=>{});};
+    refresh();document.addEventListener("visibilitychange",refresh);
+    return()=>{alive=false;document.removeEventListener("visibilitychange",refresh);};
+  },[ios,account]);
+  async function changeSource(root:string){
+    if(sourceBusy||isRunning)return;
+    setSourceBusy(true);
+    try{
+      const session=iosBackupSession();
+      if(paths.includes(root)){await setFolders({paths:paths.filter(p=>p!==root),excludes});return;}
+      const p=await photoPermission(true);setPermission(p);
+      if(p!=="authorized"&&p!=="limited"){toast.error(t("backup.ios.permissionDenied"));return;}
+      if(session.valid())await setFolders({paths:[...paths,root],excludes});
+    }catch(err){toast.error(err instanceof Error?err.message:String(err));}finally{setSourceBusy(false);}
+  }
+  async function chooseFolder(){
+    if(sourceBusy||isRunning||folderPaths.length>=MAX_FOLDERS)return;
+    setSourceBusy(true);
+    try{
+      const session=iosBackupSession(),path=await pickIOSBackupFolder();
+      if(path&&session.valid()&&!paths.includes(path))await setFolders({paths:[...paths,path],excludes});
+    }catch(err){toast.error(err instanceof Error?err.message:String(err));}finally{setSourceBusy(false);}
+  }
+  async function removeSource(path:string){
+    if(sourceBusy||isRunning)return;
+    if(!ios){removeFolder(path);return;}
+    setSourceBusy(true);
+    try{
+      const session=iosBackupSession();await forgetIOSBackupFolder(path);
+      if(session.valid())await setFolders({paths:paths.filter(p=>p!==path),excludes});
+    }catch(err){toast.error(err instanceof Error?err.message:String(err));}finally{setSourceBusy(false);}
+  }
 
   const currentPreset =
     INTERVAL_PRESETS.find((p) => p.minutes === intervalMinutes)?.value ?? "off";
@@ -178,12 +226,22 @@ export default function BackupSection() {
 
   return (
     <div className="space-y-3 select-none max-w-xl mx-auto">
-      <p className="px-1 text-xs leading-relaxed text-muted-foreground">{t("backup.compact.intro")}</p>
+      <p className="px-1 text-xs leading-relaxed text-muted-foreground">{t(ios?"backup.ios.intro":"backup.compact.intro")}</p>
         <div className="rounded-xl border border-sky-500/15 bg-sky-500/5 p-3 flex items-start gap-2">
           <Shield className="size-4 text-sky-600 dark:text-sky-300 shrink-0 mt-0.5"/>
-          <p className="text-xs leading-relaxed text-muted-foreground">{t("backup.compact.iosNotice")}</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">{t(ios?"backup.ios.scopeNotice":"backup.compact.iosNotice")}</p>
         </div>
 
+      {ios&&<section className="rounded-2xl border border-border bg-card p-3 space-y-2">
+        <h4 className="text-sm font-semibold">{t("backup.ios.library")}</h4>
+        {([{root:PHOTO_ROOT,Icon:Image,key:"photos"},{root:VIDEO_ROOT,Icon:Video,key:"videos"}] as const).map(({root,Icon,key})=><button type="button" key={root} role="switch" aria-checked={paths.includes(root)} disabled={isRunning||sourceBusy} onClick={()=>void changeSource(root)} className="flex min-h-[50px] items-center gap-3 w-full text-left"><Icon className="size-5 text-blue-500"/><span className="flex-1 text-sm">{t("backup.ios."+key)}</span><span className={cn("relative w-12 h-7 shrink-0 rounded-full",paths.includes(root)?"bg-emerald-500":"bg-muted-foreground/40")}><span className={cn("absolute left-1 top-1 size-5 rounded-full bg-white transition-transform",paths.includes(root)&&"translate-x-5")}/></span></button>)}
+        {permission==="limited"&&<p className="text-xs text-amber-600">{t("backup.ios.limited")}</p>}
+        {permission==="denied"&&<p className="text-xs text-destructive">{t("backup.ios.permissionDenied")}</p>}
+      </section>}
+      {ios&&<section className="rounded-2xl border border-border bg-card p-3 space-y-2">
+        <div className="flex items-center gap-3 min-h-10"><Wifi className="size-5 text-blue-500"/><span className="flex-1 text-sm">{t("backup.ios.wifiOnly")}</span></div>
+        <div className="flex items-center gap-3 min-h-10 border-t pt-2"><Shield className="size-5 text-blue-500"/><span className="flex-1 text-sm">{t(encryptionReady?"backup.ios.encryptionReady":"backup.ios.encryptionRequired")}</span></div>
+      </section>}
       {/* Source folders Card */}
       <div
         id="backup-folders"
@@ -198,7 +256,7 @@ export default function BackupSection() {
                 {t("backup.folders.title")}
               </h4>
               <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#060709] border border-transparent dark:border-white/[0.06] text-[#444746] dark:text-[#C4C7C5]">
-                {paths.length}/{MAX_FOLDERS}
+                {folderPaths.length}/{MAX_FOLDERS}
               </span>
               {isSaving && (
                 <span className="text-[11px] text-[#747775] italic">
@@ -209,13 +267,13 @@ export default function BackupSection() {
             <p className="text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
               {t("backup.compact.foldersHint")}
             </p>
-            {paths.length === 0 ? (
+            {folderPaths.length === 0 ? (
               <p className="text-xs text-[#747775] italic py-1">
                 {t("backup.compact.emptyFolders")}
               </p>
             ) : (
               <ul className="space-y-2">
-                {paths.map((p) => (
+                {folderPaths.map((p) => (
                   <li
                     key={p}
                     className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#060709] border border-slate-200/70 dark:border-white/[0.06] text-xs"
@@ -229,7 +287,7 @@ export default function BackupSection() {
                     </span>
                     <button
                       type="button"
-                      onClick={() => removeFolder(p)}
+                      disabled={isRunning||sourceBusy} onClick={() => void removeSource(p)}
                       className="h-6 w-6 rounded-full hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center text-[#747775] hover:text-rose-600 transition-colors"
                       aria-label={t("backup.remove", { item: p })}
                     >
@@ -239,7 +297,7 @@ export default function BackupSection() {
                 ))}
               </ul>
             )}
-
+            {ios&&<Button type="button" variant="outline" className="w-full min-h-11" disabled={isRunning||sourceBusy||folderPaths.length>=MAX_FOLDERS} onClick={()=>void chooseFolder()}><Plus className="size-4"/>{t("backup.ios.chooseFolder")}</Button>}
           </div>
         </div>
       </div>
@@ -509,7 +567,7 @@ export default function BackupSection() {
               variant="outline"
               className="flex-1 rounded-xl min-h-11 text-sm font-semibold bg-[#1677ed] hover:bg-[#1066d4] text-white hover:text-white border-0 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
               onClick={handleRunNow}
-              disabled={isRunning || paths.length === 0 || isWebRuntime()}
+              disabled={isRunning || sourceBusy || paths.length === 0 || isWebRuntime() || (ios&&!encryptionReady)}
             >
               {isRunning ? (
                 <>
