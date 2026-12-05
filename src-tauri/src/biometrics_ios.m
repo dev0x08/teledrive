@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <LocalAuthentication/LocalAuthentication.h>
+#import <Security/Security.h>
 
 bool teledrive_can_authenticate_biometrics(int *out_biometry_type) {
     @autoreleasepool {
@@ -14,7 +15,7 @@ bool teledrive_can_authenticate_biometrics(int *out_biometry_type) {
     }
 }
 
-bool teledrive_authenticate_device_owner(const char *reason_utf8, bool biometrics_only) {
+bool teledrive_authenticate_device_owner(const char *reason_utf8, bool biometrics_only, bool passcode_only) {
     @autoreleasepool {
         LAContext *context = [[LAContext alloc] init];
         NSString *reason = reason_utf8 ? [NSString stringWithUTF8String:reason_utf8] : @"Unlock TeleDrive";
@@ -27,12 +28,22 @@ bool teledrive_authenticate_device_owner(const char *reason_utf8, bool biometric
             context.localizedFallbackTitle = @"";
             if (![context canEvaluatePolicy:policy error:nil]) return false;
         }
-        [context evaluatePolicy:policy
-                localizedReason:reason
-                          reply:^(BOOL success, __unused NSError *error) {
+        void (^reply)(BOOL,NSError *) = ^(BOOL success, __unused NSError *error) {
             authSuccess = success;
             dispatch_semaphore_signal(sem);
-        }];
+        };
+        if (passcode_only) {
+            // A devicePasscode access-control constraint excludes Face ID/Touch ID.
+            SecAccessControlRef constraint = SecAccessControlCreateWithFlags(
+                kCFAllocatorDefault, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
+                kSecAccessControlDevicePasscode, NULL);
+            if (!constraint) return false;
+            [context evaluateAccessControl:constraint operation:LAAccessControlOperationUseItem
+                          localizedReason:reason reply:reply];
+            CFRelease(constraint);
+        } else {
+            [context evaluatePolicy:policy localizedReason:reason reply:reply];
+        }
         
         // Wait for user to interact with the biometric or password prompt
         dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
