@@ -324,6 +324,7 @@
     "speed": "Tốc độ phát",
     "systemVolume": "Điều chỉnh âm lượng bằng nút iPhone",
     "fillScreen": "Lấp đầy",
-    "fitScreen": "Vừa màn hình"
+    "fitScreen": "Vừa màn hình",
+    "exitFullscreen": "Thoát toàn màn hình"
   }
 }
