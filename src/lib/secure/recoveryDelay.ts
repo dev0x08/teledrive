@@ -16,7 +16,7 @@ const methods:DelayMethod[]=["device_passcode","telegram"];
 const digest=(s:string)=>bytesToHex(sha256(new TextEncoder().encode(s)));
 const keyFor=(phone:string)=>digest("td-pin-recovery:"+phone.replace(/\D/g,""));
 export function recoveryLockId(config:StoredAppLockConfig){
- return digest(JSON.stringify([config.mode,config.saltB64??null,config.canaryCiphertextB64??null,config.mode==="device_biometric"?config.updatedAt:null]));
+ return digest(JSON.stringify([config.mode,config.saltB64??null,config.canaryCiphertextB64??null,config.recoveryEpoch??null,config.mode==="device_biometric"?config.updatedAt:null]));
 }
 function ios(){return isTauriRuntime()&&getPlatform()==="ios";}
 let queue:Promise<unknown>=Promise.resolve();
