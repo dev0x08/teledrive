@@ -689,6 +689,7 @@
     "mediaLimitHint": "Streaming cache and offline files",
     "retentionHint": "Automatically remove unused temporary data",
     "neverExpire": "No time limit",
-    "overBudget": "Over the limit. Offline files are retained; free up space to save more."
+    "overBudget": "Over the limit. Offline files are retained; free up space to save more.",
+    "thumbTotalHint": "Total thumbnail storage for this account, not a per-image limit."
   }
 }
