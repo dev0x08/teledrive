@@ -34,6 +34,7 @@ export interface ManifestEntryV2 {
   enc?: TeleFileEncryption;
   /** Original bytes were downloaded, decrypted, and hashed after upload. */
   verifiedAt?: number;
+  verifiedMedia?: Record<string,string>;
   sourceMissing?: boolean;
   /** Superseded uploads waiting to be deleted from the channel. */
   previousMessageIds?: number[];
