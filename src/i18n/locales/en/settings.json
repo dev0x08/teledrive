@@ -650,5 +650,30 @@
       "en": "English"
     },
     "appLock": "App lock"
+  },
+  "cacheV2": {
+    "usage": "Cache usage",
+    "thumb": "Thumbnail cache",
+    "offline": "Offline files",
+    "streaming": "Streaming",
+    "limits": "Cache limits",
+    "clear": "Clear cache",
+    "temporary": "Streaming cache",
+    "used": "Used storage",
+    "readFailed": "Unable to read cache usage.",
+    "failed": "Unable to complete the action.",
+    "confirmClear": "Only removes local data, not original Telegram files.",
+    "removeFile": "Remove offline file",
+    "budgetConfirm": "Change storage limit to",
+    "thumbHint": "Only loads thumbnails while browsing.",
+    "clearThumb": "Clear thumbnail cache",
+    "fileCount": "Verified files:",
+    "offlineHint": "Offline files are excluded from automatic cleanup.",
+    "search": "Search offline files",
+    "empty": "No offline files",
+    "max": "Maximum storage",
+    "retention": "Temporary cache retention",
+    "limitHint": "Offline files are not removed automatically. Thumbnails have a separate limit.",
+    "free": "Space to free"
   }
 }
