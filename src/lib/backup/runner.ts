@@ -37,8 +37,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { isIOSBackup,isPhotoResource,openIOSBackupLease,requireBackupWifi,type IOSBackupLease } from "./iosSources";
-import { sha256 } from "@noble/hashes/sha256";
-import { bytesToHex } from "@noble/hashes/utils";
+import { documentFingerprint,mediaMatches,verifyOriginalChunks,type VerifiedMedia } from "./backupVerification";
 import { useEncryptionStore } from "../secure/e2ee";
 import { pathMatchesExclude } from "./sourceFolders";
 import { useAppLockStore } from "@/stores/appLockStore";
@@ -407,6 +406,15 @@ async function runBackupInner(opts: RunBackupOptions,lease?:IOSBackupLease): Pro
     return live;
   };
 
+  const fetchMedia=async(ids:number[]):Promise<VerifiedMedia>=>{
+    const result:VerifiedMedia={};const client=getClient();const unique=[...new Set(ids)];
+    for(let i=0;i<unique.length;i+=100){
+      if(lease){if(!lease.valid()||opts.signal?.aborted)throw Error("Backup interrupted");await requireBackupWifi();}
+      const messages=await client.getMessages(channelId,{ids:unique.slice(i,i+100)});
+      for(const m of messages??[]){const row=m as {id?:unknown;media?:unknown};const fingerprint=documentFingerprint(row.media);if(fingerprint&&Number(row.id)>0)result[String(row.id)]=fingerprint;}
+    }
+    return result;
+  };
   let manifest: BackupManifestV2 = await ensureManifest(channelId, verifyMessageIds);
   if (isManifestCorrupt(channelId)) {
     return {
@@ -436,18 +444,17 @@ async function runBackupInner(opts: RunBackupOptions,lease?:IOSBackupLease): Pro
   // size only when the resource identity and modification date still match.
   if(lease)for(const file of walk.files){
     const prior=manifest.entries[file.absPath];
-    if(isPhotoResource(file.absPath)&&prior?.enc&&prior.hash&&prior.verifiedAt&&prior.mtimeMs===file.mtimeMs)file.size=prior.size;
+    if(isPhotoResource(file.absPath)&&prior?.enc&&prior.hash&&prior.verifiedAt&&prior.verifiedMedia&&prior.mtimeMs===file.mtimeMs)file.size=prior.size;
   }
-  const changed=lease?new Set([...(opts.changedPaths??[]),...walk.files.filter(f=>!manifest.entries[f.absPath]?.enc||!manifest.entries[f.absPath]?.hash||!manifest.entries[f.absPath]?.verifiedAt).map(f=>f.absPath)]):opts.changedPaths;
+  const changed=lease?new Set([...(opts.changedPaths??[]),...walk.files.filter(f=>!manifest.entries[f.absPath]?.enc||!manifest.entries[f.absPath]?.hash||!manifest.entries[f.absPath]?.verifiedAt||!manifest.entries[f.absPath]?.verifiedMedia).map(f=>f.absPath)]):opts.changedPaths;
   const diff = diffAgainstManifest(manifest, walk.files, changed);
   if(lease){
     // Do not treat an unavailable Telegram copy as a successful deduplication.
     for(let i=0;i<diff.unchanged.length;){
       const batch=diff.unchanged.slice(i,i+100);
       const ids=batch.flatMap(x=>[x.entry.messageId,...(x.entry.segments??[]).map(p=>p.messageId)]);
-      const found=new Set<number>();
-      for(let k=0;k<ids.length;k+=100)for(const id of await verifyMessageIds(ids.slice(k,k+100)))found.add(id);
-      const missing=batch.filter(x=>!found.has(x.entry.messageId)||(x.entry.segments??[]).some(p=>!found.has(p.messageId)));
+      const found=await fetchMedia(ids);
+      const missing=batch.filter(x=>!mediaMatches(x.entry.verifiedMedia,[x.entry.messageId,...(x.entry.segments??[]).map(p=>p.messageId)],found));
       if(missing.length){
         const bad=new Set(missing.map(x=>x.absPath));
         diff.toUpload.push(...walk.files.filter(f=>bad.has(f.absPath)));
@@ -658,8 +665,8 @@ async function runBackupInner(opts: RunBackupOptions,lease?:IOSBackupLease): Pro
         sourceHash=await hashLocalFile(localPath);
         if(prior?.enc&&prior.hash===sourceHash&&prior.verifiedAt){
           const ids=[prior.messageId,...(prior.segments??[]).map(p=>p.messageId)];
-          const found=await verifyMessageIds(ids);
-          if(ids.every(id=>found.has(id))){const touched=updateEntryStats(prior,file);await appendManifestEntry(channelId,manifest.generation,file.absPath,touched);manifest.entries[file.absPath]=touched;filesSkipped++;continue;}
+          const found=await fetchMedia(ids);
+          if(mediaMatches(prior.verifiedMedia,ids,found)){const touched=updateEntryStats(prior,file);await appendManifestEntry(channelId,manifest.generation,file.absPath,touched);manifest.entries[file.absPath]=touched;filesSkipped++;continue;}
         }
       }
 
@@ -775,6 +782,7 @@ async function runBackupInner(opts: RunBackupOptions,lease?:IOSBackupLease): Pro
         );
       }
 
+      let verifiedMedia:VerifiedMedia|undefined;
       if(lease){
         if(!lease.valid()||opts.signal?.aborted)throw Error("Backup session changed");
         if(!enc||!contentHash||contentHash!==sourceHash)throw Error("Backup source hash mismatch");
@@ -784,9 +792,9 @@ async function runBackupInner(opts: RunBackupOptions,lease?:IOSBackupLease): Pro
         const {resolveDownloadSegments,iterateTelegramPlainChunks}=await import("../telegram/downloader");
         const gate=async()=>{if(opts.signal?.aborted||!lease.valid()||useEncryptionStore.getState().masterKey!==encryption?.masterKey)throw Error("Backup verification interrupted");await requireBackupWifi();};
         const remote=await resolveDownloadSegments(channelId,messageId,{segments,enc,plainSize:file.size,beforeMediaRequest:gate});
-        const hasher=sha256.create();let received=0;
-        for await(const chunk of iterateTelegramPlainChunks({peer:remote.peer,segments:remote.segments,enc,encryptionKey:encryption?.masterKey,signal:opts.signal,beforeMediaRequest:gate})){received+=chunk.length;if(received>file.size)throw Error("Backup verification size mismatch");hasher.update(chunk);}
-        if(received!==file.size||bytesToHex(hasher.digest())!==contentHash)throw Error("Backup verification hash mismatch");
+        await verifyOriginalChunks(iterateTelegramPlainChunks({peer:remote.peer,segments:remote.segments,enc,encryptionKey:encryption?.masterKey,signal:opts.signal,beforeMediaRequest:gate}),file.size,contentHash);
+        verifiedMedia={};for(const seg of remote.segments){const fp=documentFingerprint(seg.media);if(!fp)throw Error("Telegram document identity unavailable");verifiedMedia[String(seg.messageId)]=fp;}
+        if(!mediaMatches(verifiedMedia,ids,await fetchMedia(ids)))throw Error("Telegram document changed during verification");
         await gate();
       }
       const { versions, previousMessageIds } = retireVersions(prior, messageId);
@@ -799,7 +807,7 @@ async function runBackupInner(opts: RunBackupOptions,lease?:IOSBackupLease): Pro
         ...(contentHash ? { hash: contentHash } : {}),
         ...(segments ? { segments } : {}),
         ...(enc ? { enc } : {}),
-        ...(lease ? {verifiedAt:Date.now()}:{}),
+        ...(lease ? {verifiedAt:Date.now(),verifiedMedia}:{}),
         ...(previousMessageIds.length > 0 ? { previousMessageIds } : {}),
         ...(versions.length > 0 ? { versions } : {}),
       };
