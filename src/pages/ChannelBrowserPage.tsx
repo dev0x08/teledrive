@@ -378,7 +378,7 @@ function ChannelBrowserContent({account}:{account:string}) {
           return {e,file,key:diskCacheAllowed(file)&&file.size>0&&file.size<=16*1024**3?key:undefined,job};
         });
         const checkpoints=rows.flatMap(r=>r.key?[{key:r.key,total:r.file.size,limit:r.file.size}]:[]);
-        const [verified,offlineKeys]=checkpoints.length?await Promise.all([invoke<Record<string,number>>("verify_media_cache",{account:cacheAccount(account),checkpoints}),invoke<string[]>("offline_media_keys",{account:cacheAccount(account),keys:[...new Set(checkpoints.map(c=>c.key))]})]):[{} as Record<string,number>,[] as string[]];
+        const [verified,offlineKeys]:[Record<string,number>,string[]]=checkpoints.length?await Promise.all([invoke<Record<string,number>>("verify_media_cache",{account:cacheAccount(account),checkpoints}),invoke<string[]>("offline_media_keys",{account:cacheAccount(account),keys:[...new Set(checkpoints.map(c=>c.key))]})]):[{} as Record<string,number>,[] as string[]];
         const offline=new Set(offlineKeys);
         if(disposed||useAuthStore.getState().phoneNumber!==account||useAppLockStore.getState().isLocked)return;
         const next:Record<string,CacheStatus>={};
@@ -397,7 +397,7 @@ function ChannelBrowserContent({account}:{account:string}) {
     assertEntry(e);const file=entryFile(e);
     if(!isPrefetchMedia(file))return;
     if(file.size>mediaBudget(account)){toast.error(t("settings:storage.cacheUsage.fileExceedsBudget"));return;}
-    const start=()=>{assertEntry(e);enqueueMedia(account,channel,[file],true);setStatusByEntry(old=>({...old,[entryKey(e)]:cacheStatus(file.size,old[entryKey(e)]?.bytes,old[entryKey(e)]?.key,false,false,true)}));};
+    const start=()=>{assertEntry(e);if(!diskCacheAllowed(file))return;enqueueMedia(account,channel,[file],true);setStatusByEntry(old=>({...old,[entryKey(e)]:cacheStatus(file.size,old[entryKey(e)]?.bytes,old[entryKey(e)]?.key,false,false,true)}));};
     if(useAutoDownload.getState().network!=="wifi")confirmation.request({title:t("channels.offlineDownload"),description:t("channels.offlineWaitWifi"),label:t("channels.offlineDownload"),destructive:false,run:start});else start();
   };
   const removeCache=(e:Entry)=>{
