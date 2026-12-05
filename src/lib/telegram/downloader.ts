@@ -42,6 +42,8 @@ export interface DownloadFileOptions {
   enc?: TeleFileEncryption;
   encryptionKey?: CryptoKey | null;
   plainSize?: number;
+  /** Only set by media preview, never by explicit downloads. */
+  beforeMediaRequest?: () => Promise<void>;
 }
 
 const DOWNLOAD_CHUNK_SIZE = 512 * 1024;
@@ -359,6 +361,7 @@ export async function resolveDownloadSegments(
   messageId: number,
   options?: DownloadFileOptions
 ): Promise<{ peer: any; segments: ResolvedDownloadSegment[]; totalSize: number }> {
+  await options?.beforeMediaRequest?.();
   const client = getClient();
   if (!client.connected) {
     await client.connect();
@@ -414,6 +417,7 @@ export async function* iterateTelegramPlainChunks(params: {
   encryptionKey?: CryptoKey | null;
   requestSize?: number;
   signal?: AbortSignal;
+  beforeMediaRequest?: () => Promise<void>;
 }): AsyncGenerator<Uint8Array> {
   const client = getClient();
   const decryptor =
@@ -436,8 +440,9 @@ export async function* iterateTelegramPlainChunks(params: {
         messageId: seg.messageId,
         fileSize: seg.size,
         requestSize: params.requestSize ?? DOWNLOAD_CHUNK_SIZE,
-        concurrency: DEFAULT_DOWNLOAD_CONCURRENCY,
+        concurrency: params.beforeMediaRequest?1:DEFAULT_DOWNLOAD_CONCURRENCY,
         signal: params.signal,
+        waitWhilePaused: params.beforeMediaRequest?async()=>{await params.beforeMediaRequest!();return !params.signal?.aborted;}:undefined,
       });
 
       for await (const wireChunk of iterator) {
@@ -731,6 +736,7 @@ export async function streamFileToLocalPath(
       encryptionKey: decryptionKey,
       requestSize: DOWNLOAD_CHUNK_SIZE,
       signal,
+      beforeMediaRequest: options?.beforeMediaRequest,
     });
     for await (const chunk of source) {
       if (signal?.aborted) {

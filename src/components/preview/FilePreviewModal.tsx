@@ -775,7 +775,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
       plainSize: targetFile.enc?.plainSize ?? targetFile.size,
     });
 
-    const streamToPreviewCache = async (targetFile: TeleFile): Promise<string> => {
+    const streamToPreviewCache = async (targetFile: TeleFile, mediaPlayback=false): Promise<string> => {
       if (targetFile.offline && (await isCachedOffline(targetFile.id))) {
         if (current) setProgress(100);
         return await getOfflineFilePath(targetFile.id);
@@ -791,6 +791,14 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
         if (current) setProgress(100);
         return existing;
       }
+      let beforeMediaRequest:(()=>Promise<void>)|undefined;
+      if(mediaPlayback){
+        const {useAuthStore}=await import("@/stores/authStore");
+        const {createStreamingGate}=await import("@/lib/telegram/streamingPolicy");
+        const account=useAuthStore.getState().phoneNumber;
+        if(!account||!current||abortController.signal.aborted)throw new DOMException("Playback cancelled","AbortError");
+        beforeMediaRequest=createStreamingGate(account,targetFile.name,targetFile.size,abortController.signal);
+      }
       const targetPath = await invoke<string>("get_preview_cache_path", {
         fileName: cacheKey,
       });
@@ -801,7 +809,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
         (pct) => { if (current) setProgress(pct); },
         abortController.signal,
         targetFile.size,
-        buildDownloadOpts(targetFile)
+        {...buildDownloadOpts(targetFile),beforeMediaRequest}
       );
       void invoke("cleanup_preview_cache", {}).catch(() => {});
       return targetPath;
@@ -901,7 +909,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
         //    files into JS/Blob RAM.
         if (isVideoFile || isAudioFile) {
           if (isTauri) {
-            const localPath = await streamToPreviewCache(file);
+            const localPath = await streamToPreviewCache(file,true);
             if (!current || abortController.signal.aborted) return;
             cachedMediaPathRef.current = localPath;
             const assetUrl = convertFileSrc(localPath);

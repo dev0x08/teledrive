@@ -666,7 +666,6 @@ export default function DriveLayout() {
   const mobileNavTabs = useMemo(() => [
     { label: t("nav.myDrive"), icon: HardDrive, path: "/drive/my-drive" },
     { label: t("nav.channels"), icon: Radio, path: "/drive/channels" },
-    { label: t("smart.transfers"), icon: ArrowDownUp, path: "/drive/transfers" },
     { label: t("nav.settings"), icon: Settings, path: "/settings" },
   ], [t]);
 

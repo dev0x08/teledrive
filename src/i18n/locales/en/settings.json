@@ -227,6 +227,13 @@
     "callout": "<strong>Theme Synchronization:</strong> TeleDrive uses Google Drive's curated HSL color tokens across both light (`#F8FAFD`) and dark (`#131314`) surfaces, ensuring high contrast and reduced eye strain."
   },
   "storage": {
+    "streaming": {
+      "title": "Streaming",
+      "wifi": "Stream over Wi-Fi",
+      "cellular": "Stream over mobile data",
+      "warn": "Mobile data warning",
+      "hint": "Applies to playback that needs network data. Fully cached files remain available offline."
+    },
     "title": "Storage",
     "description": "Monitor your Telegram cloud storage space, active files, and trash retention.",
     "totalUsed": "Total Storage Used",
@@ -337,7 +344,7 @@
       "back": "Back",
       "reset": "Reset auto-download settings",
       "summary": "Images {{image}} · Audio {{audio}} · Video {{video}}",
-      "limitHint": "Cached bytes per file. Whole-source downloads require Wi-Fi auto-download and the corresponding media category to be enabled. Low Data Mode pauses prefetch.",
+      "limitHint": "Per-file cache limits follow the chosen Wi-Fi or cellular policy. Unknown and other restricted networks wait.",
       "saveFailed": "Could not save auto-download settings.",
       "cacheBudget": "Cache limit",
       "budgetConfirm": "Set cache limit to {{size}} GB? When space is needed, least recently used cached media will be removed. Original Telegram files remain.",
@@ -362,14 +369,14 @@
       "apply": "Apply",
       "download": "Download",
       "largeDownload": "The selected files exceed the displayed cache limit ({{size}}). Increase the limit if you need to keep all files.",
-      "hint": "When full, least recently used media is cleared. Original files and active playback/downloads are protected. Evicted media is fetched again on demand.",
+      "hint": "When full, unused temporary streaming cache is cleared first. Offline downloads are protected.",
       "retention": "Automatically clear cached media",
       "saved": "Saved Messages",
       "channel": "Channels",
       "never": "Never",
       "days_one": "{{count}} day",
       "days_other": "{{count}} days",
-      "retentionHint": "Unused media is cleared after the chosen interval while the app is active.",
+      "retentionHint": "Only temporary cache is removed automatically. Offline downloads are retained.",
       "image": "Images",
       "paused": "Prefetch paused",
       "retrying": "Some files failed; retrying automatically.",
@@ -378,7 +385,8 @@
       "autoOff": "Auto-download disabled on this network",
       "completed": "Downloads complete",
       "noPending": "No pending files",
-      "pauseSaveFailed": "Could not save the pause preference. It applies to the current session only."
+      "pauseSaveFailed": "Could not save the pause preference. It applies to the current session only.",
+      "offlineHint": "Use the download button next to a file in Channels. Offline downloads are excluded from automatic cache cleanup."
     }
   },
   "about": {
@@ -642,5 +650,30 @@
       "en": "English"
     },
     "appLock": "App lock"
+  },
+  "cacheV2": {
+    "usage": "Cache usage",
+    "thumb": "Thumbnail cache",
+    "offline": "Offline files",
+    "streaming": "Streaming",
+    "limits": "Cache limits",
+    "clear": "Clear cache",
+    "temporary": "Streaming cache",
+    "used": "Used storage",
+    "readFailed": "Unable to read cache usage.",
+    "failed": "Unable to complete the action.",
+    "confirmClear": "Only removes local data, not original Telegram files.",
+    "removeFile": "Remove offline file",
+    "budgetConfirm": "Change storage limit to",
+    "thumbHint": "Only loads thumbnails while browsing.",
+    "clearThumb": "Clear thumbnail cache",
+    "fileCount": "Verified files:",
+    "offlineHint": "Offline files are excluded from automatic cleanup.",
+    "search": "Search offline files",
+    "empty": "No offline files",
+    "max": "Maximum storage",
+    "retention": "Temporary cache retention",
+    "limitHint": "Offline files are not removed automatically. Thumbnails have a separate limit.",
+    "free": "Space to free"
   }
 }

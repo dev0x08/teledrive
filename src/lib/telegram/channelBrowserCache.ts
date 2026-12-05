@@ -17,6 +17,19 @@ export function scanTargets(source:string,channels:BrowserChannel[]):string[]{
  return vault.has(source)?[]:[source];
 }
 export const emptyScan=():BrowserScan=>({entries:[],targets:[],offset:0,cursor:0,scanned:0,done:false,scrollTop:0});
+/** Reuse completed per-peer history when switching channel combinations. */
+export function reuseChannelScan(source:string,cache:BrowserCache):BrowserScan{
+ const targets=scanTargets(source,cache.channels);
+ const completed=Object.values(cache.scans).filter(s=>s.done);
+ const entries:BrowserEntry[]=[],heads:Record<string,number>={},reused:string[]=[],missing:string[]=[];
+ for(const target of targets){
+  const best=completed.filter(s=>s.targets.includes(target)).sort((a,b)=>(b.lastSync??0)-(a.lastSync??0))[0];
+  if(!best){missing.push(target);continue;}
+  const rows=best.entries.filter(e=>e.channelId===target);
+  entries.push(...rows);heads[target]=best.heads?.[target]??rows.reduce((max,e)=>Math.max(max,e.id),0);reused.push(target);
+ }
+ return {...emptyScan(),entries:entries.sort((a,b)=>b.date-a.date||b.id-a.id),heads,targets:[...reused,...missing],offset:reused.length,done:missing.length===0&&targets.length>0};
+}
 export const emptyCache=():BrowserCache=>({selected:"",channels:[],scans:{},filter:"all",query:"",tagFilter:"",duplicates:false});
 const memory=new Map<string,BrowserCache>();
 const timers=new Map<string,ReturnType<typeof setTimeout>>();

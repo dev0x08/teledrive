@@ -4,15 +4,13 @@ import { HardDrive, RefreshCw, Loader2, Files, Folder, Trash2, RotateCcw, Radio 
 import { useTranslation } from "react-i18next";
 import { useFileStore } from "@/stores/fileStore";
 import { useUIStore, type SyncIntervalMs } from "@/stores/uiStore";
-import { loadIndexOutcome } from "@/lib/storage/metadataStore";
 import { readLastSync, runSyncTickOnce, useSyncStatus } from "@/lib/sync/remoteSync";
-import { retryIndexDiscovery } from "@/lib/telegram/bootstrap";
 import { getStorageChannelId } from "@/lib/telegram/channelManager";
 import { useRecoveryStore } from "@/stores/recoveryStore";
 import { getSecret, VAULT_KEY_CHANNEL_ID, channelIdKey } from "@/lib/secure/vault";
 import { useAuthStore } from "@/stores/authStore";
 import { Button } from "@/components/ui/button";
-import { OptionMenu } from "@/components/ui/option-menu";
+import { cn } from "@/lib/utils";
 import { getErrorMessage } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -32,15 +30,17 @@ function safeSize(raw: unknown): number {
 }
 
 export default function StorageSection() {
-  const { t } = useTranslation("settings");
+  const { t,i18n } = useTranslation("settings");
   const files = useFileStore((state) => state.files);
-  const setFiles = useFileStore((state) => state.setFiles);
   const indexQueueState = useFileStore((state) => state.indexQueueState);
   const indexQueueRetryInSec = useFileStore(
     (state) => state.indexQueueRetryInSec
   );
   const phoneNumber = useAuthStore((state) => state.phoneNumber);
   const syncBusy = useSyncStatus((state) => state.busy && state.account === phoneNumber);
+  const syncStatus=useSyncStatus();
+  const lastAutoSyncMs=useUIStore(s=>s.lastAutoSyncMs);
+  const lastSync=syncStatus.account===phoneNumber?syncStatus.lastSuccess:readLastSync(phoneNumber);
   const syncIntervalMs = useUIStore((state) => state.syncIntervalMs);
   const setSyncIntervalMs = useUIStore((state) => state.setSyncIntervalMs);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -55,6 +55,7 @@ export default function StorageSection() {
   const formattedSize = formatBytes(totalSizeBytes, t("storage.units.bytes"));
 
   const handleRecalculate = useCallback(async () => {
+    const session=useAuthStore.getState().sessionString;
     setIsRefreshing(true);
     try {
       let channelId: string | null = null;
@@ -68,20 +69,13 @@ export default function StorageSection() {
         toast.error(t("storage.toasts.channelNotInitialised"));
         return;
       }
-      const outcome = await loadIndexOutcome(channelId);
-      if (outcome.status !== "ready") {
-        retryIndexDiscovery(channelId);
-        toast.error(t("storage.toasts.indexIncomplete"));
-        return;
-      }
-      let freshFiles = outcome.files;
-      try {
-        const { syncOfflineStatusWithDisk } = await import("@/lib/storage/offlineStorage");
-        freshFiles = await syncOfflineStatusWithDisk(freshFiles);
-      } catch (err) {
-        logger.warn("[StorageSection] Failed to sync offline status with disk:", err);
-      }
-      setFiles(freshFiles);
+      // Refresh through the serialized revision-aware sync engine; never replace
+      // local files directly while uploads or unsaved mutations are pending.
+      if(useAuthStore.getState().phoneNumber!==phoneNumber||useAuthStore.getState().sessionString!==session)return;
+      const before=readLastSync(phoneNumber);
+      const changed=await runSyncTickOnce(channelId);
+      if(useAuthStore.getState().phoneNumber!==phoneNumber||useAuthStore.getState().sessionString!==session)return;
+      if(!changed&&readLastSync(phoneNumber)<=before){toast.info(t("account.profile.syncDeferred"));return;}
       toast.success(t("storage.toasts.refreshed"));
     } catch (err: unknown) {
       logger.error("[StorageSection] Recalculate failed:", err);
@@ -89,7 +83,7 @@ export default function StorageSection() {
     } finally {
       setIsRefreshing(false);
     }
-  }, [setFiles, phoneNumber, t]);
+  }, [phoneNumber, t]);
 
   const handleOpenRecovery = useCallback(async () => {
     let channelId: string | null = null;
@@ -155,7 +149,6 @@ export default function StorageSection() {
     {value: 300000, label: t("storage.sync.every5m")},
     {value: 600000, label: t("account.profile.minutes", { count: 10 })},
     {value: 1800000, label: t("account.profile.minutes", { count: 30 })},
-    {value: 0, label: t("storage.sync.manual")},
   ];
   return (
     <div className="max-w-2xl space-y-3 select-none">
@@ -167,7 +160,7 @@ export default function StorageSection() {
             <p className="text-xs text-muted-foreground">{t("storage.compact.used")}</p>
             <p className="text-2xl font-semibold tracking-tight tabular-nums">{isRefreshing ? <span className="inline-flex items-center gap-2 text-sm"><Loader2 className="size-4 animate-spin"/>{t("storage.calculating")}</span> : formattedSize}</p>
           </div>
-          <Button variant="ghost" size="icon" disabled={busy} onClick={handleRecalculate} aria-label={t("storage.recalculate")} title={t("storage.recalculate")} className="shrink-0"><RefreshCw className={isRefreshing?"size-5 animate-spin":"size-5"}/></Button>
+          <Button variant="ghost" size="icon" disabled={busy||syncBusy} onClick={handleRecalculate} aria-label={t("storage.recalculate")} title={t("storage.recalculate")} className="shrink-0"><RefreshCw className={isRefreshing?"size-5 animate-spin":"size-5"}/></Button>
         </div>
         <div className="grid grid-cols-3 divide-x divide-border rounded-xl bg-muted/60 py-3">
           {stats.map(stat => <div key={stat.label} className="flex min-w-0 flex-col items-center gap-1 px-1 text-center">
@@ -187,14 +180,12 @@ export default function StorageSection() {
             <div className="size-9 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0"><Radio className="size-4"/></div>
             <h3 className="font-semibold text-sm">{t("storage.compact.sync")}</h3>
           </div>
-          <Button variant="outline" size="sm" disabled={busy || syncBusy} onClick={handleSyncNow} className="rounded-xl min-h-9 gap-1.5 shrink-0">
-            <RefreshCw className={isSyncingNow?"size-4 animate-spin":"size-4"}/>{t("storage.sync.syncNow")}
-          </Button>
+          <button type="button" role="switch" aria-label={t("account.profile.autoSync")} aria-checked={syncIntervalMs!==0} disabled={busy} onClick={()=>setSyncIntervalMs(syncIntervalMs===0?lastAutoSyncMs:0)} className={cn("relative w-12 h-7 rounded-full shrink-0",syncIntervalMs!==0?"bg-emerald-500":"bg-muted-foreground/40")}><span className={cn("absolute top-1 left-1 size-5 bg-white rounded-full shadow-sm transition-transform",syncIntervalMs!==0&&"translate-x-5")}/></button>
         </div>
-        <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
-          <span className="text-sm text-muted-foreground">{t("storage.compact.interval")}</span>
-          <OptionMenu label={t("storage.sync.title")} value={String(syncIntervalMs)} options={intervals.map(o=>({value:String(o.value),label:o.label}))} onChange={v=>{const option=intervals.find(o=>String(o.value)===v);if(option)setSyncIntervalMs(option.value);}} className="max-w-[60%]"/>
-        </div>
+        {syncIntervalMs!==0?<div className="border-t border-border pt-3 space-y-2"><p className="text-xs text-muted-foreground">{t("account.profile.cycle")}</p><div role="group" aria-label={t("account.profile.cycle")} className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1">{intervals.map(o=><button key={o.value} type="button" aria-pressed={syncIntervalMs===o.value} onClick={()=>setSyncIntervalMs(o.value)} className={cn("h-[50px] min-w-0 text-center rounded-lg text-xs font-medium",syncIntervalMs===o.value?"bg-background shadow-sm text-primary":"text-muted-foreground")}>{o.label}</button>)}</div></div>:<Button type="button" variant="outline" disabled={busy||syncBusy} onClick={handleSyncNow} className="w-full min-h-11 rounded-xl"><RefreshCw className={isSyncingNow?"size-4 animate-spin":"size-4"}/>{t("storage.sync.syncNow")}</Button>}
+        <div className="border-t border-border pt-3 flex flex-wrap justify-between gap-2 text-xs"><span className="text-muted-foreground">{t("account.profile.lastSync")}</span><span>{lastSync?new Date(lastSync).toLocaleString(i18n.language):t("account.profile.neverSynced")}</span></div>
+        {syncBusy&&<p className="text-xs text-primary">{t("account.syncing")}</p>}
+        {!syncBusy&&syncStatus.account===phoneNumber&&syncStatus.error&&<p className="text-xs text-destructive">{t("account.toasts.syncFailed")}</p>}
       </section>
       <p className="px-2 text-xs text-muted-foreground text-center">{t("storage.compact.limit")}</p>
     </div>

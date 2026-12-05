@@ -155,6 +155,18 @@
     "retry": "Retry download"
   },
   "channels": {
+    "meteredTitle": "Metered network warning",
+    "meteredWarning": "The current connection may be restricted or metered. Automatic caching will wait for an eligible network.",
+    "wifiConnected": "Wi-Fi connected",
+    "mobileConnected": "Mobile data connected",
+    "networkOffline": "Offline",
+    "networkChecking": "Checking network",
+    "autoPaused": "Auto-download paused",
+    "autoDisabled": "Wi-Fi auto-download disabled",
+    "autoRunning": "Caching automatically",
+    "autoRetrying": "Waiting to retry",
+    "autoWaiting": "Waiting to download",
+    "autoReady": "No pending files",
     "selectedCount": "{{count}} channels selected",
     "loadSelected": "Load {{count}} channels",
     "searchChannels": "Search channels",
@@ -162,7 +174,7 @@
     "clearSelection": "Clear selection",
     "moreChannels": "More channels",
     "cellularTitle": "Mobile data warning",
-    "cellularWarning": "You are using mobile data or a constrained network. Downloads may consume your 4G/5G data allowance and incur charges. Wi-Fi is recommended.",
+    "cellularWarning": "You are using mobile data. Downloads may consume your 4G/5G allowance and incur charges. Wi-Fi is recommended.",
     "cellularDisabled": "Automatic cellular caching is disabled in Settings.",
     "continueLoad": "Continue loading",
     "fileSummary": "{{count}} files · {{size}}",
@@ -216,7 +228,14 @@
     "retry": "Retry",
     "pagination": "Channel files pagination",
     "previousPage": "Previous",
-    "nextPage": "Next"
+    "nextPage": "Next",
+    "offlineDownload": "Download offline",
+    "offlineWaitWifi": "Offline download will resume on Wi-Fi.",
+    "offlineDownloading": "Downloading offline",
+    "offlineSaved": "Saved offline",
+    "refreshFiles": "Refresh files",
+    "applySelection": "Done",
+    "upToDate": "Up to date"
   },
   "smart": {
     "allChannels": "All channels",
@@ -250,7 +269,14 @@
     "unknownName": "Filename not recorded",
     "privateName": "Private file",
     "unknownType": "Unknown file type",
-    "fileTypes": {"Documents":"Document","Images":"Image","Videos":"Video","Audio":"Audio","Archives":"Archive / package","Other":"Other file"},
+    "fileTypes": {
+      "Documents": "Document",
+      "Images": "Image",
+      "Videos": "Video",
+      "Audio": "Audio",
+      "Archives": "Archive / package",
+      "Other": "Other file"
+    },
     "inProgress": "In progress",
     "completed": "Completed",
     "current": "Current",
@@ -274,6 +300,12 @@
     }
   },
   "media": {
+    "streamWarningTitle": "Stream on mobile data",
+    "streamWarning": "Streaming uses mobile data and may incur charges. Continue playing this file?",
+    "streamCancel": "Cancel",
+    "streamContinue": "Continue",
+    "streamBlocked": "Streaming is unavailable on this network. Check Cache → Streaming settings.",
+    "streamCancelled": "Mobile streaming cancelled.",
     "play": "Play",
     "pause": "Pause",
     "close": "Close player",
@@ -286,7 +318,18 @@
     "prefetchAll": "Cache all media",
     "prefetchConfirm": "Cache media in this source (currently about {{size}} GB), including new files on sync? Wi-Fi only, within your selected cache limit. Older cached files may be evicted.",
     "prefetchBlocked": "Prefetch paused (network or storage).",
-    "prefetchRunning": "Caching · {{done}}/{{total}} · {{size}} GB",
-    "prefetchProgress": "Cached {{done}}/{{total}} · {{size}} GB"
+    "prefetchRunning": "Downloading offline · {{done}}/{{total}} · {{size}} GB",
+    "prefetchProgress": "Offline downloads {{done}}/{{total}} · {{size}} GB",
+    "backward15": "Back 15 seconds",
+    "forward15": "Forward 15 seconds",
+    "volume": "Volume",
+    "mute": "Mute/unmute",
+    "speed": "Playback speed",
+    "systemVolume": "Use iPhone volume buttons",
+    "fillScreen": "Fill screen",
+    "fitScreen": "Fit screen",
+    "exitFullscreen": "Exit fullscreen",
+    "buffering": "Buffering {{seconds}}/{{target}}s",
+    "bufferTimeout": "Not enough buffered media. Check your connection and retry."
   }
 }

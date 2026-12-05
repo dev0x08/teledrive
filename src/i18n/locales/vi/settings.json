@@ -227,6 +227,13 @@
     "callout": "<strong>Đồng bộ giao diện:</strong> TeleDrive sử dụng bảng màu HSL của Google Drive trên cả nền sáng (`#F8FAFD`) và tối (`#131314`), đảm bảo độ tương phản cao và giảm mỏi mắt."
   },
   "storage": {
+    "streaming": {
+      "title": "Phát trực tuyến",
+      "wifi": "Phát qua Wi-Fi",
+      "cellular": "Phát qua 4G/5G",
+      "warn": "Cảnh báo dữ liệu di động",
+      "hint": "Chỉ áp dụng khi phát cần tải thêm dữ liệu. Tệp đã lưu đầy đủ vẫn phát ngoại tuyến."
+    },
     "title": "Dung lượng",
     "description": "Theo dõi dung lượng đám mây Telegram, tệp đang hoạt động và thời gian lưu giữ trong thùng rác.",
     "totalUsed": "Tổng dung lượng đã sử dụng",
@@ -337,7 +344,7 @@
       "back": "Quay lại",
       "reset": "Đặt lại cài đặt tự động tải",
       "summary": "Ảnh {{image}} · Nhạc {{audio}} · Video {{video}}",
-      "limitHint": "Giới hạn tải đệm mỗi tệp. Tải đệm toàn bộ chỉ chạy qua Wi-Fi khi bật tự động tải và loại media tương ứng. Chế độ tiết kiệm dữ liệu sẽ tạm dừng tải đệm.",
+      "limitHint": "Giới hạn tải đệm mỗi tệp. Tự tải theo cấu hình Wi-Fi hoặc di động đã chọn; mạng chưa xác định hoặc mạng giới hạn khác sẽ tạm chờ.",
       "saveFailed": "Không lưu được cấu hình tải tự động.",
       "cacheBudget": "Giới hạn cache",
       "budgetConfirm": "Đặt giới hạn cache {{size}} GB? Khi cần dung lượng, media ít sử dụng nhất sẽ được xóa khỏi cache. Tệp gốc Telegram vẫn được giữ.",
@@ -362,14 +369,14 @@
       "apply": "Áp dụng",
       "download": "Tải xuống",
       "largeDownload": "Dung lượng tệp vượt giới hạn cache đang hiển thị ({{size}}). Hãy tăng giới hạn nếu cần lưu toàn bộ.",
-      "hint": "Khi đầy, tự dọn media ít sử dụng nhất. Không xóa tệp gốc hoặc media đang phát/tải. Media đã dọn sẽ tải lại khi cần.",
+      "hint": "Khi đầy, tự dọn cache phát tạm thời ít dùng nhất. Tệp tải ngoại tuyến không bị dọn tự động.",
       "retention": "Tự động xóa media lưu đệm",
       "saved": "Tin nhắn đã lưu",
       "channel": "Kênh",
       "never": "Không bao giờ",
       "days_one": "{{count}} ngày",
       "days_other": "{{count}} ngày",
-      "retentionHint": "Dọn tệp không được sử dụng trong khoảng thời gian đã chọn khi ứng dụng hoạt động.",
+      "retentionHint": "Chỉ dọn cache tạm thời. Tệp tải ngoại tuyến được giữ lại.",
       "image": "Hình ảnh",
       "paused": "Đã tạm dừng tải đệm",
       "retrying": "Một số tệp chưa tải được. Sẽ tự thử lại.",
@@ -378,7 +385,8 @@
       "autoOff": "Đã tắt tự động tải trên mạng này",
       "completed": "Đã tải hoàn tất",
       "noPending": "Không có tệp chờ tải",
-      "pauseSaveFailed": "Không lưu được trạng thái dừng. Trạng thái hiện tại chỉ áp dụng trong phiên này."
+      "pauseSaveFailed": "Không lưu được trạng thái dừng. Trạng thái hiện tại chỉ áp dụng trong phiên này.",
+      "offlineHint": "Chọn nút tải về cạnh từng tệp trong tab Kênh. Tệp đã tải ngoại tuyến được bảo vệ khỏi dọn cache tự động."
     }
   },
   "about": {
@@ -642,5 +650,30 @@
       "en": "Tiếng Anh"
     },
     "appLock": "Khóa ứng dụng"
+  },
+  "cacheV2": {
+    "usage": "Dung lượng bộ nhớ đệm",
+    "thumb": "Bộ nhớ đệm thumbnail",
+    "offline": "Tệp đã tải ngoại tuyến",
+    "streaming": "Phát trực tuyến",
+    "limits": "Giới hạn bộ nhớ đệm",
+    "clear": "Xóa bộ nhớ đệm",
+    "temporary": "Cache phát trực tuyến",
+    "used": "Đang sử dụng",
+    "readFailed": "Không thể đọc dung lượng bộ nhớ đệm.",
+    "failed": "Không thể thực hiện thao tác.",
+    "confirmClear": "Chỉ xóa dữ liệu trên thiết bị, không xóa tệp gốc Telegram.",
+    "removeFile": "Xóa tệp ngoại tuyến",
+    "budgetConfirm": "Thay đổi giới hạn lưu trữ thành",
+    "thumbHint": "Chỉ tải ảnh thu nhỏ khi cuộn danh sách.",
+    "clearThumb": "Xóa bộ nhớ đệm thumbnail",
+    "fileCount": "Số tệp đã xác minh:",
+    "offlineHint": "Tệp ngoại tuyến không bị dọn tự động.",
+    "search": "Tìm tên tệp ngoại tuyến",
+    "empty": "Không có tệp ngoại tuyến",
+    "max": "Dung lượng tối đa",
+    "retention": "Thời gian giữ cache tạm",
+    "limitHint": "Không tự xóa tệp ngoại tuyến. Thumbnail có giới hạn riêng.",
+    "free": "Dung lượng có thể giải phóng"
   }
 }

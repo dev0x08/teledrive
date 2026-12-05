@@ -155,6 +155,18 @@
     "retry": "Thử tải xuống lại"
   },
   "channels": {
+    "meteredTitle": "Cảnh báo mạng giới hạn",
+    "meteredWarning": "Kết nối hiện tại có thể bị giới hạn hoặc tính phí. Tự động lưu cache sẽ chờ mạng phù hợp.",
+    "wifiConnected": "Đang dùng Wi-Fi",
+    "mobileConnected": "Đang dùng mạng di động",
+    "networkOffline": "Mất kết nối",
+    "networkChecking": "Đang xác định mạng",
+    "autoPaused": "Đã tạm dừng tự tải",
+    "autoDisabled": "Tự tải qua Wi-Fi đang tắt",
+    "autoRunning": "Đang tự tải cache",
+    "autoRetrying": "Đang chờ thử lại",
+    "autoWaiting": "Đang chờ tải",
+    "autoReady": "Không có tệp chờ tải",
     "selectedCount": "Đã chọn {{count}} kênh",
     "loadSelected": "Tải {{count}} kênh",
     "searchChannels": "Tìm tên kênh",
@@ -162,7 +174,7 @@
     "clearSelection": "Bỏ chọn",
     "moreChannels": "Xem thêm kênh",
     "cellularTitle": "Cảnh báo dữ liệu di động",
-    "cellularWarning": "Bạn đang sử dụng mạng di động hoặc mạng tiết kiệm dữ liệu. Tải tệp có thể tiêu tốn dung lượng 4G/5G và phát sinh phí. Nên sử dụng Wi-Fi.",
+    "cellularWarning": "Bạn đang sử dụng mạng di động. Tải tệp có thể tiêu tốn dung lượng 4G/5G và phát sinh phí. Nên sử dụng Wi-Fi.",
     "cellularDisabled": "Tự tải cache qua mạng di động đang tắt trong Cài đặt.",
     "continueLoad": "Tiếp tục tải",
     "fileSummary": "{{count}} tệp · {{size}}",
@@ -216,7 +228,14 @@
     "retry": "Thử lại",
     "pagination": "Phân trang tệp trong kênh",
     "previousPage": "Trang trước",
-    "nextPage": "Trang sau"
+    "nextPage": "Trang sau",
+    "offlineDownload": "Tải về cache",
+    "offlineWaitWifi": "Tải ngoại tuyến sẽ tiếp tục khi có Wi-Fi.",
+    "offlineDownloading": "Đang tải ngoại tuyến",
+    "offlineSaved": "Đã lưu ngoại tuyến",
+    "refreshFiles": "Làm mới tệp",
+    "applySelection": "Xong",
+    "upToDate": "Đã cập nhật"
   },
   "smart": {
     "allChannels": "Tất cả kênh",
@@ -250,7 +269,14 @@
     "unknownName": "Tệp chưa có tên trong lịch sử",
     "privateName": "Tệp riêng tư",
     "unknownType": "Chưa rõ loại tệp",
-    "fileTypes": {"Documents":"Tài liệu","Images":"Hình ảnh","Videos":"Video","Audio":"Âm thanh","Archives":"Tệp nén / gói cài đặt","Other":"Tệp khác"},
+    "fileTypes": {
+      "Documents": "Tài liệu",
+      "Images": "Hình ảnh",
+      "Videos": "Video",
+      "Audio": "Âm thanh",
+      "Archives": "Tệp nén / gói cài đặt",
+      "Other": "Tệp khác"
+    },
     "inProgress": "Đang truyền",
     "completed": "Hoàn tất",
     "current": "Đang xử lý",
@@ -274,6 +300,12 @@
     }
   },
   "media": {
+    "streamWarningTitle": "Phát qua mạng di động",
+    "streamWarning": "Phát trực tuyến sẽ sử dụng dung lượng 4G/5G và có thể phát sinh phí. Bạn muốn tiếp tục phát tệp này?",
+    "streamCancel": "Hủy",
+    "streamContinue": "Tiếp tục phát",
+    "streamBlocked": "Không thể phát trực tuyến trên mạng hiện tại. Kiểm tra cài đặt Bộ nhớ đệm → Phát trực tuyến.",
+    "streamCancelled": "Đã hủy phát qua mạng di động.",
     "play": "Phát",
     "pause": "Tạm dừng",
     "close": "Đóng trình phát",
@@ -286,7 +318,18 @@
     "prefetchAll": "Tải đệm toàn bộ",
     "prefetchConfirm": "Tải đệm media của nguồn này (hiện khoảng {{size}} GB), gồm cả tệp mới khi đồng bộ? Chỉ tải qua Wi-Fi, trong giới hạn cache bạn đã chọn. Tệp cũ có thể bị dọn để nhường chỗ.",
     "prefetchBlocked": "Tải đệm tạm dừng (mạng hoặc dung lượng).",
-    "prefetchRunning": "Đang tải đệm · {{done}}/{{total}} · {{size}} GB",
-    "prefetchProgress": "Đã tải đệm {{done}}/{{total}} · {{size}} GB"
+    "prefetchRunning": "Đang tải ngoại tuyến · {{done}}/{{total}} · {{size}} GB",
+    "prefetchProgress": "Đã tải ngoại tuyến {{done}}/{{total}} · {{size}} GB",
+    "backward15": "Lùi 15 giây",
+    "forward15": "Tới 15 giây",
+    "volume": "Âm lượng",
+    "mute": "Bật/tắt âm thanh",
+    "speed": "Tốc độ phát",
+    "systemVolume": "Điều chỉnh âm lượng bằng nút iPhone",
+    "fillScreen": "Lấp đầy",
+    "fitScreen": "Vừa màn hình",
+    "exitFullscreen": "Thoát toàn màn hình",
+    "buffering": "Đang đệm {{seconds}}/{{target}}s",
+    "bufferTimeout": "Chưa tải đủ bộ đệm. Kiểm tra kết nối mạng và thử lại."
   }
 }

@@ -21,12 +21,25 @@ export function readPolicy(account:string):Policy{
 }
 export const useAutoDownload=create<{network:NetworkKind;revision:number}>(()=>({network:"unknown",revision:0}));
 export function savePolicy(account:string,p:Policy){localStorage.setItem(key(account),JSON.stringify(p));useAutoDownload.setState(s=>({revision:s.revision+1}));}
-export async function refreshNetwork():Promise<NetworkKind>{
- let network:NetworkKind="unknown";
- try{const raw=await invoke<string>("media_network_status");if(["wifi","cellular","offline","constrained"].includes(raw))network=raw as NetworkKind;}catch{}
- if(typeof navigator!=="undefined"&&!navigator.onLine)network="offline";
- if(useAutoDownload.getState().network!==network)useAutoDownload.setState({network});
- return network;
+// The native path describes the actual interface. WebKit's online flag can
+// lag during handover; use it only if native detection is inconclusive.
+export function resolveNetworkKind(raw:unknown,browserOnline:boolean|undefined):NetworkKind{
+ if(raw==="wifi"||raw==="cellular"||raw==="offline"||raw==="constrained")return raw;
+ return browserOnline===false?"offline":"unknown";
+}
+let networkRequest:Promise<NetworkKind>|null=null;
+export function refreshNetwork():Promise<NetworkKind>{
+ if(networkRequest)return networkRequest;
+ const task=(async()=>{
+  let raw:unknown;
+  try{raw=await invoke<string>("media_network_status");}catch{}
+  const network=resolveNetworkKind(raw,typeof navigator==="undefined"?undefined:navigator.onLine);
+  if(useAutoDownload.getState().network!==network)useAutoDownload.setState({network});
+  return network;
+ })();
+ networkRequest=task;
+ void task.finally(()=>{if(networkRequest===task)networkRequest=null;}).catch(()=>{});
+ return task;
 }
 export function allowedBytes(policy:Policy,network:NetworkKind,kind:MediaKind,size:number,manualFull=false){
  if(network!=="wifi"&&network!=="cellular")return 0;
