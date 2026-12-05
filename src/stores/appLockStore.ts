@@ -404,6 +404,7 @@ function startLockoutCountdown(lockoutUntilMs: number) {
   }
 
   const update = () => {
+    if(useAppLockStore.getState().storedConfig&&useAppLockStore.getState().storedConfig!.lockoutUntilMs!==lockoutUntilMs){if(lockoutTimer)clearInterval(lockoutTimer);lockoutTimer=null;return;}
     const diff = lockoutUntilMs - Date.now();
     if (diff <= 0) {
       if (lockoutTimer) clearInterval(lockoutTimer);
