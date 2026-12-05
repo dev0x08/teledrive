@@ -337,7 +337,7 @@
       "back": "Back",
       "reset": "Reset auto-download settings",
       "summary": "Images {{image}} · Audio {{audio}} · Video {{video}}",
-      "limitHint": "Cached bytes per file. Whole-source downloads require Wi-Fi auto-download and the corresponding media category to be enabled. Low Data Mode pauses prefetch.",
+      "limitHint": "Per-file cache limits follow the chosen Wi-Fi or cellular policy. Unknown and other restricted networks wait.",
       "saveFailed": "Could not save auto-download settings.",
       "cacheBudget": "Cache limit",
       "budgetConfirm": "Set cache limit to {{size}} GB? When space is needed, least recently used cached media will be removed. Original Telegram files remain.",
