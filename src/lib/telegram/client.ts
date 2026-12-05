@@ -329,3 +329,10 @@ export function resetClient(): void {
 export function isClientConnected(): boolean {
   return isConnectedStatus && clientInstance !== null;
 }
+
+/** Isolated login challenge: never replaces the active client or uses saved auth. */
+export async function createRecoveryClient(apiId:number,apiHash:string):Promise<TelegramClient>{
+ const route=await resolveInitialRoute();
+ try{return await connectWithRoute(apiId,apiHash,"",route,true);}
+ catch(error){if(route)return connectWithRoute(apiId,apiHash,"",null,true);throw error;}
+}
