@@ -1,8 +1,8 @@
-import {beforeEach,describe,expect,it} from "vitest";
+import {beforeEach,describe,expect,it,vi} from "vitest";
 import {retainSecurityRecords,readSecurityHistory,recordSecurityEvent,setSecurityRetention,readSecurityRetention} from "../securityHistory";
 const day=86400000;
 describe("security history retention",()=>{
- beforeEach(()=>localStorage.clear());
+ beforeEach(()=>{const data=new Map<string,string>();vi.stubGlobal("localStorage",{getItem:(k:string)=>data.get(k)??null,setItem:(k:string,v:string)=>data.set(k,v),removeItem:(k:string)=>data.delete(k),clear:()=>data.clear()});});
  it("expires records at exactly 1, 3 or 7 days",()=>{
   const now=10*day;const rows=[{at:now-day},{at:now-3*day},{at:now-7*day},{at:now-1000}];
   expect(retainSecurityRecords(rows,1,now)).toEqual([rows[3]]);
