@@ -28,7 +28,7 @@ export default function SecuritySection({compact=false}:{compact?:boolean}={}) {
 
   const encryptionReady = useEncryptionStore(s => s.configured && Boolean(s.activeChannelId));
   const encryptUploads = useEncryptionStore(s => s.encryptNewUploads);
-  const encryptionUnlocked = useEncryptionStore(s => s.unlocked);
+  const encryptionUnlocked = useEncryptionStore(s => s.unlocked&&Boolean(s.masterKey));
   const encryptionAuto = useEncryptionStore(s => s.config?.mode === "auto");
   const [encryptionBusy,setEncryptionBusy] = useState(false);
   const changeEncryption = async () => {
@@ -94,7 +94,7 @@ export default function SecuritySection({compact=false}:{compact?:boolean}={}) {
         if(useEncryptionStore.getState().activeChannelId!==channel||useAppLockStore.getState().isLocked)return;
         const remote=getIndexQueue(channel).getVaultMetadata();
         if(remote?.mode==="auto"&&remote.accountKeyB64&&remote.saltB64===before.config?.saltB64){
-          await before.syncFromRemoteMetadata(channel,remote);
+          if(!await before.restoreAutoKey(channel,remote))throw Error("Key verification failed");
         }else{
           const {runSyncTickOnce}=await import("@/lib/sync/remoteSync");
           if(useEncryptionStore.getState().activeChannelId!==channel||useAppLockStore.getState().isLocked)return;
@@ -190,7 +190,7 @@ export default function SecuritySection({compact=false}:{compact?:boolean}={}) {
                 <KeyRound className="size-5 shrink-0"/><span className="w-full text-center">{t("compactSettings.passcode")}</span>
               </button>
             </div>
-            <p className="px-1 text-xs text-muted-foreground">{t(biometricPreferred?"security.pinRecovery.bioHint":"security.pinRecovery.pinOnlyHint")}</p>
+            <p className="px-1 text-xs text-muted-foreground">{t(mode==="device_biometric"?"security.pinRecovery.pinMissing":biometricPreferred?"security.pinRecovery.bioHint":"security.pinRecovery.pinOnlyHint")}</p>
             <button type="button" disabled={authBusy} onClick={()=>openPin(mode==="device_biometric"&&biometricsAvailable)} className="w-full flex items-center gap-3 min-h-[50px] px-3 rounded-xl border border-border bg-card text-left">
               <KeyRound className="size-5 text-primary shrink-0"/><span className="flex-1 min-w-0"><span className="block text-sm font-medium">{t("security.pinRecovery.recoveryPin")}</span><span className="block text-xs text-muted-foreground">{t(mode==="custom_passcode"?"security.pinRecovery.pinConfigured":"security.pinRecovery.pinMissing")}</span></span><span className="text-xs font-medium text-primary">{t(mode==="custom_passcode"?"security.pinRecovery.change":"security.pinRecovery.setup")}</span>
             </button>
