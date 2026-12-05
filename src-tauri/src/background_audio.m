@@ -165,7 +165,8 @@ bool teledrive_audio_command(const char *tokenUTF8,const char *actionUTF8,const 
                 __weak AVPlayer *observedPlayer=startedPlayer;
                 player.automaticallyWaitsToMinimizeStalling=YES;
                 installCommands();
-                bufferTimer=[NSTimer scheduledTimerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *timer){(void)timer;if(player==observedPlayer)checkBuffer();}];
+                bufferTimer=[NSTimer timerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *timer){(void)timer;if(player==observedPlayer)checkBuffer();}];
+                [[NSRunLoop mainRunLoop] addTimer:bufferTimer forMode:NSRunLoopCommonModes];
                 timeObserver=[player addPeriodicTimeObserverForInterval:CMTimeMake(1,1) queue:dispatch_get_main_queue() usingBlock:^(CMTime time){if(player&&player==observedPlayer)publish();}];
                 endObserver=[[NSNotificationCenter defaultCenter] addObserverForName:AVPlayerItemDidPlayToEndTimeNotification object:item queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n){if(player==startedPlayer)pauseAudio();}];
                 routeObserver=[[NSNotificationCenter defaultCenter] addObserverForName:AVAudioSessionRouteChangeNotification object:session queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n){
