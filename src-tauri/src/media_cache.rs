@@ -81,7 +81,7 @@ fn last_access(dir:&Path)->SystemTime{
 }
 fn eviction_marker(base:&Path,key:&str)->PathBuf{base.join(".evicted").join(key)}
 fn evict_lru(base:&Path,mut candidates:Vec<(String,PathBuf)>,protected:&[&str],mut used:u64,needed:u64,budget:u64)->Result<u64,String>{
- candidates.retain(|(key,_)|!protected.contains(&key.as_str()));
+ candidates.retain(|(key,dir)|!protected.contains(&key.as_str())&&!dir.join("offline").is_file());
  candidates.sort_by_key(|(_,dir)|last_access(dir));
  for (key,dir) in candidates{
   if used.saturating_add(needed)<=budget{break;}
@@ -122,7 +122,7 @@ pub async fn remove_media_cache(app:AppHandle,account:String,kinds:Vec<String>,s
   for (key,dir) in entries(&app,&account)?{
    let (kind,source)=meta(&dir);
    let days=match source.as_str(){"saved"=>saved_days.unwrap_or(0),"channel"=>channel_days.unwrap_or(0),_=>0};
-   if keys.contains(&key)||kinds.contains(&kind)||expired(&dir,days){fs::remove_dir_all(&dir).map_err(|e|e.to_string())?;removed.push(key);}
+   if keys.contains(&key)||kinds.contains(&kind)||(!dir.join("offline").is_file()&&expired(&dir,days)){fs::remove_dir_all(&dir).map_err(|e|e.to_string())?;removed.push(key);}
   }
   Ok(removed)
  }).await.map_err(|e|e.to_string())?
@@ -148,6 +148,16 @@ pub async fn verify_media_cache(app:AppHandle,account:String,checkpoints:Vec<Cac
   let _lock=guard().lock().map_err(|_|"Cache lock")?;
   let base=root(&app)?.join(&account);
   Ok(checkpoints.into_iter().map(|c|{let n=if eviction_marker(&base,&c.key).is_file(){-1}else{contiguous_prefix(&base.join(&c.key),c.total,c.limit) as i64};(c.key,n)}).collect())
+ }).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
+pub async fn protect_offline_media(app:AppHandle,account:String,key:String,total:u64)->Result<(),String>{
+ if !valid(&account)||!valid(&key)||total==0||total>BLOCK*32768{return Err("Invalid offline media".into());}
+ tauri::async_runtime::spawn_blocking(move||{
+  let _lock=guard().lock().map_err(|_|"Cache lock")?;
+  let dir=root(&app)?.join(&account).join(&key);
+  if contiguous_prefix(&dir,total,total)!=total{return Err("Offline file incomplete".into());}
+  fs::write(dir.join("offline"),b"1").map_err(|e|e.to_string())
  }).await.map_err(|e|e.to_string())?
 }
 #[cfg(test)]
