@@ -37,11 +37,11 @@ function CachePanel({account}:{account:string}){
  useEffect(()=>{if(locked||busy)return;let alive=true,inFlight=false;
   const update=async()=>{if(!alive||inFlight||!safe())return;inFlight=true;try{
    const a=cacheAccount(account);
-   const [g,thumb]=await Promise.all([invoke<{temporary:number;offline:number}>("media_cache_groups",{account:a}),invoke<number>("thumbnail_cache_size",{account:a})]);
-   const candidates=offlineJobs(account).filter(j=>j.key&&j.done);
+   const [g,thumb]=await Promise.all([invoke<{temporary:number;offline:number;offline_keys:string[]}>("media_cache_groups",{account:a}),invoke<number>("thumbnail_cache_size",{account:a})]);
+   const candidates=offlineJobs(account).filter(j=>j.key&&g.offline_keys.includes(j.key));
    const complete:Job[]=[];
    for(let i=0;i<candidates.length;i+=100){const batch=candidates.slice(i,i+100);const verified=await invoke<Record<string,number>>("verify_media_cache",{account:a,checkpoints:batch.map(j=>({key:j.key!,total:j.file.size,limit:j.file.size}))});complete.push(...batch.filter(j=>verified[j.key!]===j.file.size&&diskCacheAllowed(j.file)));}
-   if(alive&&safe()){setTotals({...g,thumb});setJobs(complete);setError(false);}
+   if(alive&&safe()){setTotals({temporary:g.temporary,offline:g.offline,thumb});setJobs(complete);setError(false);}
   }catch{if(alive&&safe()){setError(true);setTotals(null);setJobs([]);}}finally{inFlight=false;}};
   void update();const timer=setInterval(()=>void update(),5000);return()=>{alive=false;clearInterval(timer);};
  },[account,session,locked,busy,refresh,privacyRevision]);
