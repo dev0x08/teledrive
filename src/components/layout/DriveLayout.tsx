@@ -20,8 +20,6 @@ import {
   Cloud,
   Shield,
   Upload,
-  Sun,
-  Moon,
   ChevronLeft,
 } from "lucide-react";
 import { DriveSidebar } from "./DriveSidebar";
@@ -688,8 +686,6 @@ export default function DriveLayout() {
     return "TeleDrive";
   }, [location.pathname, t]);
 
-  const theme = useUIStore((state) => state.theme);
-  const setTheme = useUIStore((state) => state.setTheme);
 
   return (
     <div
@@ -793,16 +789,6 @@ export default function DriveLayout() {
                 {/* Index Queue state pill */}
                 <IndexQueuePill />
 
-                {/* Theme toggle */}
-                <button
-                  type="button"
-                  onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-                  className="h-7.5 w-7.5 sm:h-8 sm:w-8 rounded-full flex items-center justify-center text-[#444746] dark:text-[#c4c7c5] hover:bg-black/5 dark:hover:bg-white/5 active:scale-95 transition-all cursor-pointer shrink-0"
-                  title={theme === "dark" ? t("header.switchToLight") : t("header.switchToDark")}
-                >
-                  {theme === "dark" ? <Sun className="h-4 w-4 sm:h-4.5 sm:w-4.5" /> : <Moon className="h-4 w-4 sm:h-4.5 sm:w-4.5" />}
-                </button>
-
                 {/* User avatar */}
                 <button type="button" aria-label={t("nav.settings")} title={t("nav.settings")} onClick={() => navigate("/settings?section=account")} className="h-10 w-10 overflow-hidden rounded-full border border-border bg-primary text-primary-foreground flex items-center justify-center shrink-0 transition-colors hover:bg-primary/85 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#0b57d0]">
                   {telegramProfile?.avatar?<img src={telegramProfile.avatar} alt="" className="size-full object-cover"/>:telegramProfile?.name?<span className="font-semibold">{Array.from(telegramProfile.name)[0]?.toUpperCase()}</span>:<UserRound className="h-5 w-5" aria-hidden="true" />}
@@ -834,21 +820,11 @@ export default function DriveLayout() {
           <div className="flex items-center gap-2.5 shrink-0">
             <IndexQueuePill />
 
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              className="h-10 w-10 rounded-full hover:bg-muted text-muted-foreground cursor-pointer outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B57D0]/50 dark:focus-visible:ring-[#8ab4f8]/50 focus-visible:ring-offset-1 focus-visible:ring-offset-background"
-              title={theme === "dark" ? t("header.switchToLight") : t("header.switchToDark")}
-            >
-              {theme === "dark" ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
-            </Button>
-
             {appLockEnabled && (
               <Button
                 variant="ghost"
                 size="icon"
-                onClick={lockNow}
+                onClick={()=>lockNow("manual")}
                 className="h-10 w-10 rounded-full hover:bg-muted text-muted-foreground flex cursor-pointer outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B57D0]/50 dark:focus-visible:ring-[#8ab4f8]/50 focus-visible:ring-offset-1 focus-visible:ring-offset-background"
                 title={`${t("header.lock", "Lock TeleDrive")} (${modKey}+L)`}
                 aria-label={`${t("header.lock", "Lock TeleDrive")} (${modKey}+L)`}

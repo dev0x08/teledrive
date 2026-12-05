@@ -1,4 +1,8 @@
 import { create } from "zustand";
+import { useAuthStore } from "./authStore";
+import { recordSecurityEvent,type SecurityDetail } from "@/lib/secure/securityHistory";
+const audit=(status:string,detail?:SecurityDetail,account=useAuthStore.getState().phoneNumber)=>recordSecurityEvent(account,status,detail);
+function bioMethod(type:string):SecurityDetail["method"]{return type==="face_id"?"face_id":type==="touch_id"?"touch_id":"biometric";}
 import { getPlatform } from "@/lib/platform";
 import { invoke } from "@tauri-apps/api/core";
 import { isTauriRuntime } from "@/lib/runtime/bridge";
@@ -54,7 +58,7 @@ export interface AppLockStoreState {
   unlockWithPasscode: (
     passcode: string
   ) => Promise<{ success: boolean; error?: "cooldown" | "invalid_passcode"; lockoutSec?: number }>;
-  lockNow: () => void;
+  lockNow: (reason?: "manual"|"idle"|"background") => void;
   lockForBackground: () => void;
   resetAppLockOnLogout: () => Promise<void>;
 }
@@ -131,9 +135,19 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
       biometricsType: bioInfo.biometry_type,
       storedConfig: config,
     });
+    audit("locked",{reason:"startup"});
   },
 
   enableDeviceBiometrics: async (options) => {
+    // On mobile a verified app PIN must exist before enabling biometric convenience.
+    const initial=get().storedConfig;
+    const account=useAuthStore.getState().phoneNumber;
+    if(get().isLocked)return false;
+    if(getPlatform()!=="desktop"&&initial?.mode!=="custom_passcode")return false;
+    if(initial?.mode==="custom_passcode"){
+      await get().updateSettings({allowBiometricFallback:true});
+      return Boolean(get().storedConfig?.allowBiometricFallback);
+    }
     // Native authentication must actually succeed before enabling biometric lock.
     if (!isTauriRuntime()) return false;
     // If running in Tauri, attempt a test prompt to ensure device credentials work
@@ -150,6 +164,7 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
     }
 
     const current = get().storedConfig;
+    if(current!==initial||get().isLocked)return false;
     const config = createBiometricConfig({
       autoLockMinutes: options?.autoLockMinutes ?? current?.autoLockMinutes ?? DEFAULT_AUTO_LOCK_MINUTES,
       lockOnMinimize: options?.lockOnMinimize ?? current?.lockOnMinimize ?? false,
@@ -170,18 +185,23 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
       storedConfig: config,
     });
 
+    audit("enabled",{method:"device_auth"},account);
     return true;
   },
 
   setCustomPasscode: async (passcode, format, options) => {
+    if(get().isLocked)return false;
     if (format === "pin" && !/^(?:[0-9]{6}|[0-9]{8})$/.test(passcode)) return false;
     const current = get().storedConfig;
+    const account=useAuthStore.getState().phoneNumber;
     const config = await createPasscodeConfig(passcode, format, {
       autoLockMinutes: options?.autoLockMinutes ?? current?.autoLockMinutes ?? DEFAULT_AUTO_LOCK_MINUTES,
       lockOnMinimize: options?.lockOnMinimize ?? current?.lockOnMinimize ?? false,
       privacyShield: options?.privacyShield ?? current?.privacyShield ?? true,
     });
 
+    config.allowBiometricFallback=current?.mode==="custom_passcode"&&Boolean(current.allowBiometricFallback);
+    if(get().isLocked||get().storedConfig!==current)return false;
     await saveAppLockConfig(config);
 
     set({
@@ -198,10 +218,14 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
       storedConfig: config,
     });
 
+    audit(current?.mode==="custom_passcode"?"passcodeChanged":"passcodeCreated",{method:format==="pin"?"pin":"passphrase",...(format==="pin"?{pinLength:passcode.length}:{})},account);
+    if(!current?.enabled)audit("enabled",{method:format==="pin"?"pin":"passphrase"},account);
     return true;
   },
 
   disableAppLock: async () => {
+    if(get().isLocked)return false;
+    const account=useAuthStore.getState().phoneNumber;
     await clearAppLockConfig();
     if (lockoutTimer) {
       clearInterval(lockoutTimer);
@@ -215,21 +239,26 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
       lockoutRemainingSec: 0,
       storedConfig: null,
     });
+    audit("disabled",undefined,account);
     return true;
   },
 
   updateSettings: async (partial) => {
     const current = get().storedConfig;
+    const account=useAuthStore.getState().phoneNumber;
     if (!current) return;
     if (get().isLocked) return;
     if (partial.allowBiometricFallback === true) {
       if (!get().biometricsAvailable || current.mode !== "custom_passcode" || !isTauriRuntime()) return;
-      try { if (!await invoke<boolean>("authenticate_device_owner", { reason: "Enable biometric unlock" })) return; } catch { return; }
+      try { if (!await invoke<boolean>("authenticate_device_owner", { reason: "Enable biometric unlock", biometricsOnly: true })) return; } catch { return; }
       if (get().isLocked || get().storedConfig !== current) return;
     }
     const updated: StoredAppLockConfig = {
       ...current,
-      ...partial,
+      ...(partial.autoLockMinutes!==undefined?{autoLockMinutes:partial.autoLockMinutes}:{}),
+      ...(partial.lockOnMinimize!==undefined?{lockOnMinimize:partial.lockOnMinimize}:{}),
+      ...(partial.privacyShield!==undefined?{privacyShield:partial.privacyShield}:{}),
+      ...(partial.allowBiometricFallback!==undefined&&current.mode==="custom_passcode"?{allowBiometricFallback:partial.allowBiometricFallback}:{}),
       updatedAt: Date.now(),
     };
     await saveAppLockConfig(updated);
@@ -239,10 +268,15 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
       privacyShield: updated.privacyShield,
       storedConfig: updated,
     });
+    if(Boolean(current.allowBiometricFallback)!==Boolean(updated.allowBiometricFallback))audit(updated.allowBiometricFallback?"bioEnabled":"bioDisabled",{method:bioMethod(get().biometricsType)},account);
+    if(current.autoLockMinutes!==updated.autoLockMinutes)audit("timeoutChanged",{minutes:updated.autoLockMinutes},account);
+    if(current.privacyShield!==updated.privacyShield)audit("privacyChanged",{enabled:updated.privacyShield},account);
   },
 
   unlockWithBiometrics: async () => {
     const state = get();
+    const account=useAuthStore.getState().phoneNumber;
+    const method=state.mode==="device_biometric"?"device_auth":bioMethod(state.biometricsType);
     if (!state.enabled || !state.isLocked) return true;
 
     if (!state.storedConfig || (state.mode !== "device_biometric" && (!state.biometricsAvailable || !state.storedConfig.allowBiometricFallback)) || state.lockoutRemainingSec > 0 || state.storedConfig.lockoutUntilMs > Date.now()) return false;
@@ -251,6 +285,7 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
       try {
         const ok = await invoke<boolean>("authenticate_device_owner", {
           reason: "Unlock TeleDrive",
+          biometricsOnly: state.mode === "custom_passcode",
         });
         if (ok && get().storedConfig === state.storedConfig && get().enabled && get().isLocked) {
           if (state.storedConfig && state.storedConfig.failedAttempts > 0) {
@@ -259,11 +294,13 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
             set({ storedConfig: updated, failedAttempts: 0, lockoutRemainingSec: 0 });
           }
           set({ isLocked: false });
+          audit("unlocked",{method},account);
           return true;
         }
       } catch (err) {
         logger.warn("[AppLock] Biometric unlock rejected or failed:", err);
       }
+      if(get().isLocked&&get().storedConfig===state.storedConfig)audit("bioFailed",{method},account);
       return false;
     }
 
@@ -272,6 +309,8 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
 
   unlockWithPasscode: async (passcode) => {
     const state = get();
+    const account=useAuthStore.getState().phoneNumber;
+    const method=state.passcodeFormat==="pin"?"pin":"passphrase";
     if (!state.enabled || !state.isLocked) return { success: true };
 
     const now = Date.now();
@@ -290,6 +329,7 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
     if (isValid) {
       const updated: StoredAppLockConfig = {
         ...state.storedConfig,
+        recoveryEpoch: crypto.randomUUID(),
         failedAttempts: 0,
         lockoutUntilMs: 0,
       };
@@ -300,6 +340,7 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
         lockoutRemainingSec: 0,
         storedConfig: updated,
       });
+      audit("unlocked",{method},account);
       return { success: true };
     }
 
@@ -326,6 +367,7 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
       storedConfig: updated,
     });
 
+    audit("failed",{method,attempts:newFailures,...(lockoutSec>0?{cooldownSec:lockoutSec}:{})},account);
     return {
       success: false,
       error: lockoutSec > 0 ? "cooldown" : "invalid_passcode",
@@ -333,11 +375,11 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
     };
   },
 
-  lockNow: () => {
-    if (get().enabled) set({ isLocked: true, lockReason: "manual" });
+  lockNow: (reason="manual") => {
+    if (get().enabled&&!get().isLocked){set({ isLocked: true, lockReason: reason==="background"?"background":"manual" });audit("locked",{reason});}
   },
   lockForBackground: () => {
-    if (get().enabled && !get().isLocked) set({ isLocked: true, lockReason: "background" });
+    if (get().enabled && !get().isLocked){set({ isLocked: true, lockReason: "background" });audit("locked",{reason:"background"});}
   },
 
   resetAppLockOnLogout: async () => {
@@ -363,6 +405,7 @@ function startLockoutCountdown(lockoutUntilMs: number) {
   }
 
   const update = () => {
+    if(useAppLockStore.getState().storedConfig&&useAppLockStore.getState().storedConfig!.lockoutUntilMs!==lockoutUntilMs){if(lockoutTimer)clearInterval(lockoutTimer);lockoutTimer=null;return;}
     const diff = lockoutUntilMs - Date.now();
     if (diff <= 0) {
       if (lockoutTimer) clearInterval(lockoutTimer);

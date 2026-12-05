@@ -38,6 +38,7 @@ export interface StoredAppLockConfig {
   failedAttempts: number;
   lockoutUntilMs: number;
   updatedAt: number;
+  recoveryEpoch?: string;
 }
 
 function getSubtle(): SubtleCrypto {

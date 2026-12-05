@@ -3,6 +3,7 @@ import { getClient } from "@/lib/telegram/client";
 import { uploadFileToTelegram } from "@/lib/telegram/uploader";
 import { canonicalChannelId } from "@/lib/telegram/peerId";
 import { base64ToBytes, bytesToBase64, verifyCanary } from "./appLock";
+import { sameVaultPasswordConfig,sameVaultContentKey,type VaultPasswordConfig } from "./privateVaultPassword";
 import { readPrivateBody, type PrivateVaultEntry, type PrivateVaultMeta } from "./privateVaultStorage";
 
 export const PRIVATE_VAULT_CHANNEL = "TeleDrive Private Vault";
@@ -14,17 +15,18 @@ const decoder = new TextDecoder("utf-8", { fatal: true });
 const bytes = (s: string) => new Uint8Array(base64ToBytes(s));
 const aad = (id: string, part: string) => encoder.encode(id + ":" + part);
 const uuid = (id: unknown): id is string => typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
-type Config = Pick<PrivateVaultMeta, "salt" | "ivB64" | "ciphertextB64">;
+type Config = VaultPasswordConfig;
 type Check = () => void;
 type RemoteDoc = { id: number; media: Api.TypeMessageMedia; document: Api.Document };
-type Cloud = { channel: string; config: Config | null; docs: Map<string, RemoteDoc[]>; deletes: Map<string, string[]> };
-const configOf = (v: Config): Config => ({salt:v.salt,ivB64:v.ivB64,ciphertextB64:v.ciphertextB64});
+type Cloud = { channel: string; config: Config | null; configId?:number; docs: Map<string, RemoteDoc[]>; deletes: Map<string, string[]> };
+const configOf = (v: Config): Config => ({salt:v.salt,ivB64:v.ivB64,ciphertextB64:v.ciphertextB64,...(v.wrappedKey?{wrappedKey:v.wrappedKey,wrapIv:v.wrapIv}:{})});
 function parseConfig(raw: string): Config {
  const value=JSON.parse(raw) as Config;
  if(typeof value.salt!=="string"||typeof value.ivB64!=="string"||typeof value.ciphertextB64!=="string"||value.salt.length>100||value.ivB64.length>40||value.ciphertextB64.length>1024||bytes(value.salt).length!==32||bytes(value.ivB64).length!==12||bytes(value.ciphertextB64).length<16)throw Error("Invalid cloud vault configuration");
+ if((value.wrappedKey!==undefined||value.wrapIv!==undefined)&&(typeof value.wrappedKey!=="string"||typeof value.wrapIv!=="string"||value.wrappedKey.length>100||value.wrapIv.length>40||bytes(value.wrappedKey).length!==48||bytes(value.wrapIv).length!==12))throw Error("Invalid wrapped vault key");
  return configOf(value);
 }
-const equalConfig=(a:Config,b:Config)=>a.salt===b.salt&&a.ivB64===b.ivB64&&a.ciphertextB64===b.ciphertextB64;
+const equalConfig=sameVaultPasswordConfig;
 function isPrivateOwner(entity: unknown): entity is Api.Channel {
  return entity instanceof Api.Channel && Boolean(entity.creator && entity.broadcast && !entity.username && !(entity.usernames??[]).some(u=>u.active));
 }
@@ -68,6 +70,7 @@ async function scan(channel:string,check:Check):Promise<Cloud>{
    if(!out.config || msg.id<configId){
     out.config=cfg;
     configId=msg.id;
+    out.configId=msg.id;
    }
   }else if(caption.startsWith(PREFIX+"file:")){
    const id=caption.slice((PREFIX+"file:").length);
@@ -91,6 +94,23 @@ export async function discoverCloudVault(check:Check):Promise<Config|null>{
  const remote=await scan(channel,check);
  if(!remote.config)throw Error("Cloud vault channel has no configuration");
  return remote.config;
+}
+export async function readCloudVaultConfig(channel:string,check:Check):Promise<Config>{
+ const remote=await scan(channel,check);
+ if(!remote.config)throw Error("Cloud vault configuration missing");
+ return remote.config;
+}
+/** Update the authoritative config message in place; do not delete or rewrite file records. */
+export async function updateCloudVaultPassword(vault:PrivateVaultMeta,next:Config,key:CryptoKey,check:Check){
+ if(!vault.cloudChannel||!sameVaultContentKey(vault,next)||!await verifyCanary(key,next.ivB64,next.ciphertextB64))throw Error("Invalid vault password change");
+ const channel=vault.cloudChannel;
+ const remote=await scan(channel,check);
+ if(!remote.config||!equalConfig(remote.config,vault)||!Number.isSafeInteger(remote.configId))throw Error("Cloud vault changed; unlock again");
+ check();
+ await getClient().editMessage(channel,{message:remote.configId!,text:PREFIX+"config:"+JSON.stringify(configOf(next))});
+ check();
+ const confirmed=await scan(channel,check);
+ if(!confirmed.config||!equalConfig(confirmed.config,next)||confirmed.configId!==remote.configId)throw Error("Vault password change not confirmed");
 }
 export async function encodeVaultRecord(entry:PrivateVaultEntry,body:ArrayBuffer,key:CryptoKey):Promise<Blob>{
  if(!uuid(entry.id)||body.byteLength>LIMIT+HEADER_LIMIT+20)throw Error("Invalid vault record");
