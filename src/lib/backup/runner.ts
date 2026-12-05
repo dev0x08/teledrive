@@ -36,7 +36,7 @@
  */
 
 import { invoke } from "@tauri-apps/api/core";
-import { isIOSBackup,isPhotoResource,openIOSBackupLease,requireBackupWifi,type IOSBackupLease } from "./iosSources";
+import { isIOSBackup,isPhotoResource,openIOSBackupLease,requireBackupWifi,shouldRetryIOSBackup,type IOSBackupLease } from "./iosSources";
 import { documentFingerprint,mediaMatches,verifyOriginalChunks,type VerifiedMedia } from "./backupVerification";
 import { useEncryptionStore } from "../secure/e2ee";
 import { pathMatchesExclude } from "./sourceFolders";
@@ -903,6 +903,7 @@ async function runBackupInner(opts: RunBackupOptions,lease?:IOSBackupLease): Pro
         total: totalToUpload,
         currentFile: target.fileName,
       });
+      if(lease&&shouldRetryIOSBackup(msg)){filesFailed+=totalToUpload-i-1;break;}
       if (isHardError(err)) {
         filesFailed += totalToUpload - i - 1;
         firstError ??= i18n.t("messages:backup.errors.sessionExpired");
@@ -916,7 +917,7 @@ async function runBackupInner(opts: RunBackupOptions,lease?:IOSBackupLease): Pro
         break;
       }
     }
-    }catch(err){filesFailed++;firstError??=err instanceof Error?err.message:String(err);if(opts.signal?.aborted||(lease&&!lease.valid()))break;}
+    }catch(err){filesFailed++;firstError??=err instanceof Error?err.message:String(err);if(opts.signal?.aborted||(lease&&(!lease.valid()||shouldRetryIOSBackup(String(err)))))break;}
     finally{if(staged&&lease)await lease.release(staged).catch(e=>logger.warn("[backup] staged cleanup failed",e));}
 
   }
