@@ -328,6 +328,8 @@
     "systemVolume": "Use iPhone volume buttons",
     "fillScreen": "Fill screen",
     "fitScreen": "Fit screen",
-    "exitFullscreen": "Exit fullscreen"
+    "exitFullscreen": "Exit fullscreen",
+    "buffering": "Buffering {{seconds}}/{{target}}s",
+    "bufferTimeout": "Not enough buffered media. Check your connection and retry."
   }
 }
