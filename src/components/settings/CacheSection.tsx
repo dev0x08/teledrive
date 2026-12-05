@@ -9,7 +9,7 @@ import { useAuthStore } from "@/stores/authStore";
 import { useAppLockStore } from "@/stores/appLockStore";
 import { useFolderPrivacy } from "@/lib/secure/folderPrivacy";
 import { cacheAccount,mediaBudget,setMediaBudget,CACHE_BUDGETS,GIB,diskCacheAllowed } from "@/lib/telegram/mediaDiskCache";
-import { offlineJobs,removeCachedMedia,removeChannelFileCache,readCacheRetention,saveCacheRetention,useMediaPrefetch,pauseMediaPrefetch,resumeMediaPrefetch } from "@/lib/telegram/mediaPrefetch";
+import { RETENTION_DAYS,offlineJobs,removeCachedMedia,removeChannelFileCache,readCacheRetention,saveCacheRetention,useMediaPrefetch,pauseMediaPrefetch,resumeMediaPrefetch } from "@/lib/telegram/mediaPrefetch";
 import { closeMedia,playMedia,canStreamMedia } from "@/lib/telegram/mediaPlayback";
 import { thumbnailLimit,setThumbnailLimit,THUMB_LIMITS,clearThumbnailDisk } from "@/components/preview/TelegramThumbnail";
 import { isTauriRuntime } from "@/lib/runtime/bridge";
@@ -104,7 +104,7 @@ function CachePanel({account}:{account:string}){
  </section>
  <section className="rounded-2xl border border-border bg-card p-3 space-y-2">
   <div className="flex items-center gap-3"><span className="size-9 rounded-xl bg-muted flex items-center justify-center"><Clock className="size-5 text-muted-foreground"/></span><div><h4 className="text-sm font-semibold">{label("retention")}</h4><p className="text-xs text-muted-foreground">{label("retentionHint")}</p></div></div>
-  <div role="radiogroup" aria-label={label("retention")} className="divide-y divide-border">{[1,7,30,0].map(n=>{const active=retention.saved===n&&retention.channel===n;return <button key={n} type="button" disabled={busy} role="radio" aria-checked={active} className="w-full flex items-center gap-2 px-2 min-h-[50px] text-left text-sm" onClick={()=>changeRetention(n)}><span className={cn("flex-1",active?"font-semibold text-blue-600 dark:text-blue-400":"text-foreground")}>{n===0?label("neverExpire"):t("storage.cacheUsage.days",{count:n})}</span>{active?<Check className="size-5 text-blue-600 dark:text-blue-400"/>:<span className="size-5 rounded-full border border-border"/>}</button>;})}</div>
+  <div role="radiogroup" aria-label={label("retention")} className="divide-y divide-border">{RETENTION_DAYS.filter(n=>n!==1).sort((a,b)=>(a||Infinity)-(b||Infinity)).map(n=>{const active=retention.saved===n&&retention.channel===n;return <button key={n} type="button" disabled={busy} role="radio" aria-checked={active} className="w-full flex items-center gap-2 px-2 min-h-[50px] text-left text-sm" onClick={()=>changeRetention(n)}><span className={cn("flex-1",active?"font-semibold text-blue-600 dark:text-blue-400":"text-foreground")}>{n===0?label("neverExpire"):t("storage.cacheUsage.days",{count:n})}</span>{active?<Check className="size-5 text-blue-600 dark:text-blue-400"/>:<span className="size-5 rounded-full border border-border"/>}</button>;})}</div>
  </section>
  <div className="flex items-start gap-2 px-1"><ShieldCheck className="size-5 shrink-0 text-green-600"/><p className="text-xs text-muted-foreground">{label("limitHint")}</p></div>
  <button type="button" className="w-full flex items-center gap-3 px-3 min-h-[50px] rounded-xl border border-border bg-card text-sm text-left" onClick={()=>setPage("usage")}><Image className="size-5 text-amber-500"/><span className="flex-1">{label("thumbLimit")}</span><span className="text-muted-foreground">{thumbBudget} MB</span><ChevronRight className="size-4 text-muted-foreground"/></button>
