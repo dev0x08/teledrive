@@ -286,6 +286,12 @@
     }
   },
   "media": {
+    "streamWarningTitle": "Stream on mobile data",
+    "streamWarning": "Streaming uses mobile data and may incur charges. Continue playing this file?",
+    "streamCancel": "Cancel",
+    "streamContinue": "Continue",
+    "streamBlocked": "Streaming is unavailable on this network. Check Cache → Streaming settings.",
+    "streamCancelled": "Mobile streaming cancelled.",
     "play": "Play",
     "pause": "Pause",
     "close": "Close player",
