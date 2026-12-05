@@ -646,6 +646,29 @@
       "cloudVaultSynced": "Đã đồng bộ két sắt",
       "cloudVaultSyncFailed": "Chưa đồng bộ được. Dữ liệu cục bộ được giữ lại; hãy thử lại hoặc kiểm tra mật khẩu và kênh.",
       "cloudVaultProgress": "Đang đồng bộ {{done}}/{{total}} tệp"
+    },
+    "pinRecovery": {
+      "setupHint": "Tạo PIN 6 hoặc 8 số để mở khóa TeleDrive, kể cả khi Face ID không hoạt động.",
+      "bioFailed": "Không thể xác thực sinh trắc học. PIN vẫn sử dụng được.",
+      "bioHint": "Ưu tiên Face ID hoặc xác thực thiết bị; luôn có PIN riêng dự phòng.",
+      "pinOnlyHint": "Mở khóa bằng PIN riêng của TeleDrive. Có thể bật Face ID sau.",
+      "recoveryPin": "Mật mã dự phòng",
+      "pinConfigured": "Đã thiết lập PIN",
+      "pinMissing": "Chưa có PIN. Hãy thiết lập ngay.",
+      "change": "Đổi PIN",
+      "setup": "Thiết lập",
+      "enterPin": "Nhập mật mã TeleDrive",
+      "usePinAfterFailure": "Không xác thực được. Hãy nhập mật mã TeleDrive.",
+      "legacyBioFailure": "Không xác thực được bằng thông tin thiết bị. Cấu hình cũ chưa có PIN dự phòng. Thử mật mã thiết bị hoặc đăng xuất để đăng nhập lại.",
+      "encryptionScope": "Mã hóa nội dung tệp tải lên mới bằng AES-256-GCM. Không thay đổi tệp cũ; tên tệp và thư mục không được mã hóa. Sao lưu iOS luôn yêu cầu khóa mã hóa.",
+      "keyStatus": "Trạng thái khóa mã hóa",
+      "keyReady": "Sẵn sàng",
+      "keyLocked": "Chưa mở khóa",
+      "keyUnavailable": "Chưa đồng bộ",
+      "autoKeyHint": "Khóa tự động đồng bộ qua tài khoản Telegram. Đây không phải két sắt có mật khẩu riêng. Bảo vệ quyền truy cập bằng khóa ứng dụng.",
+      "manualKeyHint": "Khóa bằng mật khẩu mã hóa riêng (khác PIN ứng dụng). Có thể khóa hoặc mở khóa bất cứ lúc nào.",
+      "restoreKey": "Khôi phục khóa từ Telegram",
+      "unlockKey": "Mở khóa mã hóa"
     }
   },
   "cache": {
