@@ -1,5 +1,5 @@
 import { cacheAccount, diskCacheAllowed, mediaContentKey, isPrefetchMedia, telegramMediaSize } from "@/lib/telegram/mediaDiskCache";
-import { enqueueMedia, channelCacheJobs, channelCacheJobId, setChannelCachePaused, removeChannelFileCache } from "@/lib/telegram/mediaPrefetch";
+import { enqueueMedia, channelCacheJobs, channelCacheJobId, setChannelCachePaused, removeChannelFileCache, useMediaPrefetch, resumeMediaPrefetch } from "@/lib/telegram/mediaPrefetch";
 import { refreshNetwork, useAutoDownload, readPolicy } from "@/lib/telegram/autoDownloadPolicy";
 import { invoke } from "@tauri-apps/api/core";
 import { ChannelCacheBadge, cacheStatus, type CacheStatus } from "@/components/preview/ChannelCacheBadge";
@@ -132,6 +132,7 @@ function ChannelBrowserContent({account}:{account:string}) {
   const [infoEntry,setInfoEntry]=useState<Entry|null>(null);
   const [statusByEntry,setStatusByEntry]=useState<Record<string,CacheStatus>>({});
   const network=useAutoDownload(s=>s.network);
+  const prefetch=useMediaPrefetch();
   useAutoDownload(s=>s.revision);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [pageIndex,setPageIndex]=useState(initialScan.pageIndex??0);
@@ -313,9 +314,10 @@ function ChannelBrowserContent({account}:{account:string}) {
     try{current=await refreshNetwork();}finally{checkingNetwork.current=false;if(alive.current)setChecking(false);}
     if(!alive.current||useAuthStore.getState().phoneNumber!==account||useAppLockStore.getState().isLocked)return;
     if(current==="cellular"||current==="constrained"){
+      const metered=current==="constrained";
       setPickerOpen(false);
       // Allow the picker dialog to close before showing the confirmation.
-      setTimeout(()=>{if(alive.current)confirmation.request({title:t("channels.cellularTitle"),description:t("channels.cellularWarning"),label:t("channels.continueLoad"),destructive:false,run:()=>activate(ids)});},100);
+      setTimeout(()=>{if(alive.current)confirmation.request({title:t(metered?"channels.meteredTitle":"channels.cellularTitle"),description:t(metered?"channels.meteredWarning":"channels.cellularWarning"),label:t("channels.continueLoad"),destructive:false,run:()=>activate(ids)});},100);
     }else activate(ids);
   };
   useEffect(()=>{
@@ -353,7 +355,7 @@ function ChannelBrowserContent({account}:{account:string}) {
   const summaryBytes=useMemo(()=>visible.reduce((sum,e)=>sum+(managedFiles.get(entryKey(e))?.size??e.size),0),[visible,managedFiles]);
   const navigatePhoto=(direction:-1|1)=>{if(!preview)return;const photos=visible.filter(e=>category(e)==="images");const index=photos.findIndex(e=>canonicalChannelId(preview.channelId)===e.channelId&&preview.messageId===e.id);if(index>=0&&photos[index+direction])previewEntry(photos[index+direction]);};
   useEffect(()=>{
-    if(!hydrated||!channel||!loadRequest||!done||appLocked||!isTauriRuntime()||!entries.length)return;
+    if(!hydrated||!channel||appLocked||!isTauriRuntime()||!entries.length||privacy.account!==account)return;
     const timer=setTimeout(()=>{
       if(useAuthStore.getState().phoneNumber!==account||useAppLockStore.getState().isLocked||cache.current.selected!==channel)return;
       try{
@@ -367,7 +369,7 @@ function ChannelBrowserContent({account}:{account:string}) {
       }catch(e){logger.warn("[ChannelBrowser] Prefetch enqueue failed",e);}
     },600);
     return()=>clearTimeout(timer);
-  },[hydrated,channel,loadRequest,done,appLocked,account,entries,managedFiles,accountHash,privacy.error,privacy.roots,blockedMessages,storageChannel,indexReady,knownMessages]);
+  },[hydrated,channel,appLocked,account,entries,managedFiles,accountHash,privacy.account,privacy.error,privacy.roots,blockedMessages,storageChannel,indexReady,knownMessages]);
   const titles=useMemo(()=>new Map(channels.map(c=>[c.id,c.title])),[channels]);
   const channelTitle=(id:string)=>id==="me"?t("channels.savedMessages"):titles.get(id)??id;
   const selectedIds=useMemo(()=>scanTargets(channel,channels),[channel,channels]);
@@ -387,7 +389,7 @@ function ChannelBrowserContent({account}:{account:string}) {
         const jobs=channelCacheJobs(account);
         const rows=pageEntries.map(e=>{
           const file=entryFile(e),job=jobs.get(channelCacheJobId(file));
-          const key=(!e.managed?e.cacheKey:undefined)??job?.key;
+          const key=job?.key??(!e.managed?e.cacheKey:undefined);
           return {e,file,key:diskCacheAllowed(file)&&file.size>0&&file.size<=16*1024**3?key:undefined,job};
         });
         const checkpoints=rows.flatMap(r=>r.key?[{key:r.key,total:r.file.size,limit:r.file.size}]:[]);
@@ -441,7 +443,11 @@ function ChannelBrowserContent({account}:{account:string}) {
         <select aria-label={t("channels.filterLabel")} value={filter} onChange={e=>{changePage(0);setFilter(e.target.value as Filter);}} className="w-[34%] h-11 rounded-xl border border-border bg-background px-2 text-sm">{filters.map(f=><option key={f} value={f}>{t("channels.filters."+f)}</option>)}</select>
       </div>}
     </div>
-    {(network==="cellular"||network==="constrained")&&<div role="alert" className="flex gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300"><AlertCircle className="size-4 shrink-0"/><div>{t("channels.cellularWarning")} {!readPolicy(account).cellular.enabled&&t("channels.cellularDisabled")}</div></div>}
+    {(network==="cellular"||network==="constrained")&&<div role="alert" className="flex gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300"><AlertCircle className="size-4 shrink-0"/><div>{t(network==="cellular"?"channels.cellularWarning":"channels.meteredWarning")} {network==="cellular"&&!readPolicy(account).cellular.enabled&&t("channels.cellularDisabled")}</div></div>}
+    {channel&&entries.length>0&&<div role="status" className="flex items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground">
+      <span className="flex-1 min-w-0 break-words">{t(network==="wifi"?"channels.wifiConnected":network==="cellular"?"channels.mobileConnected":network==="offline"?"channels.networkOffline":"channels.networkChecking")} · {prefetch.paused?t("channels.autoPaused"):network==="wifi"&&!readPolicy(account).wifi.enabled?t("channels.autoDisabled"):prefetch.running?t("channels.autoRunning"):prefetch.blocked?t("channels.autoRetrying"):prefetch.files>prefetch.finished?t("channels.autoWaiting"):t("channels.autoReady")}</span>
+      {prefetch.paused&&<Button type="button" size="sm" variant="outline" className="shrink-0 min-h-9 rounded-lg" onClick={()=>resumeMediaPrefetch()}>{t("channels.resume")}</Button>}
+    </div>}
     <Dialog open={pickerOpen&&!appLocked} onOpenChange={setPickerOpen}>
       <DialogContent className="max-w-[420px] max-h-[80dvh] flex flex-col overflow-hidden rounded-2xl">
         <DialogTitle>{t("channels.choose")}</DialogTitle><DialogDescription>{t("channels.selectedCount",{count:draft.length})}</DialogDescription>
