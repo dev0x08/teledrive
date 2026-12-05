@@ -1328,6 +1328,7 @@ pub fn run() {
             media_cache::read_thumbnail_cache,
             media_cache::write_thumbnail_cache,
             media_cache::clear_thumbnail_cache,
+            media_cache::trim_thumbnail_cache,
             media_cache::verify_media_cache,
             media_cache::protect_offline_media,
             media_cache::pin_media_prefetch,
