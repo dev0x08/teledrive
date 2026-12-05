@@ -61,7 +61,7 @@ export function LockScreen() {
   const pinVisible=mode==="custom_passcode"&&(!fallbackEnabled||showPin||preferPin);
   const runBiometrics=useCallback(async()=>{
     if(bioPending.current||useAppLockStore.getState().lockoutRemainingSec>0)return;
-    bioPending.current=true;setBioBusy(true);setErrorMessage(null);
+    autoBiometricsTriggered.current=true;bioPending.current=true;setBioBusy(true);setErrorMessage(null);
     try{
       if(!await unlockWithBiometrics()&&useAppLockStore.getState().isLocked){
         setShowPin(true);
@@ -322,7 +322,7 @@ export function LockScreen() {
         </div>
 
         <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white mb-6">
-          {t("security.lockScreen.title", "TeleDrive is Locked")}
+          {t(pinVisible?"security.pinRecovery.enterPin":"security.lockScreen.title")}
         </h1>
 
         {/* Lockout alert */}
@@ -365,9 +365,7 @@ export function LockScreen() {
               <BioIcon className="h-5 w-5" />
               <span>{biometryLabel}</span>
             </Button>
-            <p className="text-xs text-slate-400 dark:text-slate-500">
-              {t(biometricsType === "face_id" ? "security.lockScreen.faceHint" : biometricsType === "touch_id" ? "security.lockScreen.biometricHint" : "security.lockScreen.deviceHint")}
-            </p>
+
           </div>
         )}
 
