@@ -20,7 +20,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { compactChoiceClass, compactChoiceGroup } from "./compactChoiceStyles";
+import { ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 
 export default function SecuritySection({compact=false}:{compact?:boolean}={}) {
@@ -54,33 +54,25 @@ export default function SecuritySection({compact=false}:{compact?:boolean}={}) {
   const updateSettings = useAppLockStore((s) => s.updateSettings);
 
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [enableBioAfterPin,setEnableBioAfterPin]=useState(false);
   const [authBusy,setAuthBusy]=useState(false);
-  const biometricPreferred=mode==="device_biometric"||fallbackEnabled;
-  const [passcodeFormat, setPasscodeFormat] = useState<"pin" | "alphanumeric">("pin");
+  const hasPasscode=enabled&&mode==="custom_passcode";
+  const bioLabel=biometryType==="face_id"||getPlatform()==="ios"?t("security.pinRecovery.useFaceId"):t("security.pinRecovery.useBiometrics");
 
-  const openPin=(withBio=false)=>{setEnableBioAfterPin(withBio);setPasscodeFormat("pin");setDialogOpen(true);};
+  const openPin=()=>setDialogOpen(true);
   const handleToggleEnable = async () => {
     if(authBusy)return;
     if(enabled){
       setAuthBusy(true);
       try{if(await disableAppLock())toast.success(t("security.toasts.disabled"));}finally{setAuthBusy(false);}
-    }else openPin(false);
+    }else openPin();
   };
-  const handleSelectBiometrics = async () => {
-    if(authBusy||!biometricsAvailable)return;
-    if(mode!=="custom_passcode"){openPin(true);return;}
-    if(fallbackEnabled)return;
+  const handleToggleBiometrics = async () => {
+    if(authBusy||!hasPasscode)return;
     setAuthBusy(true);
     try{
-      if(await enableDeviceBiometrics())toast.success(t("security.toasts.switchedBio"));
-      else toast.error(t("security.pinRecovery.bioFailed"));
+      if(fallbackEnabled){await updateSettings({allowBiometricFallback:false});return;}
+      if(!biometricsAvailable||!await enableDeviceBiometrics())toast.error(t("security.pinRecovery.bioFailed"));
     }catch{toast.error(t("security.pinRecovery.bioFailed"));}finally{setAuthBusy(false);}
-  };
-  const handleSelectCustom = async () => {
-    if(authBusy)return;
-    if(mode!=="custom_passcode"){openPin(false);return;}
-    if(fallbackEnabled){setAuthBusy(true);try{await updateSettings({allowBiometricFallback:false});}finally{setAuthBusy(false);}}
   };
   const handleEncryptionAction=async()=>{
     if(encryptionBusy||!encryptionReady)return;
@@ -139,67 +131,24 @@ export default function SecuritySection({compact=false}:{compact?:boolean}={}) {
         </p>
       </div>}
 
-      {/* Master Toggle Card */}
-      <div className="p-4 sm:p-5 rounded-2xl border border-slate-200/90 dark:border-white/[0.08] bg-white dark:bg-card shadow-xs flex items-center justify-between gap-4">
-        <div className="space-y-0.5">
-          <div className="text-sm font-semibold text-slate-900 dark:text-white">
-            {t("security.enableLock", "Enable App Lock")}
-          </div>
-          <div className="text-xs text-slate-500 dark:text-slate-400">
-            {t(
-              "security.enableLockDesc",
-              "Require authentication whenever TeleDrive is launched or idle."
-            )}
-          </div>
+      <div className="rounded-2xl border border-border bg-card divide-y divide-border">
+        <div className="flex min-h-[50px] items-center justify-between gap-3 px-3">
+          <span className="text-sm font-medium">{t("security.enableLock")}</span>
+          <button type="button" role="switch" aria-checked={enabled} aria-label={t("security.enableLock")} disabled={authBusy||dialogOpen} onClick={()=>void handleToggleEnable()} className={cn("relative w-11 h-6 rounded-full shrink-0 disabled:opacity-50",enabled?"bg-primary":"bg-muted-foreground/40")}><span className={cn("absolute left-1 top-1 size-4 rounded-full bg-white transition-transform",enabled&&"translate-x-5")}/></button>
         </div>
-
-        {/* Toggle Switch */}
-        <button
-          type="button"
-          role="switch"
-          aria-checked={enabled}
-          aria-label={t("security.enableLock", "Enable App Lock")}
-          disabled={authBusy} onClick={handleToggleEnable}
-          className={cn(
-            "relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden",
-            enabled ? "bg-primary" : "bg-slate-300 dark:bg-white/20"
-          )}
-        >
-          <span
-            className={cn(
-              "pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out",
-              enabled ? "translate-x-5" : "translate-x-0"
-            )}
-          />
-        </button>
+        {enabled&&<button type="button" disabled={authBusy||dialogOpen} onClick={openPin} className="flex min-h-[50px] w-full items-center gap-3 px-3 text-left">
+          <KeyRound className="size-5 shrink-0 text-muted-foreground"/><span className="flex-1 text-sm font-medium">{t(hasPasscode?"security.methods.changePasscode":"security.pinRecovery.createPasscode")}</span>{!hasPasscode&&<span className="text-xs text-amber-600">{t("security.pinRecovery.required")}</span>}<ChevronRight className="size-4 text-muted-foreground"/>
+        </button>}
+        {hasPasscode&&<div className="flex min-h-[50px] items-center gap-3 px-3">
+          <BioIcon className="size-5 shrink-0 text-muted-foreground"/><span className="flex-1 text-sm font-medium">{bioLabel}</span>
+          <button type="button" role="switch" aria-checked={fallbackEnabled} aria-label={bioLabel} disabled={authBusy||dialogOpen||(!biometricsAvailable&&!fallbackEnabled)} onClick={()=>void handleToggleBiometrics()} className={cn("relative w-11 h-6 rounded-full shrink-0 disabled:opacity-50",fallbackEnabled?"bg-primary":"bg-muted-foreground/40")}><span className={cn("absolute left-1 top-1 size-4 rounded-full bg-white transition-transform",fallbackEnabled&&"translate-x-5")}/></button>
+        </div>}
       </div>
-
-      {/* Configuration Options (Visible only when App Lock is enabled) */}
-      {enabled && (
-        <div className="space-y-4 animate-in fade-in duration-200">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-[#747775] dark:text-[#8e918f] px-1">
-            {t("security.methodHeader", "Unlock Method")}
-          </h3>
-
-          <div className="space-y-2">
-            <div role="group" aria-label={t("security.methodHeader")} className={cn(compactChoiceGroup,"grid-cols-2")}>
-              <button type="button" aria-pressed={biometricPreferred} disabled={!biometricsAvailable||authBusy} onClick={()=>void handleSelectBiometrics()} className={compactChoiceClass(biometricPreferred)}>
-                <BioIcon className="size-5 shrink-0"/><span className="w-full text-center">{biometryType==="face_id"?"Face ID":t("compactSettings.biometrics")}</span>
-              </button>
-              <button type="button" aria-pressed={!biometricPreferred} disabled={authBusy} onClick={()=>void handleSelectCustom()} className={compactChoiceClass(!biometricPreferred)}>
-                <KeyRound className="size-5 shrink-0"/><span className="w-full text-center">{t("compactSettings.passcode")}</span>
-              </button>
-            </div>
-            <p className="px-1 text-xs text-muted-foreground">{t(mode==="device_biometric"?"security.pinRecovery.pinMissing":biometricPreferred?"security.pinRecovery.bioHint":"security.pinRecovery.pinOnlyHint")}</p>
-            <button type="button" disabled={authBusy} onClick={()=>openPin(mode==="device_biometric"&&biometricsAvailable)} className="w-full flex items-center gap-3 min-h-[50px] px-3 rounded-xl border border-border bg-card text-left">
-              <KeyRound className="size-5 text-primary shrink-0"/><span className="flex-1 min-w-0"><span className="block text-sm font-medium">{t("security.pinRecovery.recoveryPin")}</span><span className="block text-xs text-muted-foreground">{t(mode==="custom_passcode"?"security.pinRecovery.pinConfigured":"security.pinRecovery.pinMissing")}</span></span><span className="text-xs font-medium text-primary">{t(mode==="custom_passcode"?"security.pinRecovery.change":"security.pinRecovery.setup")}</span>
-            </button>
-          </div>
+      {enabled&&(
+        <div className="space-y-3 animate-in fade-in duration-200">
           {/* Auto-Lock Cadence Settings */}
           <div className="p-4 sm:p-5 rounded-2xl border border-slate-200/90 dark:border-white/[0.08] bg-white dark:bg-card shadow-xs space-y-4">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[#747775] dark:text-[#8e918f]">
-              {t("security.cadenceHeader", "Locking Cadence")}
-            </h3>
+
 
             {/* Dropdown for auto-lock minutes */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -207,9 +156,7 @@ export default function SecuritySection({compact=false}:{compact?:boolean}={}) {
                 <div className="text-sm font-medium text-slate-900 dark:text-white">
                   {t("security.cadence.title", "Auto-Lock Timeout")}
                 </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">
-                  {mobile ? t("security.cadence.backgroundDesc", "Lock after leaving the app for the selected duration.") : t("security.cadence.desc", "Automatically lock after a period of inactivity.")}
-                </div>
+
               </div>
 
               <DropdownMenu>
@@ -281,12 +228,7 @@ export default function SecuritySection({compact=false}:{compact?:boolean}={}) {
                 <div className="text-sm font-medium text-slate-900 dark:text-white">
                   {t("security.options.privacyShield", "Window Privacy Shield")}
                 </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">
-                  {t(
-                    "security.options.privacyShieldDesc",
-                    "Obfuscate content preview in Mission Control, Alt-Tab, and mobile recents."
-                  )}
-                </div>
+
               </div>
               <button
                 type="button"
@@ -330,8 +272,7 @@ export default function SecuritySection({compact=false}:{compact?:boolean}={}) {
       <ChangePasscodeDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
-        format={passcodeFormat}
-        enableBiometricsAfterSave={enableBioAfterPin}
+        format="pin"
       />
     </div>
   );
