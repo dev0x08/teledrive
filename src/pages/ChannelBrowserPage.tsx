@@ -1,6 +1,6 @@
 import { cacheAccount, diskCacheAllowed, mediaContentKey, isPrefetchMedia, mediaBudget, telegramMediaSize } from "@/lib/telegram/mediaDiskCache";
 import { enqueueMedia, channelCacheJobs, channelCacheJobId, setChannelCachePaused, removeChannelFileCache, useMediaPrefetch, resumeMediaPrefetch } from "@/lib/telegram/mediaPrefetch";
-import { refreshNetwork, useAutoDownload } from "@/lib/telegram/autoDownloadPolicy";
+import { useAutoDownload } from "@/lib/telegram/autoDownloadPolicy";
 import { invoke } from "@tauri-apps/api/core";
 import { ChannelCacheBadge, cacheStatus, type CacheStatus } from "@/components/preview/ChannelCacheBadge";
 import { isTauriRuntime } from "@/lib/runtime/bridge";
@@ -126,8 +126,6 @@ function ChannelBrowserContent({account}:{account:string}) {
   const [pickerOpen,setPickerOpen]=useState(false);
   const [channelSearch,setChannelSearch]=useState("");
   const [loadRequest,setLoadRequest]=useState(0);
-  const checkingNetwork=useRef(false);
-  const [checking,setChecking]=useState(false);
   const [menuEntry,setMenuEntry]=useState<Entry|null>(null);
   const [infoEntry,setInfoEntry]=useState<Entry|null>(null);
   const [statusByEntry,setStatusByEntry]=useState<Record<string,CacheStatus>>({});
@@ -248,7 +246,7 @@ function ChannelBrowserContent({account}:{account:string}) {
   };
   const syncNew=async(id:string,force=false)=>{
     const old=cache.current.scans[id];
-    if(!old?.done||running.current||useAppLockStore.getState().isLocked||document.hidden||!navigator.onLine||(!force&&Date.now()-(old.lastSync??0)<60_000))return;
+    if(!old?.done||running.current||useAppLockStore.getState().isLocked||document.hidden||(!force&&Date.now()-(old.lastSync??0)<60_000))return;
     const token=++generation.current;running.current=true;setBusy(true);setError(null);
     const valid=()=>alive.current&&generation.current===token&&useAuthStore.getState().phoneNumber===account&&!useAppLockStore.getState().isLocked;
     try{
@@ -282,8 +280,8 @@ function ChannelBrowserContent({account}:{account:string}) {
     }catch(e){logger.warn("[ChannelBrowser] Incremental sync failed",e);if(valid())setError("sync");}
     finally{if(generation.current===token&&alive.current){running.current=false;setBusy(false);flushBrowserCache(account);}}
   };
-  // Only an explicit load action starts history work. Restoring the cached
-  // selection or ticking checkboxes must not start Telegram history requests.
+  // Confirmed selection and the single refresh button trigger metadata work.
+  // Merely ticking draft checkboxes never starts Telegram requests.
   useEffect(()=>{
     if(!hydrated||!channel||appLocked||!loadRequest)return;
     const id=channel;
@@ -307,18 +305,12 @@ function ChannelBrowserContent({account}:{account:string}) {
     }
     setLoadRequest(n=>n+1);
   };
-  const requestLoad=async()=>{
-    const ids=[...draft];if(!ids.length||appLocked||busy||checkingNetwork.current)return;
-    checkingNetwork.current=true;setChecking(true);
-    let current:Awaited<ReturnType<typeof refreshNetwork>>;
-    try{current=await refreshNetwork();}finally{checkingNetwork.current=false;if(alive.current)setChecking(false);}
-    if(!alive.current||useAuthStore.getState().phoneNumber!==account||useAppLockStore.getState().isLocked)return;
-    if(current==="cellular"||current==="constrained"){
-      const metered=current==="constrained";
-      setPickerOpen(false);
-      // Allow the picker dialog to close before showing the confirmation.
-      setTimeout(()=>{if(alive.current)confirmation.request({title:t(metered?"channels.meteredTitle":"channels.cellularTitle"),description:t(metered?"channels.meteredWarning":"channels.cellularWarning"),label:t("channels.continueLoad"),destructive:false,run:()=>activate(ids)});},100);
-    }else activate(ids);
+  const requestLoad=()=>{if(!draft.length||appLocked)return;activate(draft);};
+  const refreshSelected=()=>{
+    if(appLocked)return;
+    if(busy){generation.current++;running.current=false;setBusy(false);setLoadRequest(0);showScan(cache.current.scans[channel]??emptyScan());flushBrowserCache(account);return;}
+    const ids=scanTargets(cache.current.selected,cache.current.channels);
+    if(ids.length)activate(ids);else {setDraft([]);setChannelSearch("");setChannelPage(1);setPickerOpen(true);void loadChannels();}
   };
   useEffect(()=>{
     if(!hydrated||new URLSearchParams(location.search).get("source")!=="me")return;
@@ -361,7 +353,6 @@ function ChannelBrowserContent({account}:{account:string}) {
   const filteredChannels=useMemo(()=>allChannels.filter(c=>c.title.toLowerCase().includes(channelSearch.trim().toLowerCase())),[allChannels,channelSearch]);
   const [channelPage,setChannelPage]=useState(1);
   const toggleChannel=(id:string)=>setDraft(old=>old.includes(id)?old.filter(x=>x!==id):[...old,id]);
-  const draftChanged=channelSource(draft)!==channelSource(selectedIds);
   // Native verification reads block metadata only, in one bounded batch for the visible page.
   useEffect(()=>{
     if(!hydrated||appLocked||!isTauriRuntime()||!pageEntries.length){setStatusByEntry({});return;}
@@ -414,29 +405,24 @@ function ChannelBrowserContent({account}:{account:string}) {
     await navigator.share({files:[shared]});
   };
   if(!hydrated)return <div className="p-6 flex justify-center"><Loader2 className="animate-spin size-6"/></div>;
-  const retry=()=>{if(channelError)void loadChannels();if(error)void requestLoad();};
+  const retry=()=>{if(channelError)void loadChannels();if(error)refreshSelected();};
   return <section ref={sectionRef} className="px-3 py-3 sm:px-4 space-y-3 min-w-0">
     <div className="flex items-center gap-2 min-w-0">
-      <h1 className="text-base font-semibold flex items-center gap-1.5 shrink-0 whitespace-nowrap"><Radio className="size-4 text-primary"/>{t("channels.title")}</h1>
-      <Button type="button" variant="outline" disabled={appLocked} onClick={()=>{setChannelSearch("");setChannelPage(1);setPickerOpen(true);}} className="flex-1 min-w-0 rounded-xl h-11 justify-between px-3">
-        <span className="truncate">{draft.length===1?channelTitle(draft[0]):draft.length?t("channels.selectedCount",{count:draft.length}):t("channels.choose")}</span><ChevronDown className="size-4 shrink-0"/>
+      <h1 className="text-sm sm:text-base font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap"><Radio className="size-4 text-primary"/>{t("channels.title")}</h1>
+      <Button type="button" variant="outline" disabled={appLocked} onClick={()=>{setDraft(selectedIds);setChannelSearch("");setChannelPage(1);setPickerOpen(true);}} className="flex-1 min-w-0 rounded-xl h-11 justify-between px-3">
+        <span className="truncate">{selectedIds.length===1?channelTitle(selectedIds[0]):selectedIds.length?t("channels.selectedCount",{count:selectedIds.length}):t("channels.choose")}</span><ChevronDown className="size-4 shrink-0"/>
       </Button>
+      <Button type="button" variant="outline" size="icon" disabled={appLocked} aria-label={t(busy?"channels.stop":"channels.refreshFiles")} title={t(busy?"channels.stop":"channels.refreshFiles")} onClick={refreshSelected} className="size-11 shrink-0 rounded-xl">{busy?<Square className="size-4"/>:<RefreshCw className={loadingChannels?"size-4 animate-spin":"size-4"}/>}</Button>
     </div>
-    <div className="rounded-2xl border border-border/70 bg-card p-2.5 space-y-2">
-      {draft.length>0&&<div className="flex gap-1.5 overflow-x-auto pb-1">{draft.slice(0,3).map(id=><button key={id} type="button" disabled={appLocked} onClick={()=>toggleChannel(id)} className="shrink-0 max-w-44 truncate rounded-full border border-blue-200 bg-blue-500/10 px-2.5 py-1 text-xs font-medium text-blue-600 dark:text-blue-300">{channelTitle(id)} ×</button>)}{draft.length>3&&<button type="button" className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-xs" onClick={()=>setPickerOpen(true)}>+{draft.length-3}</button>}</div>}
-      <div className="flex gap-2">
-        <Button type="button" variant="outline" disabled={loadingChannels||appLocked} onClick={()=>void loadChannels()} className="h-10 rounded-xl"><RefreshCw className={loadingChannels?"size-4 animate-spin":"size-4"}/>{t("channels.reload")}</Button>
-        <Button type="button" disabled={!draft.length||appLocked||confirmation.busy||checking||(busy&&draftChanged)} className="flex-1 h-10 rounded-xl" onClick={()=>{if(busy&&!draftChanged){generation.current++;running.current=false;setBusy(false);setLoadRequest(0);showScan(cache.current.scans[channel]??emptyScan());flushBrowserCache(account);}else if(!busy)void requestLoad();}}>{busy&&!draftChanged?<><Square className="size-4"/>{t("channels.stop")}</>:<>{t("channels.loadSelected",{count:draft.length})}</>}</Button>
-      </div>
+    <div className="space-y-2">
       {channel&&<div className="flex items-center gap-2 min-w-0">
         <label className="flex flex-1 min-w-0 items-center gap-2 rounded-xl border border-border bg-background px-3 h-11"><Search className="size-4 shrink-0 text-muted-foreground"/><input className="w-full min-w-0 bg-transparent outline-none text-base" aria-label={t("channels.search")} placeholder={t("channels.search")} value={query} onChange={e=>{changePage(0);setQuery(e.target.value);}}/></label>
         <Button type="button" variant={favoritesOnly?"default":"outline"} size="icon" aria-label={t("channels.favoritesOnly")} aria-pressed={favoritesOnly} onClick={()=>{changePage(0);setFavoritesOnly(v=>!v);}} className="size-11 shrink-0 rounded-xl"><Star className={"size-4 "+(favoritesOnly?"fill-current":"")}/></Button>
         <select aria-label={t("channels.filterLabel")} value={filter} onChange={e=>{changePage(0);setFilter(e.target.value as Filter);}} className="w-[34%] h-11 rounded-xl border border-border bg-background px-2 text-sm">{filters.map(f=><option key={f} value={f}>{t("channels.filters."+f)}</option>)}</select>
       </div>}
     </div>
-    {(network==="cellular"||network==="constrained")&&<div role="alert" className="flex gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300"><AlertCircle className="size-4 shrink-0"/><div>{t(network==="cellular"?"channels.cellularWarning":"channels.meteredWarning")}</div></div>}
     {channel&&prefetch.files>prefetch.finished&&<div role="status" className="flex items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground"><span className="flex-1">{t(prefetch.paused?"channels.autoPaused":network!=="wifi"?"channels.offlineWaitWifi":prefetch.running?"channels.offlineDownloading":prefetch.blocked?"channels.autoRetrying":"channels.autoWaiting")}</span>{prefetch.paused&&<Button size="sm" variant="outline" onClick={()=>resumeMediaPrefetch()}>{t("channels.resume")}</Button>}</div>}
-    <Dialog open={pickerOpen&&!appLocked} onOpenChange={setPickerOpen}>
+    <Dialog open={pickerOpen&&!appLocked} onOpenChange={open=>{setPickerOpen(open);if(!open)setDraft(selectedIds);}}>
       <DialogContent className="max-w-[420px] max-h-[80dvh] flex flex-col overflow-hidden rounded-2xl">
         <DialogTitle>{t("channels.choose")}</DialogTitle><DialogDescription>{t("channels.selectedCount",{count:draft.length})}</DialogDescription>
         <input value={channelSearch} onChange={e=>{setChannelSearch(e.target.value);setChannelPage(1);}} placeholder={t("channels.searchChannels")} className="h-11 shrink-0 rounded-xl border border-border bg-background px-3 text-base"/>
@@ -445,11 +431,11 @@ function ChannelBrowserContent({account}:{account:string}) {
           {filteredChannels.slice(0,channelPage*60).map(c=><button key={c.id} type="button" role="checkbox" aria-checked={draft.includes(c.id)} onClick={()=>toggleChannel(c.id)} className={"flex items-center gap-3 w-full min-h-12 px-2 rounded-lg text-left "+(draft.includes(c.id)?"bg-blue-500/10":"")}><Radio className="size-4 shrink-0 text-muted-foreground"/><span className="flex-1 min-w-0 break-words text-sm">{c.title}</span><span className={"size-5 border rounded-md flex items-center justify-center shrink-0 "+(draft.includes(c.id)?"bg-blue-600 text-white border-blue-600":"border-border")}>{draft.includes(c.id)&&<Check className="size-4"/>}</span></button>)}
           {filteredChannels.length>channelPage*60&&<Button type="button" variant="ghost" className="w-full" onClick={()=>setChannelPage(n=>n+1)}>{t("channels.moreChannels")}</Button>}
         </div>
-        <Button type="button" disabled={!draft.length||busy||checking} className="shrink-0 h-11 rounded-xl" onClick={()=>void requestLoad()}>{t("channels.loadSelected",{count:draft.length})}</Button>
+        <Button type="button" disabled={!draft.length||appLocked} className="shrink-0 h-11 rounded-xl" onClick={requestLoad}>{t("channels.applySelection")}</Button>
       </DialogContent>
     </Dialog>
     {(error||channelError)&&<div role="alert" className="flex items-start gap-2 rounded-xl border border-amber-500/25 bg-amber-500/5 p-2.5 text-xs"><AlertCircle className="size-4 shrink-0 text-amber-600 mt-0.5"/><p className="flex-1 text-muted-foreground">{t(channelError?"channels.listFailed":error==="sync"?"channels.syncFailed":"channels.scanFailed")}</p><Button type="button" size="sm" variant="outline" disabled={busy||loadingChannels||appLocked} onClick={retry} className="min-h-8 rounded-lg shrink-0">{t("channels.retry")}</Button></div>}
-    {channel&&<div role="status" className="flex flex-wrap justify-between gap-x-3 gap-y-1 px-1 text-xs text-muted-foreground"><span>{t("channels.fileSummary",{count:visible.length,size:formatSize(summaryBytes)})}</span><span className="flex items-center gap-1">{busy&&<Loader2 className="size-3 animate-spin"/>}{busy?t("channels.scanning"):done?t("channels.done"):""}{(query||filter!=="all")&&" · "+t("channels.filteredCount",{shown:visible.length,total:entries.length})}</span></div>}
+    {channel&&<div role="status" className="flex flex-wrap justify-between gap-x-3 gap-y-1 px-1 text-xs text-muted-foreground"><span>{t("channels.fileSummary",{count:visible.length,size:formatSize(summaryBytes)})}</span><span className="flex items-center gap-1">{busy&&<Loader2 className="size-3 animate-spin"/>}{busy?t("channels.scanning"):done?t("channels.upToDate"):""}{(query||filter!=="all")&&" · "+t("channels.filteredCount",{shown:visible.length,total:entries.length})}</span></div>}
     {channel && !busy && !error && visible.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">{t("channels.noMatches")}</p>}
     {channel&&pageEntries.length>0&&<div className="divide-y divide-border rounded-xl border border-border bg-card overflow-hidden">
     {pageEntries.map(e=>{
