@@ -232,7 +232,10 @@
     "offlineDownload": "Download offline",
     "offlineWaitWifi": "Offline download will resume on Wi-Fi.",
     "offlineDownloading": "Downloading offline",
-    "offlineSaved": "Saved offline"
+    "offlineSaved": "Saved offline",
+    "refreshFiles": "Refresh files",
+    "applySelection": "Done",
+    "upToDate": "Up to date"
   },
   "smart": {
     "allChannels": "All channels",
