@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Play, Pause, X, Loader2, Music, ChevronUp, ChevronDown, RotateCcw, Maximize, Volume2, VolumeX, RotateCw, Minimize } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { bufferedAhead,bufferRequired,enoughBuffer,BUFFER_TIMEOUT_MS } from "@/lib/telegram/playbackBuffer";
 import { useMediaPlayback, closeMedia, playMedia, watchMediaPrivacy, nativeAudioAction } from "@/lib/telegram/mediaPlayback";
 type FullscreenVideo=HTMLVideoElement&{webkitEnterFullscreen?:()=>void;webkitExitFullscreen?:()=>void;webkitDisplayingFullscreen?:boolean};
 function stamp(n:number){const s=Math.max(0,Math.floor(Number.isFinite(n)?n:0));return (s>=3600?Math.floor(s/3600)+":":"")+String(Math.floor(s/60)%60).padStart(2,"0")+":"+String(s%60).padStart(2,"0");}
@@ -14,10 +15,44 @@ export default function TelegramMediaPlayer(){
  const [muted,setMuted]=useState(false);const [fullscreen,setFullscreen]=useState(false);
  const [volumeOpen,setVolumeOpen]=useState(false);const volumeArea=useRef<HTMLDivElement>(null);const previousVolume=useRef(1);const ios=getPlatform()==="ios"&&isTauriRuntime();
  const locked=useAppLockStore(s=>s.isLocked);
+ const wantsPlay=useRef(false);const bufferingSince=useRef(0);const starting=useRef(false);const internalPause=useRef(false);const startPending=useRef(false);
  useEffect(()=>watchMediaPrivacy(),[]);
- useEffect(()=>{if(!state.file||state.kind!=="audio"||(getPlatform()==="ios"&&isTauriRuntime())||!("mediaSession" in navigator))return;const session=navigator.mediaSession;try{session.metadata=new MediaMetadata({title:state.file.name,artist:"TeleDrive"});}catch{/* Optional platform API */}try{session.setActionHandler("play",()=>{void el.current?.play().catch(()=>{});});}catch{}try{session.setActionHandler("pause",()=>el.current?.pause());}catch{}return()=>{try{session.metadata=null;session.setActionHandler("play",null);session.setActionHandler("pause",null);}catch{/* Optional platform API */}};},[state.file,state.kind,state.nativeToken]);
- useEffect(()=>{if(state.url&&!state.nativeToken&&el.current){el.current.playbackRate=state.rate;void el.current.play().catch(()=>{});}},[state.url,state.nativeToken]);
- useEffect(()=>{if(!state.toggleRequest)return;if(state.nativeToken){void nativeAudioAction(state.nativeToken,"toggle");return;}if(!el.current)return;const m=el.current;if(m.paused)void m.play().catch(()=>{});else m.pause();},[state.toggleRequest]);
+ const checkBuffer=()=>{
+  const m=el.current,current=useMediaPlayback.getState();
+  if(!m||!current.url||current.nativeToken||current.error||!wantsPlay.current||m.seeking)return;
+  const ahead=bufferedAhead(m.buffered,m.currentTime);
+  useMediaPlayback.setState({buffered:ahead});
+  if(!starting.current)return;
+  if(m.readyState>=2&&(current.localComplete||enoughBuffer(m.buffered,m.duration,m.currentTime,m.playbackRate))){
+   if(startPending.current)return;startPending.current=true;
+   const url=current.url;
+   void m.play().then(()=>{if(el.current===m&&useMediaPlayback.getState().url===url&&wantsPlay.current){starting.current=false;useMediaPlayback.setState({loading:false});}else m.pause();}).catch(()=>{if(el.current===m&&useMediaPlayback.getState().url===url){wantsPlay.current=false;starting.current=false;useMediaPlayback.setState({loading:false,playing:false});}}).finally(()=>{startPending.current=false;});
+  }else if(Date.now()-bufferingSince.current>BUFFER_TIMEOUT_MS){
+   wantsPlay.current=false;starting.current=false;useMediaPlayback.setState({loading:false,playing:false,error:true,errorMessage:t("media.bufferTimeout")});
+  }
+ };
+ const beginBuffer=()=>{
+  const m=el.current,current=useMediaPlayback.getState();if(!m||!current.url||current.nativeToken||current.error)return;
+  wantsPlay.current=true;
+  if(!starting.current){starting.current=true;bufferingSince.current=Date.now();}
+  if(!m.paused){internalPause.current=true;m.pause();}
+  useMediaPlayback.setState({loading:true,playing:false});
+  checkBuffer();
+ };
+ const toggleWeb=()=>{
+  const m=el.current;if(!m)return;
+  if(wantsPlay.current){wantsPlay.current=false;starting.current=false;m.pause();useMediaPlayback.setState({playing:false,loading:false});}
+  else beginBuffer();
+ };
+ useEffect(()=>{if(!state.file||state.kind!=="audio"||(getPlatform()==="ios"&&isTauriRuntime())||!("mediaSession" in navigator))return;const session=navigator.mediaSession;try{session.metadata=new MediaMetadata({title:state.file.name,artist:"TeleDrive"});}catch{}try{session.setActionHandler("play",beginBuffer);}catch{}try{session.setActionHandler("pause",()=>{wantsPlay.current=false;starting.current=false;el.current?.pause();useMediaPlayback.setState({loading:false,playing:false});});}catch{}return()=>{try{session.metadata=null;session.setActionHandler("play",null);session.setActionHandler("pause",null);}catch{}};},[state.file,state.kind,state.nativeToken]);
+ useEffect(()=>{
+  wantsPlay.current=false;starting.current=false;startPending.current=false;internalPause.current=false;
+  if(!state.url||state.nativeToken||!el.current)return;
+  const m=el.current;m.playbackRate=state.rate;m.preload="auto";beginBuffer();
+  const timer=setInterval(checkBuffer,250);
+  return()=>{clearInterval(timer);wantsPlay.current=false;starting.current=false;m.pause();};
+ },[state.url,state.nativeToken,locked]);
+ useEffect(()=>{if(!state.toggleRequest)return;if(state.nativeToken){void nativeAudioAction(state.nativeToken,"toggle");return;}toggleWeb();},[state.toggleRequest]);
  useEffect(()=>{const token=state.nativeToken;if(!token)return;let pending=false;const refresh=()=>{if(document.hidden||pending)return;pending=true;void nativeAudioAction(token,"status").finally(()=>{pending=false;});};refresh();const timer=setInterval(refresh,700);document.addEventListener("visibilitychange",refresh);return()=>{clearInterval(timer);document.removeEventListener("visibilitychange",refresh);};},[state.nativeToken]);
  useEffect(()=>{setMuted(false);setVolumeOpen(false);setFullscreen(false);previousVolume.current=1;},[state.file?.id]);
  useEffect(()=>{
@@ -34,11 +69,19 @@ export default function TelegramMediaPlayer(){
  useEffect(()=>{setVolumeOpen(false);},[locked,state.expanded]);
  useEffect(()=>{if(!volumeOpen)return;const dismiss=(event:PointerEvent)=>{if(event.target instanceof Node&&!volumeArea.current?.contains(event.target))setVolumeOpen(false);};const escape=(event:KeyboardEvent)=>{if(event.key==="Escape"){event.stopPropagation();setVolumeOpen(false);}};const hide=()=>{if(document.hidden)setVolumeOpen(false);};document.addEventListener("pointerdown",dismiss);document.addEventListener("keydown",escape);document.addEventListener("visibilitychange",hide);return()=>{document.removeEventListener("pointerdown",dismiss);document.removeEventListener("keydown",escape);document.removeEventListener("visibilitychange",hide);};},[volumeOpen]);
  if(!state.file||locked)return null;
- const toggle=()=>{if(state.nativeToken){void nativeAudioAction(state.nativeToken,"toggle");return;}const m=el.current;if(!m)return;if(m.paused)void m.play().catch(()=>{});else m.pause();};
- const seek=(v:number)=>{v=Math.max(0,Math.min(state.duration||0,v));if(state.nativeToken){void nativeAudioAction(state.nativeToken,"seek",v);return;}if(el.current&&Number.isFinite(v))el.current.currentTime=v;};
+ const toggle=()=>{if(state.nativeToken){void nativeAudioAction(state.nativeToken,"toggle");return;}toggleWeb();};
+ const seek=(v:number)=>{v=Math.max(0,Math.min(state.duration||0,v));if(state.nativeToken){void nativeAudioAction(state.nativeToken,"seek",v);return;}if(el.current&&Number.isFinite(v)){const resume=wantsPlay.current;el.current.currentTime=v;if(resume)beginBuffer();}};
  const volume=(v:number)=>{const n=Math.max(0,Math.min(1,v));if(state.nativeToken){void nativeAudioAction(state.nativeToken,"volume",n);return;}if(el.current){el.current.volume=n;useMediaPlayback.setState({volume:el.current.volume});}};
  const rate=()=>{const rates=[1,1.25,1.5,2,0.75];const r=rates[(rates.indexOf(state.rate)+1)%rates.length];if(state.nativeToken){void nativeAudioAction(state.nativeToken,"rate",r);return;}useMediaPlayback.setState({rate:r});if(el.current)el.current.playbackRate=r;};
- const props={src:state.url??undefined,preload:"metadata" as const,muted,onVolumeChange:()=>{if(el.current)useMediaPlayback.setState({volume:el.current.volume});},onPlay:()=>useMediaPlayback.setState({playing:true}),onPause:()=>useMediaPlayback.setState({playing:false}),onEnded:()=>useMediaPlayback.setState({playing:false}),onWaiting:()=>useMediaPlayback.setState({loading:true}),onCanPlay:()=>useMediaPlayback.setState({loading:false}),onTimeUpdate:()=>useMediaPlayback.setState({time:el.current?.currentTime??0}),onLoadedMetadata:()=>useMediaPlayback.setState({duration:Number.isFinite(el.current?.duration)?el.current!.duration:0}),onError:()=>{if(state.url)useMediaPlayback.setState({error:true,loading:false,playing:false});}};
+ const props={src:state.url??undefined,preload:"auto" as const,muted,onVolumeChange:()=>{if(el.current)useMediaPlayback.setState({volume:el.current.volume});},
+  onPlay:()=>{if(!wantsPlay.current){el.current?.pause();return;}useMediaPlayback.setState({playing:true});},
+  onPause:()=>{if(internalPause.current){internalPause.current=false;return;}if(!starting.current){wantsPlay.current=false;useMediaPlayback.setState({playing:false,loading:false});}},
+  onEnded:()=>{wantsPlay.current=false;starting.current=false;useMediaPlayback.setState({playing:false,loading:false});},
+  onWaiting:()=>{if(wantsPlay.current)beginBuffer();},
+  onSeeking:()=>{if(wantsPlay.current)beginBuffer();},onSeeked:checkBuffer,onProgress:checkBuffer,onCanPlay:checkBuffer,
+  onTimeUpdate:()=>{if(el.current)useMediaPlayback.setState({time:el.current.currentTime,buffered:bufferedAhead(el.current.buffered,el.current.currentTime)});},
+  onLoadedMetadata:()=>{if(el.current)useMediaPlayback.setState({duration:Number.isFinite(el.current.duration)?el.current.duration:0});checkBuffer();},
+  onError:()=>{if(state.url){wantsPlay.current=false;starting.current=false;useMediaPlayback.setState({error:true,loading:false,playing:false});}}};
  const toggleFullscreen=async()=>{
   const v=el.current as FullscreenVideo|null;if(!v||!state.url)return;
   setVolumeOpen(false);
@@ -58,7 +101,7 @@ export default function TelegramMediaPlayer(){
  const mute=()=>{if(state.nativeToken){if(state.volume>0){previousVolume.current=state.volume;volume(0);}else volume(previousVolume.current||1);}else setMuted(v=>!v);};
  const transport=<div ref={volumeArea} className="relative grid grid-cols-5 items-center justify-items-center gap-0 w-full min-w-0 py-0.5">
   <Button type="button" variant="ghost" size="icon" className="size-11 max-w-full relative" aria-label={t("media.backward15")} disabled={!state.duration||state.error} onClick={()=>seek(state.time-15)}><RotateCcw className="size-6"/><span className="absolute text-[9px] font-bold">15</span></Button>
-  <Button type="button" size="icon" className="size-11 max-w-full rounded-full" aria-label={t(state.playing?"media.pause":"media.play")} disabled={!state.url||state.error} onClick={toggle}>{state.loading?<Loader2 className="size-5 animate-spin"/>:state.playing?<Pause className="size-5"/>:<Play className="size-5"/>}</Button>
+  <Button type="button" size="icon" className="size-11 max-w-full rounded-full" aria-label={t(state.playing||state.loading?"media.pause":"media.play")} disabled={!state.url||state.error} onClick={toggle}>{state.loading?<Loader2 className="size-5 animate-spin"/>:state.playing?<Pause className="size-5"/>:<Play className="size-5"/>}</Button>
   <Button type="button" variant="ghost" size="icon" className="size-11 max-w-full relative" aria-label={t("media.forward15")} disabled={!state.duration||state.error} onClick={()=>seek(state.time+15)}><RotateCw className="size-6"/><span className="absolute text-[9px] font-bold">15</span></Button>
   <Button type="button" size="icon" variant="ghost" className="size-11 max-w-full" aria-label={t("media.volume")} aria-expanded={volumeOpen} aria-controls="media-volume-panel" disabled={!state.url||state.error} onClick={()=>setVolumeOpen(v=>!v)}>{silent?<VolumeX className="size-5"/>:<Volume2 className="size-5"/>}</Button>
   <Button type="button" variant="ghost" className="h-11 w-full min-w-0 px-0.5 text-xs tabular-nums" aria-label={t("media.speed")+" "+state.rate+"×"} disabled={!state.url||state.error} onClick={rate}>{state.rate}×</Button>
@@ -67,7 +110,7 @@ export default function TelegramMediaPlayer(){
    {adjustableVolume?<><input aria-label={t("media.volume")} type="range" min={0} max={1} step={0.05} value={muted?0:state.volume} onChange={e=>{setMuted(false);volume(Number(e.target.value));}} className="min-w-0 flex-1 h-8 accent-blue-500"/><span className="text-xs tabular-nums w-9 text-right">{Math.round((muted?0:state.volume)*100)}%</span></>:<span className="text-xs flex-1 opacity-70">{t("media.systemVolume")}</span>}
   </div>}
  </div>;
- const timeline=<div className="space-y-1">{progress}<div className="flex justify-between text-[11px] opacity-70 tabular-nums"><span>{stamp(state.time)}</span><span>{stamp(state.duration)}</span></div></div>;
+ const timeline=<div className="space-y-1">{progress}<div className="flex justify-between text-[11px] opacity-70 tabular-nums"><span>{stamp(state.time)}</span>{state.loading&&!state.localComplete?<span role="status" className="text-[10px]">{t("media.buffering",{seconds:Math.floor(state.buffered),target:Math.ceil(bufferRequired(state.duration,state.time,state.rate))})}</span>:null}<span>{stamp(state.duration)}</span></div></div>;
  const error=state.error?<div className="flex items-center gap-2 text-xs text-red-500"><span className="flex-1">{state.errorMessage||t("media.error")}</span><Button size="sm" variant="outline" onClick={()=>state.file&&playMedia(state.file)}><RotateCcw className="size-4"/>{t("media.retry")}</Button></div>:null;
  return createPortal(state.kind==="video"?<div className="fixed inset-0 z-[90] bg-black text-white flex flex-col pt-[var(--safe-area-top,24px)] pb-[var(--safe-area-bottom,16px)]">
  <div className="p-3">{header}</div><div className="flex-1 min-h-0 flex items-center justify-center"><video key={state.file.id} ref={node=>{el.current=node;}} {...props} playsInline className="max-w-full max-h-full w-full object-contain"/></div><div className="p-4 space-y-2">{timeline}{transport}{error}</div></div>:<div className="fixed z-[60] left-3 right-3 md:left-auto md:right-6 md:w-96 bottom-[calc(var(--mobile-nav-height,64px)+var(--safe-area-bottom,0px)+8px)] md:bottom-6 bg-card/95 backdrop-blur-xl border border-border shadow-lg rounded-2xl p-2 space-y-1">
