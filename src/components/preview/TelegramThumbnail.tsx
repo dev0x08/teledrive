@@ -18,7 +18,7 @@ let work=Promise.resolve();
 let epoch=0;
 export const THUMB_LIMITS=[50,100,250] as const;
 export function thumbnailLimit(account:string){try{const n=Number(localStorage.getItem("td-thumb-limit:"+cacheAccount(account)));return THUMB_LIMITS.some(v=>v===n)?n:100;}catch{return 100;}}
-export async function setThumbnailLimit(account:string,n:number){if(!THUMB_LIMITS.some(v=>v===n))throw Error("Invalid thumbnail budget");localStorage.setItem("td-thumb-limit:"+cacheAccount(account),String(n));clearTelegramThumbnails();await invoke("trim_thumbnail_cache",{account:cacheAccount(account),budget:n*1024**2});}
+export async function setThumbnailLimit(account:string,n:number){if(!THUMB_LIMITS.some(v=>v===n))throw Error("Invalid thumbnail budget");clearTelegramThumbnails();await work.catch(()=>{});await invoke("trim_thumbnail_cache",{account:cacheAccount(account),budget:n*1024**2});localStorage.setItem("td-thumb-limit:"+cacheAccount(account),String(n));}
 export async function clearThumbnailDisk(account:string){const session=useAuthStore.getState().sessionString;clearTelegramThumbnails();await work.catch(()=>{});if(useAuthStore.getState().phoneNumber!==account||useAuthStore.getState().sessionString!==session||useAppLockStore.getState().isLocked)throw Error("Session changed");await invoke("clear_thumbnail_cache",{account:cacheAccount(account)});clearTelegramThumbnails();}
 export function clearTelegramThumbnails(){epoch++;cache.clear();pending.clear();}
 async function thumbnail(account:string,channelId:string,messageId:number):Promise<Blob|null>{
