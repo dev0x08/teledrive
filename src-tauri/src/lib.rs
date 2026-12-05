@@ -1324,6 +1324,7 @@ pub fn run() {
             media_cache::media_cache_size,
             media_cache::media_cache_breakdown,
             media_cache::media_cache_groups,
+            media_cache::offline_media_keys,
             media_cache::thumbnail_cache_size,
             media_cache::read_thumbnail_cache,
             media_cache::write_thumbnail_cache,
