@@ -29,6 +29,7 @@ export default function SecuritySection({compact=false}:{compact?:boolean}={}) {
   const encryptionReady = useEncryptionStore(s => s.configured && Boolean(s.activeChannelId));
   const encryptUploads = useEncryptionStore(s => s.encryptNewUploads);
   const encryptionUnlocked = useEncryptionStore(s => s.unlocked);
+  const encryptionAuto = useEncryptionStore(s => s.config?.mode === "auto");
   const [encryptionBusy,setEncryptionBusy] = useState(false);
   const changeEncryption = async () => {
     if (encryptionBusy || !encryptionReady) return;
@@ -53,36 +54,56 @@ export default function SecuritySection({compact=false}:{compact?:boolean}={}) {
   const updateSettings = useAppLockStore((s) => s.updateSettings);
 
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [enableBioAfterPin,setEnableBioAfterPin]=useState(false);
+  const [authBusy,setAuthBusy]=useState(false);
+  const biometricPreferred=mode==="device_biometric"||fallbackEnabled;
   const [passcodeFormat, setPasscodeFormat] = useState<"pin" | "alphanumeric">("pin");
 
+  const openPin=(withBio=false)=>{setEnableBioAfterPin(withBio);setPasscodeFormat("pin");setDialogOpen(true);};
   const handleToggleEnable = async () => {
-    if (enabled) {
-      await disableAppLock();
-      toast.success(t("security.toasts.disabled", "App lock disabled."));
-    } else {
-      // Default to enabling device biometrics / OS password
-      const ok = await enableDeviceBiometrics();
-      if (ok) {
-        toast.success(t("security.toasts.enabled", "App lock enabled!"));
-      } else {
-        // If biometrics failed or cancelled, prompt for custom PIN
-        setPasscodeFormat("pin");
-        setDialogOpen(true);
-      }
-    }
+    if(authBusy)return;
+    if(enabled){
+      setAuthBusy(true);
+      try{if(await disableAppLock())toast.success(t("security.toasts.disabled"));}finally{setAuthBusy(false);}
+    }else openPin(false);
   };
-
   const handleSelectBiometrics = async () => {
-    if (mode === "device_biometric" || !biometricsAvailable) return;
-    const ok = await enableDeviceBiometrics();
-    if (ok) {
-      toast.success(t("security.toasts.switchedBio", "Using device credentials & biometrics."));
-    }
+    if(authBusy||!biometricsAvailable)return;
+    if(mode!=="custom_passcode"){openPin(true);return;}
+    if(fallbackEnabled)return;
+    setAuthBusy(true);
+    try{
+      if(await enableDeviceBiometrics())toast.success(t("security.toasts.switchedBio"));
+      else toast.error(t("security.pinRecovery.bioFailed"));
+    }catch{toast.error(t("security.pinRecovery.bioFailed"));}finally{setAuthBusy(false);}
   };
-
-  const handleSelectCustom = () => {
-    setPasscodeFormat("pin");
-    setDialogOpen(true);
+  const handleSelectCustom = async () => {
+    if(authBusy)return;
+    if(mode!=="custom_passcode"){openPin(false);return;}
+    if(fallbackEnabled){setAuthBusy(true);try{await updateSettings({allowBiometricFallback:false});}finally{setAuthBusy(false);}}
+  };
+  const handleEncryptionAction=async()=>{
+    if(encryptionBusy||!encryptionReady)return;
+    setEncryptionBusy(true);
+    const before=useEncryptionStore.getState();
+    try{
+      if(encryptionAuto){
+        const channel=before.activeChannelId;
+        if(!channel)return;
+        const {getIndexQueue}=await import("@/lib/storage/indexQueue");
+        const remote=getIndexQueue(channel).getVaultMetadata();
+        if(remote?.mode==="auto"&&remote.accountKeyB64&&remote.saltB64===before.config?.saltB64){
+          await before.syncFromRemoteMetadata(channel,remote);
+        }else{
+          const {runSyncTickOnce}=await import("@/lib/sync/remoteSync");
+          await runSyncTickOnce(channel);
+        }
+        if(useEncryptionStore.getState().activeChannelId===channel&&useEncryptionStore.getState().unlocked)toast.success(t("security.pinRecovery.keyReady"));
+        else throw Error("Key not restored");
+      }else if(encryptionUnlocked){await before.lock();}
+      else {await before.requestUnlock();}
+    }catch{toast.error(t("security.advanced.encryptionFailed"));}
+    finally{setEncryptionBusy(false);}
   };
 
   const cadenceOptions = mobile ? [
@@ -136,7 +157,7 @@ export default function SecuritySection({compact=false}:{compact?:boolean}={}) {
           role="switch"
           aria-checked={enabled}
           aria-label={t("security.enableLock", "Enable App Lock")}
-          onClick={handleToggleEnable}
+          disabled={authBusy} onClick={handleToggleEnable}
           className={cn(
             "relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden",
             enabled ? "bg-primary" : "bg-slate-300 dark:bg-white/20"
@@ -158,130 +179,20 @@ export default function SecuritySection({compact=false}:{compact?:boolean}={}) {
             {t("security.methodHeader", "Unlock Method")}
           </h3>
 
-          {compact ? <>
+          <div className="space-y-2">
             <div role="group" aria-label={t("security.methodHeader")} className={cn(compactChoiceGroup,"grid-cols-2")}>
-              <button type="button" aria-pressed={mode==="device_biometric"} disabled={!biometricsAvailable} onClick={()=>void handleSelectBiometrics()} className={compactChoiceClass(mode==="device_biometric")}>
-                <BioIcon className="size-5 shrink-0"/>
-                <span className="w-full min-w-0 text-center">{biometryType==="face_id"?"Face ID":t("compactSettings.biometrics")}</span>
+              <button type="button" aria-pressed={biometricPreferred} disabled={!biometricsAvailable||authBusy} onClick={()=>void handleSelectBiometrics()} className={compactChoiceClass(biometricPreferred)}>
+                <BioIcon className="size-5 shrink-0"/><span className="w-full text-center">{biometryType==="face_id"?"Face ID":t("compactSettings.biometrics")}</span>
               </button>
-              <button type="button" aria-pressed={mode==="custom_passcode"} onClick={()=>{if(mode!=="custom_passcode")handleSelectCustom();}} className={compactChoiceClass(mode==="custom_passcode")}>
-                <KeyRound className="size-5 shrink-0"/>
-                <span className="w-full min-w-0 text-center">{t("compactSettings.passcode")}</span>
+              <button type="button" aria-pressed={!biometricPreferred} disabled={authBusy} onClick={()=>void handleSelectCustom()} className={compactChoiceClass(!biometricPreferred)}>
+                <KeyRound className="size-5 shrink-0"/><span className="w-full text-center">{t("compactSettings.passcode")}</span>
               </button>
             </div>
-            {mode==="custom_passcode"&&<Button type="button" variant="outline" onClick={()=>setDialogOpen(true)} className="w-full h-auto min-h-11 whitespace-normal rounded-xl text-center">{t("security.methods.changePasscode")}</Button>}
-          </> : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {/* Option 1: Device Credentials / Biometrics */}
-            <div
-              role="button"
-              tabIndex={0}
-              aria-pressed={mode === "device_biometric"}
-              onClick={handleSelectBiometrics}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  void handleSelectBiometrics();
-                }
-              }}
-              className={cn(
-                "p-4 rounded-xl border text-left cursor-pointer transition-all duration-150 flex flex-col justify-between relative",
-                mode === "device_biometric"
-                  ? "border-[#0B57D0] bg-accent/30 dark:bg-[#0B57D0]/10 dark:border-[#8ab4f8]"
-                  : "border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-card hover:border-slate-300 dark:hover:border-white/[0.15]"
-              )}
-            >
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <div className="h-8 w-8 rounded-lg bg-[#0B57D0]/10 text-[#0B57D0] dark:text-[#8ab4f8] flex items-center justify-center">
-                    <BioIcon className="h-5 w-5" />
-                  </div>
-                  {mode === "device_biometric" && (
-                    <div className="h-5 w-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center">
-                      <Check className="h-3.5 w-3.5" />
-                    </div>
-                  )}
-                </div>
-                <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <span>{biometryType === "face_id" ? "Face ID" : t("security.methods.biometricTitle", "Device Password & Biometrics")}</span>
-                  <span className="text-[10px] font-semibold text-[#0B57D0] dark:text-[#8ab4f8] bg-[#0B57D0]/10 dark:bg-[#8ab4f8]/10 px-1.5 py-0.5 rounded-full">
-                    {t("security.methods.biometricRecommended", "Recommended")}
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                  {t(
-                    "security.methods.biometricDesc",
-                    "Unlock using Touch ID, Face ID, Windows Hello, or your computer login password. No new password to memorize."
-                  )}
-                </p>
-              </div>
-            </div>
-
-            {/* Option 2: Custom Passcode */}
-            <div
-              role="button"
-              tabIndex={0}
-              aria-pressed={mode === "custom_passcode"}
-              onClick={handleSelectCustom}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  handleSelectCustom();
-                }
-              }}
-              className={cn(
-                "p-4 rounded-xl border text-left cursor-pointer transition-all duration-150 flex flex-col justify-between relative",
-                mode === "custom_passcode"
-                  ? "border-[#0B57D0] bg-accent/30 dark:bg-[#0B57D0]/10 dark:border-[#8ab4f8]"
-                  : "border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-card hover:border-slate-300 dark:hover:border-white/[0.15]"
-              )}
-            >
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <div className="h-8 w-8 rounded-lg bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-300 flex items-center justify-center">
-                    <KeyRound className="h-4.5 w-4.5" />
-                  </div>
-                  {mode === "custom_passcode" && (
-                    <div className="h-5 w-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center">
-                      <Check className="h-3.5 w-3.5" />
-                    </div>
-                  )}
-                </div>
-                <div className="text-xs font-bold text-slate-900 dark:text-white">
-                  {t("security.methods.customTitle", "Custom TeleDrive Passcode")}
-                </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                  {t(
-                    "security.methods.customDesc",
-                    "Set a dedicated 6- or 8-digit numeric PIN or alphanumeric password specifically for TeleDrive."
-                  )}
-                </p>
-              </div>
-
-              {mode === "custom_passcode" && (
-                <div className="mt-3 pt-2 border-t border-slate-200/60 dark:border-white/[0.06]">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setDialogOpen(true);
-                    }}
-                    className="h-7 text-[11px] rounded-lg cursor-pointer"
-                  >
-                    {t("security.methods.changePasscode", "Change Passcode")}
-                  </Button>
-                </div>
-              )}
-            </div>
+            <p className="px-1 text-xs text-muted-foreground">{t(biometricPreferred?"security.pinRecovery.bioHint":"security.pinRecovery.pinOnlyHint")}</p>
+            <button type="button" disabled={authBusy} onClick={()=>openPin(mode==="device_biometric"&&biometricsAvailable)} className="w-full flex items-center gap-3 min-h-[50px] px-3 rounded-xl border border-border bg-card text-left">
+              <KeyRound className="size-5 text-primary shrink-0"/><span className="flex-1 min-w-0"><span className="block text-sm font-medium">{t("security.pinRecovery.recoveryPin")}</span><span className="block text-xs text-muted-foreground">{t(mode==="custom_passcode"?"security.pinRecovery.pinConfigured":"security.pinRecovery.pinMissing")}</span></span><span className="text-xs font-medium text-primary">{t(mode==="custom_passcode"?"security.pinRecovery.change":"security.pinRecovery.setup")}</span>
+            </button>
           </div>
-          )}
-
-          {mode === "custom_passcode" && biometricsAvailable && <div className="rounded-xl border border-border bg-card p-4 flex items-center justify-between gap-3">
-            <div><p className="font-medium text-sm">{t("security.advanced.biometricFallback")}</p><p className="text-xs text-muted-foreground">{t("security.advanced.biometricHint")}</p></div>
-            <button type="button" role="switch" aria-checked={fallbackEnabled} aria-label={t("security.advanced.biometricFallback")} className={cn("relative w-11 h-6 rounded-full shrink-0",fallbackEnabled?"bg-primary":"bg-muted-foreground/40")} onClick={()=>void updateSettings({allowBiometricFallback:!fallbackEnabled})}><span className={cn("absolute top-1 left-1 size-4 rounded-full bg-white transition-transform",fallbackEnabled&&"translate-x-5")}/></button>
-          </div>}
           {/* Auto-Lock Cadence Settings */}
           <div className="p-4 sm:p-5 rounded-2xl border border-slate-200/90 dark:border-white/[0.08] bg-white dark:bg-card shadow-xs space-y-4">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#747775] dark:text-[#8e918f]">
@@ -400,21 +311,25 @@ export default function SecuritySection({compact=false}:{compact?:boolean}={}) {
         </div>
       )}
 
-      <section className="border border-border rounded-xl bg-card p-4 space-y-3">
-        <h3 className="font-semibold">{t("security.advanced.encryption")}</h3>
-        <p className="text-xs text-muted-foreground">{t("security.advanced.encryptionHint")}</p>
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-sm">{t("security.advanced.encryptUploads")}</span>
+      <section className="border border-border rounded-2xl bg-card p-3 space-y-3">
+        <h3 className="font-semibold text-sm">{t("security.advanced.encryption")}</h3>
+        <p className="text-xs text-muted-foreground">{t("security.pinRecovery.encryptionScope")}</p>
+        <div className="flex items-center gap-3 min-h-[50px]">
+          <span className="flex-1 text-sm">{t("security.advanced.encryptUploads")}</span>
           <button type="button" role="switch" aria-label={t("security.advanced.encryptUploads")} aria-checked={encryptUploads} disabled={!encryptionReady || encryptionBusy} onClick={()=>void changeEncryption()} className={cn("relative w-11 h-6 rounded-full shrink-0 disabled:opacity-50",encryptUploads?"bg-primary":"bg-muted-foreground/40")}><span className={cn("absolute top-1 left-1 size-4 rounded-full bg-white transition-transform",encryptUploads&&"translate-x-5")}/></button>
         </div>
-        {!encryptionReady && <p className="text-xs text-muted-foreground">{t("security.advanced.encryptionUnavailable")}</p>}
-        {encryptionReady && encryptionUnlocked && <Button variant="outline" onClick={()=>void useEncryptionStore.getState().lock().catch(()=>toast.error(t("security.advanced.encryptionFailed")))}>{t("security.advanced.lockEncryption")}</Button>}
+        <div className="border-t border-border pt-3 space-y-2">
+          <div className="flex items-center gap-2"><Shield className="size-4 text-primary"/><span className="flex-1 text-sm font-medium">{t("security.pinRecovery.keyStatus")}</span><span className={cn("text-xs font-medium",encryptionUnlocked?"text-emerald-600":"text-muted-foreground")}>{t(!encryptionReady?"security.pinRecovery.keyUnavailable":encryptionUnlocked?"security.pinRecovery.keyReady":"security.pinRecovery.keyLocked")}</span></div>
+          <p className="text-xs text-muted-foreground">{t(encryptionAuto?"security.pinRecovery.autoKeyHint":"security.pinRecovery.manualKeyHint")}</p>
+          {encryptionReady&&(!encryptionAuto||!encryptionUnlocked)&&<Button type="button" variant="outline" disabled={encryptionBusy} onClick={()=>void handleEncryptionAction()} className="w-full min-h-[50px] whitespace-normal">{t(encryptionAuto?"security.pinRecovery.restoreKey":encryptionUnlocked?"security.advanced.lockEncryption":"security.pinRecovery.unlockKey")}</Button>}
+        </div>
       </section>
       {/* Change Passcode Modal */}
       <ChangePasscodeDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         format={passcodeFormat}
+        enableBiometricsAfterSave={enableBioAfterPin}
       />
     </div>
   );
