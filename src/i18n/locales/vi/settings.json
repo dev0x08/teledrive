@@ -673,7 +673,23 @@
     "empty": "Không có tệp ngoại tuyến",
     "max": "Dung lượng tối đa",
     "retention": "Thời gian giữ cache tạm",
-    "limitHint": "Không tự xóa tệp ngoại tuyến. Thumbnail có giới hạn riêng.",
-    "free": "Dung lượng có thể giải phóng"
+    "limitHint": "Khi đầy, ứng dụng ưu tiên dọn cache tạm. Tệp ngoại tuyến không bị tự động xóa.",
+    "free": "Dung lượng có thể giải phóng",
+    "localOnly": "Dữ liệu lưu trên thiết bị",
+    "mediaLimit": "Giới hạn media",
+    "thumbLimit": "Giới hạn ảnh thu nhỏ",
+    "selectTemporary": "Chọn cache tạm",
+    "thumbClearHint": "Ảnh thu nhỏ sẽ được tải lại",
+    "streamClearHint": "Dữ liệu đệm khi nghe và xem",
+    "offlineClearHint": "Tệp lưu để dùng khi không có mạng",
+    "offlineClearWarning": "Các tệp ngoại tuyến được chọn sẽ không còn dùng được khi mất mạng.",
+    "clearSummary": "Xóa {{size}} dữ liệu đã chọn: {{groups}}.",
+    "clearSelected": "Xóa dữ liệu đã chọn",
+    "clearing": "Đang xóa…",
+    "mediaLimitHint": "Cache phát và tệp ngoại tuyến",
+    "retentionHint": "Tự dọn dữ liệu tạm không sử dụng",
+    "neverExpire": "Không giới hạn thời gian",
+    "overBudget": "Đang vượt giới hạn. Tệp ngoại tuyến vẫn được giữ; cần giải phóng dung lượng để lưu thêm.",
+    "thumbTotalHint": "Giới hạn tổng dung lượng ảnh thu nhỏ của tài khoản, không phải từng ảnh."
   }
 }
