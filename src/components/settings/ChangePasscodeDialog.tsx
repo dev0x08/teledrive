@@ -44,12 +44,14 @@ interface ChangePasscodeDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   format?: "pin" | "alphanumeric";
+  enableBiometricsAfterSave?: boolean;
 }
 
 export function ChangePasscodeDialog({
   open,
   onOpenChange,
   format = "pin",
+  enableBiometricsAfterSave = false,
 }: ChangePasscodeDialogProps) {
   const { t } = useTranslation("settings");
 
@@ -67,7 +69,8 @@ export function ChangePasscodeDialog({
   const hasExistingCustom =
     isConfigured && storedConfig?.mode === "custom_passcode";
 
-  const handleClose = () => {
+  const handleClose = (force=false) => {
+    if(isSubmitting&&!force)return;
     setPinLength(6);
     setCurrentPass("");
     setNewPass("");
@@ -113,8 +116,11 @@ export function ChangePasscodeDialog({
       }
       const ok = await setCustomPasscode(newPass, format);
       if (ok) {
+        if(enableBiometricsAfterSave){
+          try{await useAppLockStore.getState().enableDeviceBiometrics();}catch{/* PIN remains enabled even if the native prompt fails. */}
+        }
         toast.success(t("security.toasts.passcodeSaved", "App lock passcode updated successfully!"));
-        handleClose();
+        handleClose(true);
       } else {
         setErrorMsg(t("security.errors.saveFailed", "Failed to save new passcode."));
       }
@@ -126,7 +132,7 @@ export function ChangePasscodeDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
+    <Dialog open={open} onOpenChange={next=>{if(!next)handleClose();}}>
       <DialogContent className="rounded-2xl max-w-sm sm:max-w-md p-6 bg-white dark:bg-[#0E1015] border border-slate-200 dark:border-white/10 shadow-2xl">
         <DialogHeader>
           <div className="flex items-center gap-2.5 mb-1">
@@ -141,7 +147,7 @@ export function ChangePasscodeDialog({
           </div>
           <DialogDescription className="text-xs text-slate-500 dark:text-slate-400">
             {format === "pin"
-              ? t("security.dialog.pinHint")
+              ? t("security.pinRecovery.setupHint")
               : t("security.dialog.passphraseHint", "Enter a master passphrase.")}
           </DialogDescription>
         </DialogHeader>
@@ -195,7 +201,7 @@ export function ChangePasscodeDialog({
             <Button
               type="button"
               variant="outline"
-              onClick={handleClose}
+              disabled={isSubmitting} onClick={()=>handleClose()}
               className="!w-auto rounded-full px-4 cursor-pointer"
             >
               {t("security.dialog.cancel", "Cancel")}
