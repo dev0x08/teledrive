@@ -1,6 +1,6 @@
 #[derive(Default, serde::Serialize)]
 #[repr(C)]
-pub struct AudioStatus { time:f64,duration:f64,rate:f64,volume:f64,playing:bool,loading:bool,error:bool }
+pub struct AudioStatus { time:f64,duration:f64,rate:f64,volume:f64,buffered:f64,playing:bool,loading:bool,error:bool }
 #[cfg(target_os="ios")]
 extern "C" {
  fn teledrive_audio_command(token:*const std::os::raw::c_char,action:*const std::os::raw::c_char,url:*const std::os::raw::c_char,title:*const std::os::raw::c_char,value:f64,out:*mut AudioStatus)->bool;
