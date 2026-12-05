@@ -3,14 +3,15 @@ import { useEffect, useMemo, useState } from "react";
 import { useFolderPrivacy } from "@/lib/secure/folderPrivacy";
 import { captureTransferDetails, historyMetadataAllowed, type TransferFileDetails } from "@/lib/transfer/historyMetadata";
 import { useAuthStore } from "@/stores/authStore";
-import { useAppLockStore } from "@/stores/appLockStore";
+import { readSecurityHistory,pruneSecurityHistory,type SecurityDetail } from "@/lib/secure/securityHistory";
 import { useFileStore } from "@/stores/fileStore";
 import { useTransferStore } from "@/stores/transferStore";
 import { invoke } from "@tauri-apps/api/core";
-export type LocalRecord = { id:string; kind:string; status:string; at:number; size?:number } & TransferFileDetails;
+export type LocalRecord = { id:string; kind:string; status:string; at:number; size?:number; detail?:SecurityDetail } & TransferFileDetails;
 const eventName="td-local-history";
 const key=(account:string,category:string)=>"td-history-v1:"+account+":"+category;
 export function readHistory(account:string, category:string):LocalRecord[]{
+ if(category==="security")return readSecurityHistory(account);
  try{const data=JSON.parse(localStorage.getItem(key(account,category))||"[]");return Array.isArray(data)?data:[];}catch{return [];}
 }
 function record(account:string,category:string,row:LocalRecord){
@@ -37,19 +38,15 @@ export function useLocalHistory(category:string){
 export function useHistoryRecorder(){
  useEffect(()=>{
  const account=()=>useAuthStore.getState().phoneNumber;
- const security=(status:string)=>{const a=account();if(a)record(a,"security",{id:crypto.randomUUID(),kind:"security",status,at:Date.now()});};
+ const prune=()=>{const a=account();if(a)try{pruneSecurityHistory(a);}catch{/* Storage unavailable. */}};
+ const resume=()=>{if(!document.hidden)prune();};
+ prune();const timer=setInterval(resume,60000);document.addEventListener("visibilitychange",resume);window.addEventListener("focus",resume);
  const unsubAuth=useAuthStore.subscribe((next,prev)=>{
- if(next.isAuthenticated&&!prev.isAuthenticated)security("login");
+ if(next.isAuthenticated&&(!prev.isAuthenticated||next.phoneNumber!==prev.phoneNumber))prune();
  if(!next.isAuthenticated&&prev.isAuthenticated&&prev.phoneNumber){
- record(prev.phoneNumber,"security",{id:crypto.randomUUID(),kind:"security",status:"logout",at:Date.now()});
  useFileStore.getState().clearQueue();
  for(const item of useTransferStore.getState().downloads){ if(["downloading","saving","paused"].includes(item.status)) void import("@/lib/telegram/downloader").then(m=>m.cancelDownload(item.id)).catch(()=>{}); }
  }
- });
- const unsubLock=useAppLockStore.subscribe((next,prev)=>{
- if(next.isLocked!==prev.isLocked)security(next.isLocked?"locked":"unlocked");
- if(next.failedAttempts>prev.failedAttempts)security("failed");
- if(next.enabled!==prev.enabled)security(next.enabled?"enabled":"disabled");
  });
  const owners=new Map<string,string>();
  const transfer=(kind:string,items:ReadonlyArray<{id:string;status:string;size:number;name?:string;mime?:string;file?:{type?:string};folderPath?:string;historyFolders?:string[]}>,previous:ReadonlyArray<{id:string;status:string}>)=>{
@@ -70,6 +67,6 @@ export function useHistoryRecorder(){
  };
  const unsubUpload=useFileStore.subscribe((n,p)=>{if(n.uploadQueue!==p.uploadQueue)transfer("upload",n.uploadQueue,p.uploadQueue);});
  const unsubDownload=useTransferStore.subscribe((n,p)=>{if(n.downloads!==p.downloads)transfer("download",n.downloads,p.downloads);});
- return()=>{unsubAuth();unsubLock();unsubUpload();unsubDownload();};
+ return()=>{unsubAuth();unsubUpload();unsubDownload();clearInterval(timer);document.removeEventListener("visibilitychange",resume);window.removeEventListener("focus",resume);};
  },[]);
 }
