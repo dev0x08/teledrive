@@ -18,7 +18,7 @@ mod native {
   let op=req["op"].as_str().ok_or("Missing backup operation")?;
   let account=req["account"].as_str().ok_or("Missing backup account")?;
   if account.len()!=64||!account.bytes().all(|c|c.is_ascii_hexdigit()&&!c.is_ascii_uppercase()){return Err("Invalid account".into());}
-  if !["pick","permission","begin","end","inventory","export","forget","release"].contains(&op){return Err("Unknown backup operation".into());}
+  if !["pick","permission","begin","end","inventory","export","exportFolder","forget","release"].contains(&op){return Err("Unknown backup operation".into());}
   if op=="release"{
    let path=PathBuf::from(req["path"].as_str().ok_or("Missing staged path")?);
    let dir=cache.join("ios_backup_stage_v1");
@@ -40,7 +40,8 @@ mod native {
    roots().lock().map_err(|_|"Backup scope lock")?.clear();
    real
   }else{Vec::new()};
-  if ["export","forget"].contains(&op)&&req["path"].as_str().filter(|s|!s.is_empty()).is_none(){return Err("Missing resource path".into());}
+  if ["export","exportFolder","forget"].contains(&op)&&req["path"].as_str().filter(|s|!s.is_empty()).is_none(){return Err("Missing resource path".into());}
+  if op=="exportFolder"&&(req["size"].as_u64().is_none()||req["mtimeMs"].as_i64().is_none()){return Err("Invalid source metadata".into());}
   let raw=CString::new(req.to_string()).map_err(|_|"Invalid request")?;
   let cache=CString::new(cache.to_string_lossy().as_bytes()).map_err(|_|"Invalid cache path")?;
   let p=unsafe{teledrive_ios_backup(raw.as_ptr(),cache.as_ptr())};
