@@ -3,8 +3,9 @@ import { Api } from "telegram";
 import { getClient } from "@/lib/telegram/client";
 vi.mock("@/lib/telegram/client",()=>({getClient:vi.fn()}));
 vi.mock("@/lib/telegram/uploader",()=>({uploadFileToTelegram:vi.fn()}));
-import { encodeVaultRecord, decodeVaultRecord, makeVaultTombstone, checkTombstone, discoverCloudVault, PRIVATE_VAULT_CHANNEL } from "../cloudPrivateVault";
-import { bytesToBase64 } from "../appLock";
+import { encodeVaultRecord, decodeVaultRecord, makeVaultTombstone, checkTombstone, discoverCloudVault, updateCloudVaultPassword, PRIVATE_VAULT_CHANNEL } from "../cloudPrivateVault";
+import { changeVaultPassword } from "../privateVaultPassword";
+import { bytesToBase64, derivePasscodeKey, createCanary } from "../appLock";
 const id="12345678-1234-4234-8234-123456789abc";
 const other="12345678-1234-4234-8234-123456789abd";
 const enc=new TextEncoder();
@@ -79,4 +80,20 @@ it("uses the first cloud configuration even when a competing device publishes la
   } as unknown as ReturnType<typeof getClient>);
 
   await expect(discoverCloudVault(() => {})).resolves.toEqual(first);
+});
+
+it("updates only the authoritative config message and verifies read-back without deleting files",async()=>{
+ const channel=Object.assign(Object.create(Api.Channel.prototype),{creator:true,broadcast:true,title:PRIVATE_VAULT_CHANNEL});
+ const salt=crypto.getRandomValues(new Uint8Array(32)),key=await derivePasscodeKey("old vault password",salt,600000);
+ const cfg={salt:bytesToBase64(salt),...await createCanary(key)};
+ const next=await changeVaultPassword("old vault password","new vault password",cfg);
+ let caption="tdv1:config:"+JSON.stringify(cfg);
+ const edit=vi.fn(async(_channel:string,params:{message:number;text:string})=>{caption=params.text;});
+ const remove=vi.fn();
+ vi.mocked(getClient).mockReturnValue({getEntity:async()=>channel,async *iterMessages(){yield {id:10,message:caption};},editMessage:edit,deleteMessages:remove} as unknown as ReturnType<typeof getClient>);
+ const vault={...cfg,revision:0,items:[],cloudChannel:"-1001234"};
+ await updateCloudVaultPassword(vault,next,key,()=>{});
+ expect(edit).toHaveBeenCalledWith("-1001234",{message:10,text:"tdv1:config:"+JSON.stringify(next)});
+ expect(remove).not.toHaveBeenCalled();
+ await expect(updateCloudVaultPassword(vault,next,key,()=>{})).rejects.toThrow("Cloud vault changed");
 });
