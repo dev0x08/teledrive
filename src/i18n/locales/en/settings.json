@@ -615,7 +615,9 @@
         "bioEnabled": "Biometric unlock enabled",
         "bioDisabled": "Biometric unlock disabled",
         "timeoutChanged": "Auto-lock timeout changed",
-        "privacyChanged": "Privacy shield"
+        "privacyChanged": "Privacy shield",
+        "passcodeReset": "Passcode reset",
+        "recoveryFailed": "Passcode recovery failed"
       },
       "folderAuth": "Authenticate to manage folder privacy",
       "folderDenied": "Protected folder. Unlock or remove protection before continuing.",
@@ -702,7 +704,9 @@
         "face_id": "Face ID",
         "touch_id": "Touch ID",
         "biometric": "Biometrics",
-        "device_auth": "Device authentication"
+        "device_auth": "Device authentication",
+        "device_passcode": "iPhone passcode",
+        "telegram": "Telegram verification"
       },
       "reason": {
         "startup": "App launch",
@@ -721,6 +725,36 @@
       "minutes_one": "{{count}} minute",
       "minutes_other": "{{count}} minutes",
       "immediate": "Immediately"
+    },
+    "recovery": {
+      "title": "Forgot passcode?",
+      "choose": "Choose how to verify before resetting your PIN.",
+      "device": "iPhone passcode",
+      "telegram": "Verify Telegram account",
+      "deviceReason": "Verify your iPhone passcode to reset TeleDrive PIN",
+      "newPin": "New passcode",
+      "confirmPin": "Confirm passcode",
+      "pinHint": "Create a new 6- or 8-digit PIN.",
+      "password": "Telegram password",
+      "passwordHint": "Enter your two-step verification password.",
+      "verifyCode": "Verification code",
+      "codeHint": "Enter the fresh code from Telegram.",
+      "delivery": {
+        "app": "Telegram app",
+        "sms": "SMS",
+        "call": "Phone call",
+        "email": "Email"
+      },
+      "verify": "Verify",
+      "save": "Save passcode",
+      "working": "Working…",
+      "failed": "Verification or save failed. The app remains locked.",
+      "expired": "Verification expired. Close and try again.",
+      "unsupported": "Telegram requires another delivery method. Use your iPhone passcode or try again.",
+      "waitMinute": "Wait at least 60 seconds before requesting another code.",
+      "wait": "Try again in {{seconds}} seconds.",
+      "invalidCode": "Incorrect code.",
+      "invalidPassword": "Incorrect password."
     }
   },
   "cache": {
