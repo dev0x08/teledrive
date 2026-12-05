@@ -232,7 +232,10 @@
     "offlineDownload": "Tải về cache",
     "offlineWaitWifi": "Tải ngoại tuyến sẽ tiếp tục khi có Wi-Fi.",
     "offlineDownloading": "Đang tải ngoại tuyến",
-    "offlineSaved": "Đã lưu ngoại tuyến"
+    "offlineSaved": "Đã lưu ngoại tuyến",
+    "refreshFiles": "Làm mới tệp",
+    "applySelection": "Xong",
+    "upToDate": "Đã cập nhật"
   },
   "smart": {
     "allChannels": "Tất cả kênh",
