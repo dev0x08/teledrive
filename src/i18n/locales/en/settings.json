@@ -646,6 +646,29 @@
       "cloudVaultSynced": "Vault synchronized",
       "cloudVaultSyncFailed": "Sync failed. Local data is retained; retry or check your password and channel.",
       "cloudVaultProgress": "Syncing {{done}}/{{total}} files"
+    },
+    "pinRecovery": {
+      "setupHint": "Create a 6- or 8-digit PIN to unlock TeleDrive even when biometrics fail.",
+      "bioFailed": "Device authentication failed. Your PIN is still available.",
+      "bioHint": "Prefer device authentication; your TeleDrive PIN is always a fallback.",
+      "pinOnlyHint": "Unlock using your TeleDrive PIN. You can enable biometrics later.",
+      "recoveryPin": "Recovery passcode",
+      "pinConfigured": "PIN configured",
+      "pinMissing": "No PIN yet. Set one now.",
+      "change": "Change PIN",
+      "setup": "Set up",
+      "enterPin": "Enter TeleDrive passcode",
+      "usePinAfterFailure": "Authentication failed. Enter your TeleDrive passcode.",
+      "legacyBioFailure": "Device authentication failed. This legacy configuration has no recovery PIN. Try the device passcode or sign out and sign in again.",
+      "encryptionScope": "Encrypt new file contents with AES-256-GCM. Existing files are unchanged; filenames and folder names are not encrypted. iOS backup always requires an encryption key.",
+      "keyStatus": "Encryption key status",
+      "keyReady": "Ready",
+      "keyLocked": "Locked",
+      "keyUnavailable": "Not synced",
+      "autoKeyHint": "The key is automatically synced via your Telegram account. This is not a separately password-protected vault. Use App Lock to protect access.",
+      "manualKeyHint": "Uses a separate encryption passphrase (not your app PIN). Lock or unlock whenever needed.",
+      "restoreKey": "Restore key from Telegram",
+      "unlockKey": "Unlock encryption"
     }
   },
   "cache": {
