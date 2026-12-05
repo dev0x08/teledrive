@@ -324,6 +324,7 @@
     "speed": "Playback speed",
     "systemVolume": "Use iPhone volume buttons",
     "fillScreen": "Fill screen",
-    "fitScreen": "Fit screen"
+    "fitScreen": "Fit screen",
+    "exitFullscreen": "Exit fullscreen"
   }
 }
