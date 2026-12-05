@@ -155,6 +155,30 @@ static NSDictionary *exportResource(NSString *account,NSString *path,NSString *c
  return @{@"path":output,@"size":attrs[NSFileSize]?:@0};
 }
 
+static NSDictionary *exportFolderFile(NSString *account,NSString *path,NSString *cache,NSNumber *expectedSize,NSNumber *expectedMtime){
+ if(![activeAccount isEqualToString:account])return fail(@"No active backup lease");
+ NSString *real=path.stringByResolvingSymlinksInPath.stringByStandardizingPath;BOOL allowed=NO;
+ for(NSURL *root in scopes){
+  NSString *base=root.path.stringByResolvingSymlinksInPath.stringByStandardizingPath;
+  if([real hasPrefix:[base stringByAppendingString:@"/"]]){allowed=YES;break;}
+ }
+ if(!allowed)return fail(@"File outside the selected folders");
+ NSFileManager *fm=NSFileManager.defaultManager;NSString *dir=[cache stringByAppendingPathComponent:@"ios_backup_stage_v1"];
+ NSError *error=nil;if(![fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:@{NSFileProtectionKey:NSFileProtectionCompleteUntilFirstUserAuthentication} error:&error])return fail(error.localizedDescription);
+ NSURL *out=[NSURL fileURLWithPath:[dir stringByAppendingPathComponent:NSUUID.UUID.UUIDString]];
+ __block NSError *copyError=nil;__block BOOL copied=NO;
+ NSFileCoordinator *coordinator=[[NSFileCoordinator alloc] initWithFilePresenter:nil];
+ [coordinator coordinateReadingItemAtURL:[NSURL fileURLWithPath:real] options:0 error:&error byAccessor:^(NSURL *url){
+  NSDictionary *before=[fm attributesOfItemAtPath:url.path error:&copyError];
+  if(!before||![before[NSFileType] isEqualToString:NSFileTypeRegular]||[before[NSFileSize] unsignedLongLongValue]!=expectedSize.unsignedLongLongValue||llabs((long long)([before[NSFileModificationDate] timeIntervalSince1970]*1000)-expectedMtime.longLongValue)>1000)return;
+  if(![fm copyItemAtURL:url toURL:out error:&copyError])return;
+  NSDictionary *after=[fm attributesOfItemAtPath:url.path error:&copyError];
+  copied=after&&[after[NSFileSize] isEqual:before[NSFileSize]]&&[after[NSFileModificationDate] isEqual:before[NSFileModificationDate]];
+ }];
+ NSDictionary *attrs=[fm attributesOfItemAtPath:out.path error:nil];
+ if(error||copyError||!copied||[attrs[NSFileSize] unsignedLongLongValue]!=expectedSize.unsignedLongLongValue){[fm removeItemAtURL:out error:nil];return fail(error.localizedDescription?:copyError.localizedDescription?:@"Source changed or could not be read. Retry backup.");}
+ return @{@"path":out.path,@"size":attrs[NSFileSize]};
+}
 char *teledrive_ios_backup(const char *json,const char *cachePath){
  @autoreleasepool{
   static dispatch_once_t once;dispatch_once(&once,^{leaseLock=[NSObject new];});
@@ -169,6 +193,7 @@ char *teledrive_ios_backup(const char *json,const char *cachePath){
    else if([op isEqualToString:@"end"]){if([activeAccount isEqualToString:account])endLease();result=@{@"ok":@YES};}
    else if([op isEqualToString:@"inventory"])result=photoInventory(account);
    else if([op isEqualToString:@"export"])result=exportResource(account,req[@"path"],[NSString stringWithUTF8String:cachePath]);
+   else if([op isEqualToString:@"exportFolder"])result=exportFolderFile(account,req[@"path"],[NSString stringWithUTF8String:cachePath],req[@"size"],req[@"mtimeMs"]);
    else if([op isEqualToString:@"forget"]){
     NSMutableDictionary *bookmarks=[[[NSUserDefaults standardUserDefaults] dictionaryForKey:bookmarkKey(account)] mutableCopy]?:[NSMutableDictionary dictionary];
     [bookmarks removeObjectForKey:req[@"path"]];[[NSUserDefaults standardUserDefaults] setObject:bookmarks forKey:bookmarkKey(account)];result=@{@"ok":@YES};
