@@ -340,7 +340,6 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
         lockoutRemainingSec: 0,
         storedConfig: updated,
       });
-      if(account)void import("@/lib/secure/recoveryDelay").then(m=>m.clearRecoveryRequests(account)).catch(()=>{});
       audit("unlocked",{method},account);
       return { success: true };
     }
