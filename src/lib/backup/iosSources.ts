@@ -42,7 +42,7 @@ export async function openIOSBackupLease(paths:string[]){
   const inventory=paths.some(isPhotoRoot)?await s.call<{files:WalkedFile[];permission:PhotoPermission}>("inventory"):{files:[] as WalkedFile[],permission:"authorized" as PhotoPermission};
   if(!s.valid())throw Error("Backup account changed");
   return {...s,...inventory,
-   async materialize(path:string){await requireBackupWifi();if(!s.valid())throw Error("Backup account changed");const f=await s.call<{path:string;size:number}>("export",{path});if(!s.valid()){await s.call("release",{path:f.path});throw Error("Backup account changed");}return f;},
+   async materialize(file:WalkedFile){await requireBackupWifi();if(!s.valid())throw Error("Backup account changed");const f=await s.call<{path:string;size:number}>(isPhotoResource(file.absPath)?"export":"exportFolder",{path:file.absPath,size:file.size,mtimeMs:Math.trunc(file.mtimeMs)});if(!s.valid()){await s.call("release",{path:f.path});throw Error("Backup account changed");}return f;},
    async release(path:string){await s.call("release",{path});},
    async close(){await s.call("end");}
   };
