@@ -35,10 +35,9 @@ export function createPasscodeRecovery(){
  const verifyTelegram=async(result:unknown)=>{
   if(!(result instanceof Api.auth.Authorization))throw Error("RECOVERY_NOT_AUTHORIZED");
   authorized=true;assert();
-  if(!expectedId||String(result.user.id)!==expectedId)throw Error("RECOVERY_WRONG_ACCOUNT");
-  grant("telegram");
+  if(!expectedId||String(result.user.id)!==expectedId){await cleanup();throw Error("RECOVERY_WRONG_ACCOUNT");}
   await cleanup();
-  assert();
+  grant("telegram");
  };
  return {
   phone:auth.phoneNumber?maskPhone(auth.phoneNumber):"",
@@ -66,10 +65,10 @@ export function createPasscodeRecovery(){
     client=fresh;
     const send=()=>fresh.invoke(new Api.auth.SendCode({phoneNumber:phone,apiId:auth.apiId!,apiHash:auth.apiHash!,settings:new Api.CodeSettings({currentNumber:false,allowAppHash:false})}));
     let result;try{result=await send();}catch(e){const dc=getMigrateDc(e);if(!dc)throw e;await (fresh as any)._switchDC(dc);result=await send();}
-    assert();
     if(result instanceof Api.auth.SentCodeSuccess){authorized=true;throw Error("RECOVERY_FRESH_CODE_REQUIRED");}
+    assert();
     const info=parseSentCode(result);
-    if(!info?.phoneCodeHash||!["app","sms","call","email"].includes(info.delivery)||info.codeLength<1)throw Error("RECOVERY_UNSUPPORTED_CODE");
+    if(!info?.phoneCodeHash||!["app","sms","call"].includes(info.delivery)||info.codeLength<1)throw Error("RECOVERY_UNSUPPORTED_CODE");
     hash=info.phoneCodeHash;expires=Date.now()+ttl;attempts=0;
     return {length:info.codeLength,delivery:info.delivery};
    }catch(e){const flood=parseFloodWaitSeconds(e);if(flood)requestAfter.set(phone,Date.now()+flood*1000);await cleanup();throw e;}
