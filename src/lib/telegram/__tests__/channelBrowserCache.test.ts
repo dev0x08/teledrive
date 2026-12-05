@@ -21,7 +21,7 @@ describe("channel browser cache",()=>{
   const cached={...emptyCache(),scans:{[a]:{...emptyScan(),done:true,targets:[a],offset:1,entries:[row],heads:{[a]:50},lastSync:100}}};
   const combined=reuseChannelScan(channelSource([a,b]),cached);
   expect(combined.entries).toEqual([row]);
-  expect(combined.heads[a]).toBe(50);
+  expect(combined.heads?.[a]).toBe(50);
   expect(combined.targets).toEqual([a,b]);
   expect(combined.offset).toBe(1);
   expect(combined.done).toBe(false);
