@@ -227,7 +227,13 @@
     "callout": "<strong>Đồng bộ giao diện:</strong> TeleDrive sử dụng bảng màu HSL của Google Drive trên cả nền sáng (`#F8FAFD`) và tối (`#131314`), đảm bảo độ tương phản cao và giảm mỏi mắt."
   },
   "storage": {
-    "streaming": {"title":"Phát trực tuyến","wifi":"Phát qua Wi-Fi","cellular":"Phát qua 4G/5G","warn":"Cảnh báo dữ liệu di động","hint":"Chỉ áp dụng khi phát cần tải thêm dữ liệu. Tệp đã lưu đầy đủ vẫn phát ngoại tuyến."},
+    "streaming": {
+      "title": "Phát trực tuyến",
+      "wifi": "Phát qua Wi-Fi",
+      "cellular": "Phát qua 4G/5G",
+      "warn": "Cảnh báo dữ liệu di động",
+      "hint": "Chỉ áp dụng khi phát cần tải thêm dữ liệu. Tệp đã lưu đầy đủ vẫn phát ngoại tuyến."
+    },
     "title": "Dung lượng",
     "description": "Theo dõi dung lượng đám mây Telegram, tệp đang hoạt động và thời gian lưu giữ trong thùng rác.",
     "totalUsed": "Tổng dung lượng đã sử dụng",
@@ -363,14 +369,14 @@
       "apply": "Áp dụng",
       "download": "Tải xuống",
       "largeDownload": "Dung lượng tệp vượt giới hạn cache đang hiển thị ({{size}}). Hãy tăng giới hạn nếu cần lưu toàn bộ.",
-      "hint": "Khi đầy, tự dọn media ít sử dụng nhất. Không xóa tệp gốc hoặc media đang phát/tải. Media đã dọn sẽ tải lại khi cần.",
+      "hint": "Khi đầy, tự dọn cache phát tạm thời ít dùng nhất. Tệp tải ngoại tuyến không bị dọn tự động.",
       "retention": "Tự động xóa media lưu đệm",
       "saved": "Tin nhắn đã lưu",
       "channel": "Kênh",
       "never": "Không bao giờ",
       "days_one": "{{count}} ngày",
       "days_other": "{{count}} ngày",
-      "retentionHint": "Dọn tệp không được sử dụng trong khoảng thời gian đã chọn khi ứng dụng hoạt động.",
+      "retentionHint": "Chỉ dọn cache tạm thời. Tệp tải ngoại tuyến được giữ lại.",
       "image": "Hình ảnh",
       "paused": "Đã tạm dừng tải đệm",
       "retrying": "Một số tệp chưa tải được. Sẽ tự thử lại.",
@@ -379,7 +385,8 @@
       "autoOff": "Đã tắt tự động tải trên mạng này",
       "completed": "Đã tải hoàn tất",
       "noPending": "Không có tệp chờ tải",
-      "pauseSaveFailed": "Không lưu được trạng thái dừng. Trạng thái hiện tại chỉ áp dụng trong phiên này."
+      "pauseSaveFailed": "Không lưu được trạng thái dừng. Trạng thái hiện tại chỉ áp dụng trong phiên này.",
+      "offlineHint": "Chọn nút tải về cạnh từng tệp trong tab Kênh. Tệp đã tải ngoại tuyến được bảo vệ khỏi dọn cache tự động."
     }
   },
   "about": {
