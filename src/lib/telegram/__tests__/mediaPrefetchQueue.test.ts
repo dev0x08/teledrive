@@ -57,22 +57,22 @@ describe("media prefetch queue", () => {
     vi.unstubAllGlobals();
   });
 
-  it("keeps cleared media out of automatic restores until explicitly requested", async () => {
-    enqueueMedia(account, "me", [file]);
-    expect(useMediaPrefetch.getState().files).toBe(1);
-    await removeCachedMedia(account, ["image"]);
-
-    enqueueMedia(account, "me", [file]);
+  it("only queues explicitly requested offline media and never restores old automatic jobs", async () => {
+    enqueueMedia(account,"me",[file]);
     expect(useMediaPrefetch.getState().files).toBe(0);
-
-    enqueueMedia(account, "me", [file], true);
+    enqueueMedia(account,"me",[file],true);
+    expect(useMediaPrefetch.getState().files).toBe(1);
+    await removeCachedMedia(account,["image"]);
+    expect(useMediaPrefetch.getState().files).toBe(0);
+    enqueueMedia(account,"me",[file]);
+    expect(useMediaPrefetch.getState().files).toBe(0);
+    enqueueMedia(account,"me",[file],true);
     expect(useMediaPrefetch.getState().files).toBe(1);
   });
-
-  it("caps the queued bytes of a file at the disk budget", () => {
-    const gib = 1024 ** 3;
-    setMediaBudget(account, 2);
-    enqueueMedia(account, "me", [{ ...file, size: 3 * gib, mime: "video/mp4", name: "video.mp4" }]);
-    expect(useMediaPrefetch.getState().planned).toBe(2 * gib);
+  it("rejects offline jobs that cannot fit in the disk budget instead of downloading only a prefix",()=>{
+    const gib=1024**3;
+    setMediaBudget(account,2);
+    enqueueMedia(account,"me",[{...file,size:3*gib,mime:"video/mp4",name:"video.mp4"}],true);
+    expect(useMediaPrefetch.getState().planned).toBe(0);
   });
 });
