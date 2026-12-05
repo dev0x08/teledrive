@@ -687,7 +687,23 @@
     "empty": "No offline files",
     "max": "Maximum storage",
     "retention": "Temporary cache retention",
-    "limitHint": "Offline files are not removed automatically. Thumbnails have a separate limit.",
-    "free": "Space to free"
+    "limitHint": "When full, temporary cache is cleared first. Offline files are never automatically deleted.",
+    "free": "Space to free",
+    "localOnly": "Data stored on this device",
+    "mediaLimit": "Media limit",
+    "thumbLimit": "Thumbnail limit",
+    "selectTemporary": "Select temporary",
+    "thumbClearHint": "Thumbnails will be fetched again",
+    "streamClearHint": "Buffered audio and video",
+    "offlineClearHint": "Files saved for use without internet",
+    "offlineClearWarning": "Selected offline files will no longer be available without internet.",
+    "clearSummary": "Remove {{size}} of selected data: {{groups}}.",
+    "clearSelected": "Clear selected data",
+    "clearing": "Clearing…",
+    "mediaLimitHint": "Streaming cache and offline files",
+    "retentionHint": "Automatically remove unused temporary data",
+    "neverExpire": "No time limit",
+    "overBudget": "Over the limit. Offline files are retained; free up space to save more.",
+    "thumbTotalHint": "Total thumbnail storage for this account, not a per-image limit."
   }
 }
