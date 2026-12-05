@@ -13,6 +13,7 @@ import {
   normalizeRelativePath,
   pathMatchesExclude,
 } from "./sourceFolders";
+import { isPhotoRoot } from "./iosSources";
 import { isJunkFile } from "../storage/fileSanitizer";
 
 export interface WalkedFile {
@@ -121,6 +122,7 @@ export async function walkSourceFolders(
         cancelled = true;
         break;
       }
+      if(isPhotoRoot(root))continue; // Native PhotoKit inventory is added by the active backup lease.
       let output: RustWalkOutput;
       try {
         output = await invoke<RustWalkOutput>("read_dir_recursive", {
