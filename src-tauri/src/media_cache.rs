@@ -307,3 +307,41 @@ pub async fn clear_media_cache(app:AppHandle,account:String)->Result<(),String>{
   usage().lock().map_err(|_|"Cache usage")?.remove(&account);Ok(())
  }).await.map_err(|e|e.to_string())?
 }
+
+fn thumb_dir(app:&AppHandle,account:&str)->Result<PathBuf,String>{
+ if !valid(account){return Err("Invalid thumbnail account".into());}
+ Ok(app.path().app_cache_dir().map_err(|e|e.to_string())?.join("telegram_thumbnails_v1").join(account))
+}
+#[tauri::command]
+pub async fn thumbnail_cache_size(app:AppHandle,account:String)->Result<u64,String>{
+ let dir=thumb_dir(&app,&account)?;tauri::async_runtime::spawn_blocking(move||Ok(size(&dir))).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
+pub async fn read_thumbnail_cache(app:AppHandle,account:String,key:String)->Result<Vec<u8>,String>{
+ if !valid(&key){return Err("Invalid thumbnail key".into());}
+ let path=thumb_dir(&app,&account)?.join(key);
+ tauri::async_runtime::spawn_blocking(move||{
+  let _lock=guard().lock().map_err(|_|"Cache lock")?;
+  if fs::metadata(&path).map(|m|m.len()<=BLOCK&&m.is_file()).unwrap_or(false){Ok(fs::read(path).unwrap_or_default())}else{Ok(vec![])}
+ }).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
+pub async fn write_thumbnail_cache(app:AppHandle,account:String,key:String,data:Vec<u8>,budget:u64)->Result<(),String>{
+ if !valid(&key)||data.len()<2||data.len() as u64>BLOCK||data[..2]!=[255,216]||![50,100,250].contains(&(budget/(1024*1024)))||budget%(1024*1024)!=0{return Err("Invalid thumbnail".into());}
+ let dir=thumb_dir(&app,&account)?;
+ tauri::async_runtime::spawn_blocking(move||{
+  let _lock=guard().lock().map_err(|_|"Cache lock")?;
+  fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
+  let path=dir.join(&key);let mut used=size(&dir).saturating_sub(fs::metadata(&path).map(|m|m.len()).unwrap_or(0));
+  let mut rows:Vec<_>=fs::read_dir(&dir).map_err(|e|e.to_string())?.flatten().filter(|r|r.path()!=path&&r.file_type().map(|t|t.is_file()).unwrap_or(false)).collect();
+  rows.sort_by_key(|r|r.metadata().and_then(|m|m.modified()).unwrap_or(SystemTime::UNIX_EPOCH));
+  for r in rows{if used.saturating_add(data.len() as u64)<=budget{break;}let len=r.metadata().map(|m|m.len()).unwrap_or(0);fs::remove_file(r.path()).map_err(|e|e.to_string())?;used=used.saturating_sub(len);}
+  if used.saturating_add(data.len() as u64)>budget{return Err("Thumbnail budget exceeded".into());}
+  let tmp=path.with_extension("part");fs::write(&tmp,data).and_then(|_|fs::rename(&tmp,&path)).map_err(|e|e.to_string())
+ }).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
+pub async fn clear_thumbnail_cache(app:AppHandle,account:String)->Result<(),String>{
+ let dir=thumb_dir(&app,&account)?;
+ tauri::async_runtime::spawn_blocking(move||{let _lock=guard().lock().map_err(|_|"Cache lock")?;if dir.exists(){fs::remove_dir_all(dir).map_err(|e|e.to_string())?;}Ok(())}).await.map_err(|e|e.to_string())?
+}
