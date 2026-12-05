@@ -4,14 +4,14 @@ import { useAppLockStore } from "@/stores/appLockStore";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { Play, Pause, X, Loader2, Music, ChevronUp, ChevronDown, RotateCcw, Maximize, Volume2, VolumeX, RotateCw, Minimize, Scan, Scaling } from "lucide-react";
+import { Play, Pause, X, Loader2, Music, ChevronUp, ChevronDown, RotateCcw, Maximize, Volume2, VolumeX, RotateCw, Minimize } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useMediaPlayback, closeMedia, playMedia, watchMediaPrivacy, nativeAudioAction } from "@/lib/telegram/mediaPlayback";
 type FullscreenVideo=HTMLVideoElement&{webkitEnterFullscreen?:()=>void;webkitExitFullscreen?:()=>void;webkitDisplayingFullscreen?:boolean};
 function stamp(n:number){const s=Math.max(0,Math.floor(Number.isFinite(n)?n:0));return (s>=3600?Math.floor(s/3600)+":":"")+String(Math.floor(s/60)%60).padStart(2,"0")+":"+String(s%60).padStart(2,"0");}
 export default function TelegramMediaPlayer(){
  const {t}=useTranslation("drive");const state=useMediaPlayback();const el=useRef<HTMLMediaElement|null>(null);
- const [muted,setMuted]=useState(false);const [fit,setFit]=useState(true);const [fullscreen,setFullscreen]=useState(false);
+ const [muted,setMuted]=useState(false);const [fullscreen,setFullscreen]=useState(false);
  const [volumeOpen,setVolumeOpen]=useState(false);const volumeArea=useRef<HTMLDivElement>(null);const previousVolume=useRef(1);const ios=getPlatform()==="ios"&&isTauriRuntime();
  const locked=useAppLockStore(s=>s.isLocked);
  useEffect(()=>watchMediaPrivacy(),[]);
@@ -19,7 +19,7 @@ export default function TelegramMediaPlayer(){
  useEffect(()=>{if(state.url&&!state.nativeToken&&el.current){el.current.playbackRate=state.rate;void el.current.play().catch(()=>{});}},[state.url,state.nativeToken]);
  useEffect(()=>{if(!state.toggleRequest)return;if(state.nativeToken){void nativeAudioAction(state.nativeToken,"toggle");return;}if(!el.current)return;const m=el.current;if(m.paused)void m.play().catch(()=>{});else m.pause();},[state.toggleRequest]);
  useEffect(()=>{const token=state.nativeToken;if(!token)return;let pending=false;const refresh=()=>{if(document.hidden||pending)return;pending=true;void nativeAudioAction(token,"status").finally(()=>{pending=false;});};refresh();const timer=setInterval(refresh,700);document.addEventListener("visibilitychange",refresh);return()=>{clearInterval(timer);document.removeEventListener("visibilitychange",refresh);};},[state.nativeToken]);
- useEffect(()=>{setMuted(false);setFit(true);setVolumeOpen(false);setFullscreen(false);previousVolume.current=1;},[state.file?.id]);
+ useEffect(()=>{setMuted(false);setVolumeOpen(false);setFullscreen(false);previousVolume.current=1;},[state.file?.id]);
  useEffect(()=>{
   if(state.kind!=="video"||!state.file||locked)return;
   const v=el.current as FullscreenVideo|null;if(!v)return;
@@ -50,7 +50,6 @@ export default function TelegramMediaPlayer(){
   }catch{/* The platform may reject fullscreen before video metadata is ready. */}
  };
  const header=<div className="flex items-center gap-1 min-w-0"><div className="flex-1 min-w-0"><p className="truncate font-medium text-sm">{state.file.name}</p></div>{state.kind==="video"&&<>
-  <Button type="button" variant="ghost" size="icon" className="size-11 text-white hover:bg-white/10 hover:text-white" aria-label={t(fit?"media.fillScreen":"media.fitScreen")} title={t(fit?"media.fillScreen":"media.fitScreen")} aria-pressed={!fit} onClick={()=>setFit(v=>!v)}>{fit?<Scaling className="size-5"/>:<Scan className="size-5"/>}</Button>
   <Button type="button" variant="ghost" size="icon" className="size-11 text-white hover:bg-white/10 hover:text-white" aria-label={t(fullscreen?"media.exitFullscreen":"media.fullscreen")} title={t(fullscreen?"media.exitFullscreen":"media.fullscreen")} aria-pressed={fullscreen} disabled={!state.url||state.error} onClick={()=>void toggleFullscreen()}>{fullscreen?<Minimize className="size-5"/>:<Maximize className="size-5"/>}</Button>
  </>}<Button type="button" variant="ghost" size="icon" className={state.kind==="video"?"size-11 text-white hover:bg-white/10 hover:text-white":undefined} aria-label={t("media.close")} onClick={closeMedia}><X className="size-5"/></Button></div>;
  const progress=<input aria-label={t("media.seek")} type="range" min={0} max={state.duration||1} step={0.25} value={Math.min(state.time,state.duration||1)} disabled={!state.duration} onChange={e=>seek(Number(e.target.value))} className="w-full h-1 accent-blue-500"/>;
@@ -71,7 +70,7 @@ export default function TelegramMediaPlayer(){
  const timeline=<div className="space-y-1">{progress}<div className="flex justify-between text-[11px] opacity-70 tabular-nums"><span>{stamp(state.time)}</span><span>{stamp(state.duration)}</span></div></div>;
  const error=state.error?<div className="flex items-center gap-2 text-xs text-red-500"><span className="flex-1">{state.errorMessage||t("media.error")}</span><Button size="sm" variant="outline" onClick={()=>state.file&&playMedia(state.file)}><RotateCcw className="size-4"/>{t("media.retry")}</Button></div>:null;
  return createPortal(state.kind==="video"?<div className="fixed inset-0 z-[90] bg-black text-white flex flex-col pt-[var(--safe-area-top,24px)] pb-[var(--safe-area-bottom,16px)]">
- <div className="p-3">{header}</div><div className="flex-1 min-h-0 flex items-center justify-center"><video key={state.file.id} ref={node=>{el.current=node;}} {...props} playsInline className={fit?"max-w-full max-h-full w-full object-contain":"w-full h-full object-cover"}/></div><div className="p-4 space-y-2">{timeline}{transport}{error}</div></div>:<div className="fixed z-[60] left-3 right-3 md:left-auto md:right-6 md:w-96 bottom-[calc(var(--mobile-nav-height,64px)+var(--safe-area-bottom,0px)+8px)] md:bottom-6 bg-card/95 backdrop-blur-xl border border-border shadow-lg rounded-2xl p-2 space-y-1">
+ <div className="p-3">{header}</div><div className="flex-1 min-h-0 flex items-center justify-center"><video key={state.file.id} ref={node=>{el.current=node;}} {...props} playsInline className="max-w-full max-h-full w-full object-contain"/></div><div className="p-4 space-y-2">{timeline}{transport}{error}</div></div>:<div className="fixed z-[60] left-3 right-3 md:left-auto md:right-6 md:w-96 bottom-[calc(var(--mobile-nav-height,64px)+var(--safe-area-bottom,0px)+8px)] md:bottom-6 bg-card/95 backdrop-blur-xl border border-border shadow-lg rounded-2xl p-2 space-y-1">
  {!state.nativeToken&&<audio key={state.file.id} ref={node=>{el.current=node;}} {...props}/> }
  {state.expanded&&<div className="py-3 flex justify-center"><div className="size-16 rounded-2xl bg-blue-500/10 text-blue-500 flex items-center justify-center"><Music className="size-8"/></div></div>}
  <div className="flex items-center"><div className="flex-1 min-w-0">{header}</div><Button type="button" size="icon" variant="ghost" aria-label={t("media.expand")} aria-expanded={state.expanded} onClick={()=>useMediaPlayback.setState({expanded:!state.expanded})}>{state.expanded?<ChevronDown className="size-4"/>:<ChevronUp className="size-4"/>}</Button></div>
