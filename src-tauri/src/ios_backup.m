@@ -90,8 +90,8 @@ static NSDictionary *photoPermission(BOOL request){
   });dispatch_semaphore_wait(sem,DISPATCH_TIME_FOREVER);status=photoStatus();
  }return @{@"permission":photoLabel(status)};
 }
-static NSString *hexID(NSString *id){
- NSData *data=[id dataUsingEncoding:NSUTF8StringEncoding];const unsigned char *p=data.bytes;
+static NSString *hexID(NSString *identifier){
+ NSData *data=[identifier dataUsingEncoding:NSUTF8StringEncoding];const unsigned char *p=data.bytes;
  NSMutableString *s=[NSMutableString string];for(NSUInteger i=0;i<data.length;i++)[s appendFormat:@"%02x",p[i]];return s;
 }
 static NSDictionary *beginLease(NSString *account,NSArray *paths){
@@ -169,10 +169,11 @@ static NSDictionary *exportFolderFile(NSString *account,NSString *path,NSString 
  __block NSError *copyError=nil;__block BOOL copied=NO;
  NSFileCoordinator *coordinator=[[NSFileCoordinator alloc] initWithFilePresenter:nil];
  [coordinator coordinateReadingItemAtURL:[NSURL fileURLWithPath:real] options:0 error:&error byAccessor:^(NSURL *url){
-  NSDictionary *before=[fm attributesOfItemAtPath:url.path error:&copyError];
+  NSError *localError=nil;
+  NSDictionary *before=[fm attributesOfItemAtPath:url.path error:&localError];if(localError){copyError=localError;return;}
   if(!before||![before[NSFileType] isEqualToString:NSFileTypeRegular]||[before[NSFileSize] unsignedLongLongValue]!=expectedSize.unsignedLongLongValue||llabs((long long)([before[NSFileModificationDate] timeIntervalSince1970]*1000)-expectedMtime.longLongValue)>1000)return;
-  if(![fm copyItemAtURL:url toURL:out error:&copyError])return;
-  NSDictionary *after=[fm attributesOfItemAtPath:url.path error:&copyError];
+  if(![fm copyItemAtURL:url toURL:out error:&localError]){copyError=localError;return;}
+  NSDictionary *after=[fm attributesOfItemAtPath:url.path error:&localError];copyError=localError;
   copied=after&&[after[NSFileSize] isEqual:before[NSFileSize]]&&[after[NSFileModificationDate] isEqual:before[NSFileModificationDate]];
  }];
  NSDictionary *attrs=[fm attributesOfItemAtPath:out.path error:nil];
@@ -189,7 +190,15 @@ char *teledrive_ios_backup(const char *json,const char *cachePath){
   else if([op isEqualToString:@"pick"])result=pick(account);
   else if([op isEqualToString:@"permission"])result=photoPermission([req[@"request"] boolValue]);
   else @synchronized(leaseLock){
-   if([op isEqualToString:@"begin"])result=beginLease(account,req[@"paths"]);
+   if([op isEqualToString:@"begin"]){
+    // Remove abandoned temporary snapshots from earlier process lifetimes.
+    NSString *dir=[[NSString stringWithUTF8String:cachePath] stringByAppendingPathComponent:@"ios_backup_stage_v1"];NSFileManager *fm=NSFileManager.defaultManager;
+    for(NSString *name in [fm contentsOfDirectoryAtPath:dir error:nil]){
+     NSString *path=[dir stringByAppendingPathComponent:name];NSDictionary *attrs=[fm attributesOfItemAtPath:path error:nil];NSDate *modified=attrs[NSFileModificationDate];
+     if(modified&&[modified timeIntervalSinceNow]<-86400)[fm removeItemAtPath:path error:nil];
+    }
+    result=beginLease(account,req[@"paths"]);
+   }
    else if([op isEqualToString:@"end"]){if([activeAccount isEqualToString:account])endLease();result=@{@"ok":@YES};}
    else if([op isEqualToString:@"inventory"])result=photoInventory(account);
    else if([op isEqualToString:@"export"])result=exportResource(account,req[@"path"],[NSString stringWithUTF8String:cachePath]);
