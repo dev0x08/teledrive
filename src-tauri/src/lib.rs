@@ -14,6 +14,7 @@ mod media_cache;
 mod network_status;
 mod background_prefetch;
 mod background_audio;
+mod ios_backup;
 
 #[cfg(target_os = "ios")]
 extern "C" {
@@ -819,10 +820,14 @@ async fn read_dir_recursive(
     let data_dir = app.path().app_data_dir()
         .map_err(|e| format!("Failed to get app data dir: {e}"))?;
     let requested = Path::new(&path);
-    if !requested.starts_with(&data_dir)
+    #[cfg(target_os="ios")]
+    let permitted = ios_backup::allows_folder(requested);
+    #[cfg(not(target_os="ios"))]
+    let permitted = requested.starts_with(&data_dir);
+    if !permitted
         || requested.components().any(|part| matches!(part, std::path::Component::ParentDir))
     {
-        return Err(format!("iOS: directory access is restricted to the app data directory. Requested: {path}"));
+        return Err(format!("Directory access is restricted to the selected backup scope. Requested: {path}"));
     }
 
     let run_id = run_id.unwrap_or_else(|| "default".to_string());
@@ -1292,6 +1297,7 @@ pub fn run() {
             start_backup_scheduler,
             stop_backup_scheduler,
             read_dir_recursive,
+            ios_backup::ios_backup_action,
             cancel_backup_walk,
             get_app_data_dir,
             read_file_chunk,
