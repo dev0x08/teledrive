@@ -10,9 +10,17 @@ fn root(app:&AppHandle)->Result<PathBuf,String>{
  let path=app.path().app_cache_dir().map_err(|e|e.to_string())?.join("telegram_media_v1");
  fs::create_dir_all(&path).map_err(|e|e.to_string())?;Ok(path)
 }
+fn offline_root(app:&AppHandle)->Result<PathBuf,String>{
+ let path=app.path().app_data_dir().map_err(|e|e.to_string())?.join("telegram_offline_v1");
+ fs::create_dir_all(&path).map_err(|e|e.to_string())?;Ok(path)
+}
+fn media_dir(app:&AppHandle,account:&str,key:&str)->Result<PathBuf,String>{
+ let offline=offline_root(app)?.join(account).join(key);
+ if offline.is_dir(){Ok(offline)}else{Ok(root(app)?.join(account).join(key))}
+}
 fn entry(app:&AppHandle,account:&str,key:&str,index:u64)->Result<PathBuf,String>{
  if !valid(account)||!valid(key)||index>=32768{return Err("Invalid media cache key".into());}
- Ok(root(app)?.join(account).join(key).join(format!("{index}.bin")))
+ Ok(media_dir(app,account,key)?.join(format!("{index}.bin")))
 }
 fn size(path:&std::path::Path)->u64{
  let mut total=0u64;
@@ -45,12 +53,13 @@ fn block_bytes(dir:&Path)->u64{
 }
 fn entries(app:&AppHandle,account:&str)->Result<Vec<(String,PathBuf)>,String>{
  if !valid(account){return Err("Invalid account".into());}
- let dir=root(app)?.join(account);
- if !dir.exists(){return Ok(Vec::new());}
  let mut result=Vec::new();
- for r in fs::read_dir(dir).map_err(|e|e.to_string())?{
-  let r=r.map_err(|e|e.to_string())?;let key=r.file_name().to_string_lossy().into_owned();
-  if valid(&key)&&r.file_type().map_err(|e|e.to_string())?.is_dir(){result.push((key,r.path()));}
+ for base in [offline_root(app)?,root(app)?]{
+  let dir=base.join(account);if !dir.exists(){continue;}
+  for r in fs::read_dir(dir).map_err(|e|e.to_string())?{
+   let r=r.map_err(|e|e.to_string())?;let key=r.file_name().to_string_lossy().into_owned();
+   if valid(&key)&&r.file_type().map_err(|e|e.to_string())?.is_dir()&&!result.iter().any(|(k,_)|k==&key){result.push((key,r.path()));}
+  }
  }
  Ok(result)
 }
@@ -64,6 +73,17 @@ pub async fn media_cache_breakdown(app:AppHandle,account:String)->Result<CacheBr
   Ok(out)
  }).await.map_err(|e|e.to_string())?
 }
+#[derive(serde::Serialize)]
+pub struct CacheGroups{temporary:u64,offline:u64}
+#[tauri::command]
+pub async fn media_cache_groups(app:AppHandle,account:String)->Result<CacheGroups,String>{
+ tauri::async_runtime::spawn_blocking(move||{
+  let _lock=guard().lock().map_err(|_|"Cache lock")?;
+  let mut result=CacheGroups{temporary:0,offline:0};
+  for (_,dir) in entries(&app,&account)?{let n=block_bytes(&dir);if dir.join("offline").is_file(){result.offline+=n;}else{result.temporary+=n;}}
+  Ok(result)
+ }).await.map_err(|e|e.to_string())?
+}
 #[derive(serde::Deserialize)]
 pub struct CacheLabel{key:String,kind:String,source:String}
 #[tauri::command]
@@ -71,8 +91,7 @@ pub async fn label_media_cache(app:AppHandle,account:String,labels:Vec<CacheLabe
  if !valid(&account)||labels.len()>5000{return Err("Invalid cache labels".into());}
  tauri::async_runtime::spawn_blocking(move||{
   let _lock=guard().lock().map_err(|_|"Cache lock")?;
-  let base=root(&app)?.join(account);
-  for l in labels{if valid(&l.key){mark(&base.join(l.key),&l.kind,&l.source);}}
+  for l in labels{if valid(&l.key){mark(&media_dir(&app,&account,&l.key)?,&l.kind,&l.source);}}
   Ok(())
  }).await.map_err(|e|e.to_string())?
 }
@@ -113,7 +132,7 @@ fn expired(dir:&Path,days:u32)->bool{
 #[tauri::command]
 pub async fn remove_media_cache(app:AppHandle,account:String,kinds:Vec<String>,saved_days:Option<u32>,channel_days:Option<u32>,keys:Option<Vec<String>>)->Result<Vec<String>,String>{
  let keys=keys.unwrap_or_default();
- if keys.len()>500||keys.iter().any(|k|!valid(k))||kinds.iter().any(|k|!KINDS.contains(&k.as_str()))||saved_days.unwrap_or(0)>3650||channel_days.unwrap_or(0)>3650{return Err("Invalid cache removal".into());}
+ if keys.len()>500||keys.iter().any(|k|!valid(k))||kinds.iter().any(|k|!KINDS.contains(&k.as_str())&&k!="temporary"&&k!="offline")||saved_days.unwrap_or(0)>3650||channel_days.unwrap_or(0)>3650{return Err("Invalid cache removal".into());}
  tauri::async_runtime::spawn_blocking(move||{
   let _lock=guard().lock().map_err(|_|"Cache lock")?;
   let mut removed=Vec::new();
@@ -122,7 +141,8 @@ pub async fn remove_media_cache(app:AppHandle,account:String,kinds:Vec<String>,s
   for (key,dir) in entries(&app,&account)?{
    let (kind,source)=meta(&dir);
    let days=match source.as_str(){"saved"=>saved_days.unwrap_or(0),"channel"=>channel_days.unwrap_or(0),_=>0};
-   if keys.contains(&key)||kinds.contains(&kind)||(!dir.join("offline").is_file()&&expired(&dir,days)){fs::remove_dir_all(&dir).map_err(|e|e.to_string())?;removed.push(key);}
+   let pinned=dir.join("offline").is_file();
+   if keys.contains(&key)||(!pinned&&(kinds.contains(&kind)||kinds.iter().any(|k|k=="temporary")||expired(&dir,days)))||(pinned&&kinds.iter().any(|k|k=="offline")){fs::remove_dir_all(&dir).map_err(|e|e.to_string())?;removed.push(key);}
   }
   Ok(removed)
  }).await.map_err(|e|e.to_string())?
@@ -147,7 +167,7 @@ pub async fn verify_media_cache(app:AppHandle,account:String,checkpoints:Vec<Cac
  tauri::async_runtime::spawn_blocking(move||{
   let _lock=guard().lock().map_err(|_|"Cache lock")?;
   let base=root(&app)?.join(&account);
-  Ok(checkpoints.into_iter().map(|c|{let n=if eviction_marker(&base,&c.key).is_file(){-1}else{contiguous_prefix(&base.join(&c.key),c.total,c.limit) as i64};(c.key,n)}).collect())
+  let mut result=HashMap::new();for c in checkpoints{let dir=media_dir(&app,&account,&c.key)?;let n=if !dir.is_dir()&&eviction_marker(&base,&c.key).is_file(){-1}else{contiguous_prefix(&dir,c.total,c.limit) as i64};result.insert(c.key,n);}Ok(result)
  }).await.map_err(|e|e.to_string())?
 }
 #[tauri::command]
@@ -155,9 +175,15 @@ pub async fn protect_offline_media(app:AppHandle,account:String,key:String,total
  if !valid(&account)||!valid(&key)||total==0||total>BLOCK*32768{return Err("Invalid offline media".into());}
  tauri::async_runtime::spawn_blocking(move||{
   let _lock=guard().lock().map_err(|_|"Cache lock")?;
-  let dir=root(&app)?.join(&account).join(&key);
+  let dir=media_dir(&app,&account,&key)?;
   if contiguous_prefix(&dir,total,total)!=total{return Err("Offline file incomplete".into());}
-  fs::write(dir.join("offline"),b"1").map_err(|e|e.to_string())
+  fs::write(dir.join("offline"),total.to_string()).map_err(|e|e.to_string())?;
+  let target=offline_root(&app)?.join(&account).join(&key);
+  if dir!=target{
+   fs::create_dir_all(target.parent().ok_or("Invalid offline path")?).map_err(|e|e.to_string())?;
+   fs::rename(&dir,&target).map_err(|e|e.to_string())?;
+  }
+  usage().lock().map_err(|_|"Cache usage")?.remove(&account);Ok(())
  }).await.map_err(|e|e.to_string())?
 }
 #[cfg(test)]
@@ -243,9 +269,9 @@ fn write_block(app:&AppHandle,account:String,key:String,index:u64,budget:u64,kin
   if old==data.len() as u64{if let Some(dir)=p.parent(){mark(dir,&kind,&source);touch(dir);}let _=fs::remove_file(eviction_marker(&root(&app)?.join(&account),&key));return Ok(true);}
   let mut u=usage().lock().map_err(|_|"Cache usage")?;
   let account_dir=root(&app)?.join(&account);
-  let mut used=*u.entry(account.clone()).or_insert_with(||size(&account_dir));
+  let mut used=*u.entry(account.clone()).or_insert_with(||size(&account_dir).saturating_add(offline_root(&app).map(|r|size(&r.join(&account))).unwrap_or(0)));
   if used.saturating_sub(old).saturating_add(data.len() as u64)>budget{
-   used=size(&account_dir);u.insert(account.clone(),used);
+   used=size(&account_dir).saturating_add(size(&offline_root(&app)?.join(&account)));u.insert(account.clone(),used);
    let needed=(data.len() as u64).saturating_sub(old);
    let playback=crate::media_stream::active_cache_key(&account);
    let prefetch=prefetch_pin().lock().map_err(|_|"Cache pin")?.as_ref().filter(|(a,_)|a==&account).map(|(_,k)|k.clone());
@@ -268,7 +294,7 @@ fn write_block(app:&AppHandle,account:String,key:String,index:u64,budget:u64,kin
 #[tauri::command]
 pub async fn media_cache_size(app:AppHandle,account:String)->Result<u64,String>{
  if !valid(&account){return Err("Invalid account".into());}
- tauri::async_runtime::spawn_blocking(move||Ok(size(&root(&app)?.join(account)))).await.map_err(|e|e.to_string())?
+ tauri::async_runtime::spawn_blocking(move||Ok(size(&root(&app)?.join(&account)).saturating_add(size(&offline_root(&app)?.join(&account))))).await.map_err(|e|e.to_string())?
 }
 #[tauri::command]
 pub async fn clear_media_cache(app:AppHandle,account:String)->Result<(),String>{
@@ -277,6 +303,7 @@ pub async fn clear_media_cache(app:AppHandle,account:String)->Result<(),String>{
   let _lock=guard().lock().map_err(|_|"Cache lock")?;
   let p=root(&app)?.join(&account);
   if p.exists(){fs::remove_dir_all(p).map_err(|e|e.to_string())?;}
+  let p=offline_root(&app)?.join(&account);if p.exists(){fs::remove_dir_all(p).map_err(|e|e.to_string())?;}
   usage().lock().map_err(|_|"Cache usage")?.remove(&account);Ok(())
  }).await.map_err(|e|e.to_string())?
 }
