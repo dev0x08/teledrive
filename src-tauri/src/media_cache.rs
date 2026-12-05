@@ -360,7 +360,7 @@ pub async fn read_thumbnail_cache(app:AppHandle,account:String,key:String)->Resu
 }
 #[tauri::command]
 pub async fn write_thumbnail_cache(app:AppHandle,account:String,key:String,data:Vec<u8>,budget:u64)->Result<(),String>{
- if !valid(&key)||data.len()<2||data.len() as u64>BLOCK||data[..2]!=[255,216]||![50,100,250].contains(&(budget/(1024*1024)))||budget%(1024*1024)!=0{return Err("Invalid thumbnail".into());}
+ if !valid(&key)||data.len()<2||data.len() as u64>BLOCK||data[..2]!=[255,216]||![100,250,500,1024].contains(&(budget/(1024*1024)))||budget%(1024*1024)!=0{return Err("Invalid thumbnail".into());}
  let dir=thumb_dir(&app,&account)?;
  tauri::async_runtime::spawn_blocking(move||{
   let _lock=guard().lock().map_err(|_|"Cache lock")?;
@@ -381,7 +381,7 @@ pub async fn clear_thumbnail_cache(app:AppHandle,account:String)->Result<(),Stri
 
 #[tauri::command]
 pub async fn trim_thumbnail_cache(app:AppHandle,account:String,budget:u64)->Result<(),String>{
- if ![50,100,250].contains(&(budget/(1024*1024)))||budget%(1024*1024)!=0{return Err("Invalid thumbnail budget".into());}
+ if ![100,250,500,1024].contains(&(budget/(1024*1024)))||budget%(1024*1024)!=0{return Err("Invalid thumbnail budget".into());}
  let dir=thumb_dir(&app,&account)?;
  tauri::async_runtime::spawn_blocking(move||{
   let _lock=guard().lock().map_err(|_|"Cache lock")?;
