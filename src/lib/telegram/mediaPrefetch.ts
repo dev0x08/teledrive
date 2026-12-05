@@ -129,7 +129,7 @@ export function enqueueMedia(account:string,_source:string,files:TeleFile[],full
  const eligible=files.filter(f=>isPrefetchMedia(f)&&f.size<=mediaBudget(account));
  for(const file of eligible){
   const k=id(file),old=q.jobs[k];
-  q.jobs[k]={...old,file,limit:file.size,next:old?.next??0,done:(old?.next??0)>=file.size,key:old?.key,requested:true,evicted:false,refill:true,paused:false};
+  q.jobs[k]={...old,file,limit:file.size,next:old?.requested?Math.min(old.next,Math.max(0,file.size-1)):0,done:false,key:old?.key,requested:true,evicted:false,refill:true,paused:false};
  }
  q.fullSources=[];save(account,q);clearRetries();setPaused(false);update(account,q);verifyRequested=true;
  if(useAutoDownload.getState().network==="wifi"&&eligible.length)beginLong(account,eligible);
@@ -288,8 +288,8 @@ async function runTick(){
   if(prefix===-1&&!job.refill){const latest=read(account);const current=latest.jobs[id(job.file)];if(current){latest.jobs[id(job.file)]={...current,key,next:0,done:false,evicted:true};save(account,latest);update(account,latest);}return;}
   let start=Math.max(0,prefix);
   const checkpoint=()=>{const latest=read(account),current=latest.jobs[id(job.file)];if(!current)return false;latest.jobs[id(job.file)]={...current,key,next:start,done:start>=current.limit,refill:start>=end?false:current.refill};save(account,latest);update(account,latest);reportLong(job,start);return true;};
+  if(start===total){await invoke("protect_offline_media",{account:cacheAccount(account),key,total});checkpoint();return;}
   if(!checkpoint())return;
-  if(start===total){await invoke("protect_offline_media",{account:cacheAccount(account),key,total});return;}
   const leaseValid=async()=>{if(longBatch&&!await checkLong())return false;return !document.hidden||Boolean(longBatch?.granted)||(backgroundAllowed()&&await invoke<boolean>("media_background_task",{action:"status"}).catch(()=>false));};
   while(start<end&&valid()){
    if(!await leaseValid()){controller.abort();return;}
@@ -313,8 +313,9 @@ async function runTick(){
    if(!valid())return;
    start=Math.min(end,offset+length);
    // Avoid rewriting the whole queue for every 512 KiB block.
+   if(start===end&&end===total)await invoke("protect_offline_media",{account:cacheAccount(account),key,total});
    if((document.hidden||start% (4*1024*1024)===0||start===end)&&!checkpoint())return;
-   if(start===end){if(end===total)await invoke("protect_offline_media",{account:cacheAccount(account),key,total});retryAt.delete(id(job.file));retryDelay.delete(id(job.file));}
+   if(start===end){retryAt.delete(id(job.file));retryDelay.delete(id(job.file));}
   }
  }catch(error){if(valid()){logger.warn("[MediaPrefetch] Job deferred",error);deferJob(id(job.file));endLong();useMediaPrefetch.setState({blocked:true});}}
  finally{backgroundPermit=false;if(leaseStarted)await invoke("media_background_task",{action:"end"}).catch(()=>{});if(pinnedKey)await invoke("pin_media_prefetch",{account:cacheAccount(account),key:pinnedKey,active:false}).catch(()=>{});if(running===controller){running=null;runningFile=null;}if(useAuthStore.getState().phoneNumber===account)useMediaPrefetch.setState({running:false});}
