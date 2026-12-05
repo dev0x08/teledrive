@@ -70,14 +70,14 @@ export default function TelegramMediaPlayer(){
  useEffect(()=>{if(!volumeOpen)return;const dismiss=(event:PointerEvent)=>{if(event.target instanceof Node&&!volumeArea.current?.contains(event.target))setVolumeOpen(false);};const escape=(event:KeyboardEvent)=>{if(event.key==="Escape"){event.stopPropagation();setVolumeOpen(false);}};const hide=()=>{if(document.hidden)setVolumeOpen(false);};document.addEventListener("pointerdown",dismiss);document.addEventListener("keydown",escape);document.addEventListener("visibilitychange",hide);return()=>{document.removeEventListener("pointerdown",dismiss);document.removeEventListener("keydown",escape);document.removeEventListener("visibilitychange",hide);};},[volumeOpen]);
  if(!state.file||locked)return null;
  const toggle=()=>{if(state.nativeToken){void nativeAudioAction(state.nativeToken,"toggle");return;}toggleWeb();};
- const seek=(v:number)=>{v=Math.max(0,Math.min(state.duration||0,v));if(state.nativeToken){void nativeAudioAction(state.nativeToken,"seek",v);return;}if(el.current&&Number.isFinite(v)){const resume=wantsPlay.current;el.current.currentTime=v;if(resume)beginBuffer();}};
+ const seek=(v:number)=>{v=Math.max(0,Math.min(state.duration||0,v));if(state.nativeToken){void nativeAudioAction(state.nativeToken,"seek",v);return;}if(el.current&&Number.isFinite(v)){const resume=wantsPlay.current;el.current.currentTime=v;if(resume){starting.current=false;beginBuffer();}}};
  const volume=(v:number)=>{const n=Math.max(0,Math.min(1,v));if(state.nativeToken){void nativeAudioAction(state.nativeToken,"volume",n);return;}if(el.current){el.current.volume=n;useMediaPlayback.setState({volume:el.current.volume});}};
  const rate=()=>{const rates=[1,1.25,1.5,2,0.75];const r=rates[(rates.indexOf(state.rate)+1)%rates.length];if(state.nativeToken){void nativeAudioAction(state.nativeToken,"rate",r);return;}useMediaPlayback.setState({rate:r});if(el.current)el.current.playbackRate=r;};
  const props={src:state.url??undefined,preload:"auto" as const,muted,onVolumeChange:()=>{if(el.current)useMediaPlayback.setState({volume:el.current.volume});},
-  onPlay:()=>{if(!wantsPlay.current){el.current?.pause();return;}useMediaPlayback.setState({playing:true});},
+  onPlay:()=>{const m=el.current;if(!m)return;if(!wantsPlay.current){m.pause();return;}if(starting.current&&!useMediaPlayback.getState().localComplete&&!enoughBuffer(m.buffered,m.duration,m.currentTime,m.playbackRate)){internalPause.current=true;m.pause();return;}useMediaPlayback.setState({playing:true});},
   onPause:()=>{if(internalPause.current){internalPause.current=false;return;}if(!starting.current){wantsPlay.current=false;useMediaPlayback.setState({playing:false,loading:false});}},
   onEnded:()=>{wantsPlay.current=false;starting.current=false;useMediaPlayback.setState({playing:false,loading:false});},
-  onWaiting:()=>{if(wantsPlay.current)beginBuffer();},
+  onWaiting:()=>{if(wantsPlay.current&&!starting.current)beginBuffer();},
   onSeeking:()=>{if(wantsPlay.current)beginBuffer();},onSeeked:checkBuffer,onProgress:checkBuffer,onCanPlay:checkBuffer,
   onTimeUpdate:()=>{if(el.current)useMediaPlayback.setState({time:el.current.currentTime,buffered:bufferedAhead(el.current.buffered,el.current.currentTime)});},
   onLoadedMetadata:()=>{if(el.current)useMediaPlayback.setState({duration:Number.isFinite(el.current.duration)?el.current.duration:0});checkBuffer();},
