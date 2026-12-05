@@ -11,7 +11,7 @@ import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAppLockStore } from "@/stores/appLockStore";
 import { FilePreviewModal } from "@/components/preview/FilePreviewModal";
-import { emptyCache, emptyScan, channelSource, scanTargets, peekBrowserCache, loadBrowserCache, saveBrowserCache, flushBrowserCache, type BrowserCache, type BrowserScan } from "@/lib/telegram/channelBrowserCache";
+import { emptyCache, emptyScan, reuseChannelScan, channelSource, scanTargets, peekBrowserCache, loadBrowserCache, saveBrowserCache, flushBrowserCache, type BrowserCache, type BrowserScan } from "@/lib/telegram/channelBrowserCache";
 import type { TeleFile } from "@/lib/types";
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex } from "@noble/hashes/utils";
@@ -214,7 +214,8 @@ function ChannelBrowserContent({account}:{account:string}) {
   const scan=async(id:string,reset:boolean)=>{
     if(!id||running.current||useAppLockStore.getState().isLocked||document.hidden)return;
     const token=++generation.current;running.current=true;setBusy(true);setError(null);
-    const valid=()=>alive.current&&generation.current===token&&useAuthStore.getState().phoneNumber===account&&!useAppLockStore.getState().isLocked;
+    const session=useAuthStore.getState().sessionString;
+    const valid=()=>alive.current&&generation.current===token&&useAuthStore.getState().phoneNumber===account&&useAuthStore.getState().sessionString===session&&!useAppLockStore.getState().isLocked;
     if(reset)changePage(0);
     let lastPaint=0;
     let current:BrowserScan=reset?{...emptyScan(),targets:scanTargets(id,cache.current.channels)}:cache.current.scans[id]??emptyScan();
@@ -248,7 +249,8 @@ function ChannelBrowserContent({account}:{account:string}) {
     const old=cache.current.scans[id];
     if(!old?.done||running.current||useAppLockStore.getState().isLocked||document.hidden||(!force&&Date.now()-(old.lastSync??0)<60_000))return;
     const token=++generation.current;running.current=true;setBusy(true);setError(null);
-    const valid=()=>alive.current&&generation.current===token&&useAuthStore.getState().phoneNumber===account&&!useAppLockStore.getState().isLocked;
+    const session=useAuthStore.getState().sessionString;
+    const valid=()=>alive.current&&generation.current===token&&useAuthStore.getState().phoneNumber===account&&useAuthStore.getState().sessionString===session&&!useAppLockStore.getState().isLocked;
     try{
       const client=getClient();if(!client.connected)await client.connect();
       if(!valid())return;
@@ -301,7 +303,7 @@ function ChannelBrowserContent({account}:{account:string}) {
       rememberScroll();generation.current++;running.current=false;setBusy(false);setError(null);setPreview(null);setStatusByEntry({});
       setFilter("all");setQuery("");setFavoritesOnly(false);setChannel(id);
       updateCache({selected:id,filter:"all",query:"",tagFilter:"",duplicates:false});
-      const previous=cache.current.scans[id];restoreScroll.current=true;setPageIndex(previous?.pageIndex??0);showScan(previous??emptyScan());
+      const previous=cache.current.scans[id]??reuseChannelScan(id,cache.current);storeScan(id,previous);restoreScroll.current=true;setPageIndex(previous.pageIndex??0);showScan(previous);
     }
     setLoadRequest(n=>n+1);
   };
