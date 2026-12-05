@@ -17,7 +17,7 @@ import type { TeleFile } from "@/lib/types";
 const BLOCK=512*1024;
 type Request={requestId:string;offset:number;length:number};
 type State={file:TeleFile|null;kind:"audio"|"video";url:string|null;loading:boolean;error:boolean;errorMessage?:string;expanded:boolean;playing:boolean;time:number;duration:number;rate:number;volume:number;toggleRequest:number;nativeToken:string|null};
-const initial:State={file:null,kind:"audio",url:null,loading:false,error:false,expanded:false,playing:false,time:0,duration:0,rate:1,volume:1,toggleRequest:0,nativeToken:null};
+const initial:State={file:null,kind:"audio",url:null,loading:false,error:false,errorMessage:undefined,expanded:false,playing:false,time:0,duration:0,rate:1,volume:1,toggleRequest:0,nativeToken:null};
 export const useMediaPlayback=create<State>(()=>initial);
 let generation=0;
 let active:{token:string;abort:AbortController;account:string;session:string|null;file:TeleFile;native:boolean;diskEnabled:boolean}|null=null;
@@ -72,13 +72,13 @@ export function playMedia(file:TeleFile,verifiedCacheKey?:string){
    const networkGate=createStreamingGate(state.account,file.name,file.size,state.abort.signal);
    const candidate=verifiedCacheKey??lookupPlaybackKey(state.account,file);
    let localKey:string|null=null;
-   if(candidate&&state.diskEnabled&&file.size>0){
+   if(candidate&&state.diskEnabled&&file.size>0&&file.size<=16*1024**3){
     const verified=await invoke<Record<string,number>>("verify_media_cache",{account:cacheAccount(state.account),checkpoints:[{key:candidate,total:file.size,limit:file.size}]}).catch(()=>({} as Record<string,number>));
-    if(verified[candidate]===file.size)localKey=candidate;
+    if(verified[candidate]===file.size){localKey=candidate;try{localStorage.setItem(playbackKeyStorage(state.account,file),candidate);}catch{}}
    }
    if(!valid())return;
    if(!localKey){await networkGate();if(!valid())return;}
-   const resolved=localKey?null:await resolveDownloadSegments(file.channelId,file.messageId,{segments:file.segments});
+   const resolved=localKey?null:await resolveDownloadSegments(file.channelId,file.messageId,{segments:file.segments,beforeMediaRequest:networkGate});
    const total=resolved?resolved.segments.reduce((n,s)=>n+s.size,0):file.size;
    if(!valid())return;
    if(!Number.isSafeInteger(total)||total<=0||resolved?.segments.some(s=>s.size<=0))throw Error("Invalid media length");
