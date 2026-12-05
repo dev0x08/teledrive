@@ -620,7 +620,8 @@
         "recoveryFailed": "Passcode recovery failed",
         "recoveryRequested": "Passcode recovery requested",
         "recoveryCancelled": "Passcode recovery cancelled",
-        "recoveryClockFailed": "Recovery time verification failed"
+        "recoveryClockFailed": "Recovery time verification failed",
+        "vaultPasswordChanged": "Vault password changed"
       },
       "folderAuth": "Authenticate to manage folder privacy",
       "folderDenied": "Protected folder. Unlock or remove protection before continuing.",
@@ -658,7 +659,18 @@
       "cloudVaultIdle": "Encrypted records sync to a separate Telegram channel.",
       "cloudVaultSynced": "Vault synchronized",
       "cloudVaultSyncFailed": "Sync failed. Local data is retained; retry or check your password and channel.",
-      "cloudVaultProgress": "Syncing {{done}}/{{total}} files"
+      "cloudVaultProgress": "Syncing {{done}}/{{total}} files",
+      "vaultSyncShort": "Sync",
+      "vaultLockShort": "Lock",
+      "vaultChangePassword": "Change vault password",
+      "vaultOldPassword": "Current password",
+      "vaultNewPassword": "New password",
+      "vaultSavePassword": "Save password",
+      "vaultPasswordChangeHint": "At least 12 characters. Changes the unlock password, preserves encrypted data. Internet required.",
+      "vaultPasswordNeedsSync": "Sync the vault before changing its password.",
+      "vaultPasswordChanged": "Vault password changed",
+      "vaultPasswordChangeFailed": "Could not change password. Check the current password.",
+      "vaultPasswordRefresh": "Change not confirmed. Connect to the internet and reopen the vault."
     },
     "pinRecovery": {
       "setupHint": "Create a 6- or 8-digit PIN to unlock TeleDrive even when biometrics fail.",
