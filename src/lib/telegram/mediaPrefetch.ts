@@ -326,7 +326,7 @@ async function runTick(){
 export function useMediaPrefetchWorker(){
  useEffect(()=>{
   const refresh=()=>{const account=useAuthStore.getState().phoneNumber;restorePause(account);if(account)update(account);void tick().catch(error=>logger.warn("[OfflineDownload] Retry",error));};
-  const timer=setInterval(()=>{void refreshNetwork();void tick().catch(error=>logger.warn("[OfflineDownload] Retry",error));void pruneIfDue();},1500);
+  const timer=setInterval(()=>{void refreshNetwork();void pruneIfDue().finally(()=>tick().catch(error=>logger.warn("[OfflineDownload] Retry",error))).catch(error=>logger.warn("[OfflineDownload] Maintenance retry",error));},1500);
   const policyWatch=useAutoDownload.subscribe((n,p)=>{if(n.network!==p.network){clearRetries();endLong();running?.abort();refresh();}});
   const a=useAuthStore.subscribe((n,p)=>{if(n.phoneNumber!==p.phoneNumber||n.sessionString!==p.sessionString){endLong();running?.abort();clearRetries();if(volatileQueue?.account!==n.phoneNumber)volatileQueue=null;pauseAccount=null;verifyRequested=true;lastVerified=0;nextVerification=0;useMediaPrefetch.setState(initial);restorePause(n.phoneNumber);refresh();}});
   const b=useAppLockStore.subscribe(n=>{if(n.isLocked&&!(n.lockReason==="background"&&(backgroundPermit||longBatch?.granted))){endLong();running?.abort();}else if(!n.isLocked){verifyRequested=true;void tick().catch(error=>logger.warn("[OfflineDownload] Retry",error));}});
