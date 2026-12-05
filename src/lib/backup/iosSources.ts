@@ -62,3 +62,13 @@ export function hasPendingIOSBackup(phone:string,config:SourceConfig,now=Date.no
 export function shouldRetryIOSBackup(error:string|null|undefined){
  return !!error&&/backup requires wi-fi|backup paused|backup verification interrupted|backup session changed|backup interrupted|client.*(timed out|unreachable)|network|connection|timeout/i.test(error);
 }
+
+export function iosBackupDeviceName(){
+ const key="td-ios-backup-device-v1";
+ let id=localStorage.getItem(key);
+ if(!id||!/^[a-f0-9]{24}$/.test(id)){
+  id=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,"0")).join("");
+  localStorage.setItem(key,id);
+ }
+ return "iPhone-"+id;
+}
