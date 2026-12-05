@@ -12,7 +12,7 @@ import { useRecoveryStore } from "@/stores/recoveryStore";
 import { getSecret, VAULT_KEY_CHANNEL_ID, channelIdKey } from "@/lib/secure/vault";
 import { useAuthStore } from "@/stores/authStore";
 import { Button } from "@/components/ui/button";
-import { OptionMenu } from "@/components/ui/option-menu";
+import { cn } from "@/lib/utils";
 import { getErrorMessage } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -32,7 +32,7 @@ function safeSize(raw: unknown): number {
 }
 
 export default function StorageSection() {
-  const { t } = useTranslation("settings");
+  const { t,i18n } = useTranslation("settings");
   const files = useFileStore((state) => state.files);
   const setFiles = useFileStore((state) => state.setFiles);
   const indexQueueState = useFileStore((state) => state.indexQueueState);
@@ -41,6 +41,9 @@ export default function StorageSection() {
   );
   const phoneNumber = useAuthStore((state) => state.phoneNumber);
   const syncBusy = useSyncStatus((state) => state.busy && state.account === phoneNumber);
+  const syncStatus=useSyncStatus();
+  const lastAutoSyncMs=useUIStore(s=>s.lastAutoSyncMs);
+  const lastSync=syncStatus.account===phoneNumber?syncStatus.lastSuccess:readLastSync(phoneNumber);
   const syncIntervalMs = useUIStore((state) => state.syncIntervalMs);
   const setSyncIntervalMs = useUIStore((state) => state.setSyncIntervalMs);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -155,7 +158,6 @@ export default function StorageSection() {
     {value: 300000, label: t("storage.sync.every5m")},
     {value: 600000, label: t("account.profile.minutes", { count: 10 })},
     {value: 1800000, label: t("account.profile.minutes", { count: 30 })},
-    {value: 0, label: t("storage.sync.manual")},
   ];
   return (
     <div className="max-w-2xl space-y-3 select-none">
@@ -187,14 +189,12 @@ export default function StorageSection() {
             <div className="size-9 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0"><Radio className="size-4"/></div>
             <h3 className="font-semibold text-sm">{t("storage.compact.sync")}</h3>
           </div>
-          <Button variant="outline" size="sm" disabled={busy || syncBusy} onClick={handleSyncNow} className="rounded-xl min-h-9 gap-1.5 shrink-0">
-            <RefreshCw className={isSyncingNow?"size-4 animate-spin":"size-4"}/>{t("storage.sync.syncNow")}
-          </Button>
+          <button type="button" role="switch" aria-label={t("account.profile.autoSync")} aria-checked={syncIntervalMs!==0} disabled={busy} onClick={()=>setSyncIntervalMs(syncIntervalMs===0?lastAutoSyncMs:0)} className={cn("relative w-12 h-7 rounded-full shrink-0",syncIntervalMs!==0?"bg-emerald-500":"bg-muted-foreground/40")}><span className={cn("absolute top-1 left-1 size-5 bg-white rounded-full shadow-sm transition-transform",syncIntervalMs!==0&&"translate-x-5")}/></button>
         </div>
-        <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
-          <span className="text-sm text-muted-foreground">{t("storage.compact.interval")}</span>
-          <OptionMenu label={t("storage.sync.title")} value={String(syncIntervalMs)} options={intervals.map(o=>({value:String(o.value),label:o.label}))} onChange={v=>{const option=intervals.find(o=>String(o.value)===v);if(option)setSyncIntervalMs(option.value);}} className="max-w-[60%]"/>
-        </div>
+        {syncIntervalMs!==0?<div className="border-t border-border pt-3 space-y-2"><p className="text-xs text-muted-foreground">{t("account.profile.cycle")}</p><div role="group" aria-label={t("account.profile.cycle")} className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1">{intervals.map(o=><button key={o.value} type="button" aria-pressed={syncIntervalMs===o.value} onClick={()=>setSyncIntervalMs(o.value)} className={cn("h-[50px] min-w-0 text-center rounded-lg text-xs font-medium",syncIntervalMs===o.value?"bg-background shadow-sm text-primary":"text-muted-foreground")}>{o.label}</button>)}</div></div>:<Button type="button" variant="outline" disabled={busy||syncBusy} onClick={handleSyncNow} className="w-full min-h-11 rounded-xl"><RefreshCw className={isSyncingNow?"size-4 animate-spin":"size-4"}/>{t("storage.sync.syncNow")}</Button>}
+        <div className="border-t border-border pt-3 flex flex-wrap justify-between gap-2 text-xs"><span className="text-muted-foreground">{t("account.profile.lastSync")}</span><span>{lastSync?new Date(lastSync).toLocaleString(i18n.language):t("account.profile.neverSynced")}</span></div>
+        {syncBusy&&<p className="text-xs text-primary">{t("account.syncing")}</p>}
+        {!syncBusy&&syncStatus.account===phoneNumber&&syncStatus.error&&<p className="text-xs text-destructive">{t("account.toasts.syncFailed")}</p>}
       </section>
       <p className="px-2 text-xs text-muted-foreground text-center">{t("storage.compact.limit")}</p>
     </div>
