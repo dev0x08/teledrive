@@ -48,3 +48,17 @@ export async function openIOSBackupLease(paths:string[]){
   };
  }catch(e){await s.call("end").catch(()=>{});throw e;}
 }
+
+type SourceConfig={paths:string[];excludes:string[]};
+function pendingKey(phone:string){return "td-ios-backup-pending:"+cacheAccount(phone);}
+function sourceSignature(config:SourceConfig){return JSON.stringify([[...config.paths].sort(),[...config.excludes].sort()]);}
+export function setPendingIOSBackup(phone:string,config:SourceConfig){
+ localStorage.setItem(pendingKey(phone),JSON.stringify({signature:sourceSignature(config),at:Date.now()}));
+}
+export function clearPendingIOSBackup(phone:string){localStorage.removeItem(pendingKey(phone));}
+export function hasPendingIOSBackup(phone:string,config:SourceConfig,now=Date.now()){
+ try{const raw=JSON.parse(localStorage.getItem(pendingKey(phone))??"null");return raw?.signature===sourceSignature(config)&&Number.isFinite(raw.at)&&now-raw.at>=30000;}catch{return false;}
+}
+export function shouldRetryIOSBackup(error:string|null|undefined){
+ return !!error&&/backup requires wi-fi|backup paused|backup verification interrupted|backup session changed|backup interrupted|client.*(timed out|unreachable)|network|connection|timeout/i.test(error);
+}
