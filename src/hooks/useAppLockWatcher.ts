@@ -55,7 +55,7 @@ export function useAppLockWatcher() {
     const interval = setInterval(() => {
       const elapsed = Date.now() - lastActivityRef.current;
       if (elapsed >= timeoutMs) {
-        lockNow();
+        lockNow("idle");
       }
     }, 5000); // Check every 5 seconds
 
@@ -98,7 +98,7 @@ export function useAppLockWatcher() {
     if (mobile || !enabled || isLocked || !shouldLockOnBlur) return;
 
     const handleBlur = () => {
-      lockNow();
+      lockNow("background");
     };
 
     window.addEventListener("blur", handleBlur);
