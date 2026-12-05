@@ -227,7 +227,13 @@
     "callout": "<strong>Theme Synchronization:</strong> TeleDrive uses Google Drive's curated HSL color tokens across both light (`#F8FAFD`) and dark (`#131314`) surfaces, ensuring high contrast and reduced eye strain."
   },
   "storage": {
-    "streaming": {"title":"Streaming","wifi":"Stream over Wi-Fi","cellular":"Stream over mobile data","warn":"Mobile data warning","hint":"Applies to playback that needs network data. Fully cached files remain available offline."},
+    "streaming": {
+      "title": "Streaming",
+      "wifi": "Stream over Wi-Fi",
+      "cellular": "Stream over mobile data",
+      "warn": "Mobile data warning",
+      "hint": "Applies to playback that needs network data. Fully cached files remain available offline."
+    },
     "title": "Storage",
     "description": "Monitor your Telegram cloud storage space, active files, and trash retention.",
     "totalUsed": "Total Storage Used",
@@ -363,14 +369,14 @@
       "apply": "Apply",
       "download": "Download",
       "largeDownload": "The selected files exceed the displayed cache limit ({{size}}). Increase the limit if you need to keep all files.",
-      "hint": "When full, least recently used media is cleared. Original files and active playback/downloads are protected. Evicted media is fetched again on demand.",
+      "hint": "When full, unused temporary streaming cache is cleared first. Offline downloads are protected.",
       "retention": "Automatically clear cached media",
       "saved": "Saved Messages",
       "channel": "Channels",
       "never": "Never",
       "days_one": "{{count}} day",
       "days_other": "{{count}} days",
-      "retentionHint": "Unused media is cleared after the chosen interval while the app is active.",
+      "retentionHint": "Only temporary cache is removed automatically. Offline downloads are retained.",
       "image": "Images",
       "paused": "Prefetch paused",
       "retrying": "Some files failed; retrying automatically.",
@@ -379,7 +385,8 @@
       "autoOff": "Auto-download disabled on this network",
       "completed": "Downloads complete",
       "noPending": "No pending files",
-      "pauseSaveFailed": "Could not save the pause preference. It applies to the current session only."
+      "pauseSaveFailed": "Could not save the pause preference. It applies to the current session only.",
+      "offlineHint": "Use the download button next to a file in Channels. Offline downloads are excluded from automatic cache cleanup."
     }
   },
   "about": {
