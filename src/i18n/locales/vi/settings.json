@@ -617,7 +617,10 @@
         "timeoutChanged": "Đổi thời gian tự khóa",
         "privacyChanged": "Lá chắn riêng tư",
         "passcodeReset": "Đặt lại mật mã",
-        "recoveryFailed": "Khôi phục mật mã thất bại"
+        "recoveryFailed": "Khôi phục mật mã thất bại",
+        "recoveryRequested": "Yêu cầu khôi phục mật mã",
+        "recoveryCancelled": "Hủy khôi phục mật mã",
+        "recoveryClockFailed": "Không xác minh được thời gian khôi phục"
       },
       "folderAuth": "Xác thực để quản lý khóa thư mục",
       "folderDenied": "Thư mục được bảo vệ. Hãy mở khóa hoặc bỏ bảo vệ trước khi thực hiện.",
@@ -747,7 +750,17 @@
       "waitMinute": "Chờ ít nhất 60 giây trước khi yêu cầu mã mới.",
       "wait": "Thử lại sau {{seconds}} giây.",
       "invalidCode": "Mã không chính xác.",
-      "invalidPassword": "Mật khẩu không chính xác."
+      "invalidPassword": "Mật khẩu không chính xác.",
+      "deviceDelay": "Chờ 24 giờ",
+      "telegramDelay": "OTP: 12 giờ · Có 2FA: ngay",
+      "pending": "Yêu cầu khôi phục đang chờ",
+      "checkTime": "Kiểm tra thời gian",
+      "checkAndVerify": "Xác minh trực tuyến lại",
+      "pendingHint": "Không cần giữ kết nối mạng. Khi đủ thời gian, kết nối lại và chọn phương thức xác thực lần nữa.",
+      "cancelRequest": "Hủy yêu cầu khôi phục",
+      "cancelConfirm": "Hủy toàn bộ yêu cầu đang chờ? Mật mã cũ không thay đổi.",
+      "clockUnavailable": "Không xác minh được thời gian máy chủ. Kiểm tra mạng và ngày giờ tự động rồi thử lại.",
+      "storageUnavailable": "Không thể truy cập dữ liệu khôi phục an toàn. Khóa vẫn được giữ."
     }
   },
   "cache": {
