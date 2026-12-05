@@ -661,6 +661,7 @@ interface EncryptionState {
   ) => Promise<void>;
   unlockWithPassphrase: (passphrase: string, rememberKey?: boolean) => Promise<boolean>;
   lock: () => Promise<void>;
+  restoreAutoKey: (channelId:string, remote:RemoteVaultMetadata) => Promise<boolean>;
   setEncryptNewUploads: (enabled: boolean) => Promise<void>;
   setRememberKey: (remember: boolean) => Promise<void>;
   disableEncryption: () => Promise<void>;
@@ -1099,6 +1100,19 @@ export const useEncryptionStore = create<EncryptionState>((set, get) => ({
     const waiters = pendingUnlockWaiters;
     pendingUnlockWaiters = [];
     for (const w of waiters) w.resolve(candidate);
+    return true;
+  },
+
+  restoreAutoKey: async (channelId,remote) => {
+    const current=get(),cfg=current.config;
+    if(current.activeChannelId!==channelId||cfg?.mode!=="auto"||remote.mode!=="auto"||!remote.accountKeyB64||remote.saltB64!==cfg.saltB64||remote.canaryIvB64!==cfg.canaryIvB64||remote.canaryCtB64!==cfg.canaryCtB64)return false;
+    const key=await importAndVerifyRawKey(remote.accountKeyB64,cfg.canaryIvB64,cfg.canaryCtB64);
+    if(!key||get().activeChannelId!==channelId||get().config!==cfg)return false;
+    const next={...cfg,rememberKey:true};
+    await persistConfig(next,channelId);
+    await saveRawKeyToVault(remote.accountKeyB64,channelId);
+    if(get().activeChannelId!==channelId||get().config!==cfg)return false;
+    set({config:next,rememberKey:true,unlocked:true,masterKey:key,keysBySalt:{...get().keysBySalt,[cfg.saltB64]:key}});
     return true;
   },
 
