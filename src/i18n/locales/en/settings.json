@@ -201,6 +201,20 @@
       "maxExcludes_other": "At most {{count}} exclude patterns.",
       "pickerFailed": "Could not open folder picker",
       "noFolders": "Pick at least one source folder first"
+    },
+    "ios": {
+      "intro": "Back up selected data to Telegram; keep copies when originals are removed from iPhone.",
+      "scopeNotice": "Only authorized photos, videos and chosen folders are backed up, not the whole iPhone. iOS may suspend background work.",
+      "library": "Photo library",
+      "photos": "Back up original photos",
+      "videos": "Back up original videos",
+      "limited": "Only photos and videos granted in iPhone Settings are included.",
+      "permissionDenied": "Photo library access is unavailable. Check TeleDrive permissions in iPhone Settings.",
+      "chooseFolder": "Add source folder",
+      "wifiOnly": "Back up on Wi-Fi only",
+      "encryptionReady": "AES-GCM encryption and SHA-256 verification",
+      "encryptionRequired": "Enable and unlock encryption in TeleDrive before backing up.",
+      "every1h": "Every 1 hour"
     }
   },
   "appearance": {

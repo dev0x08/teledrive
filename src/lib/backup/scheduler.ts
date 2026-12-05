@@ -36,6 +36,10 @@ import { isIndexReady } from "../telegram/indexReadiness";
 import { getBackupScheduleEnabledAt, useLicenseStore } from "@/stores/licenseStore";
 import { useAuthStore } from "@/stores/authStore";
 import { channelIdKey, getSecret } from "../secure/vault";
+import { isIOSBackup,hasPendingIOSBackup } from "./iosSources";
+import { useAppLockStore } from "@/stores/appLockStore";
+import { useEncryptionStore } from "../secure/e2ee";
+import { refreshNetwork } from "../telegram/autoDownloadPolicy";
 import { isWebRuntime } from "../runtime/bridge";
 
 let tickUnlisten: UnlistenFn | null = null;
@@ -173,11 +177,16 @@ export async function checkDueBackup(): Promise<boolean> {
   if (isBackupRunning()) return false;
   const auth = useAuthStore.getState();
   if (!auth.isAuthenticated) return false;
+  if(isIOSBackup()&&(document.hidden||useAppLockStore.getState().isLocked||!useEncryptionStore.getState().masterKey||await refreshNetwork()!=="wifi"))return false;
   const interval =
     useLicenseStore.getState().license?.scheduledBackupIntervalMinutes ?? null;
   const folders = useLicenseStore.getState().backupFolders;
-  if (!interval || interval <= 0 || !folders.paths?.length) return false;
-  if (!isIndexReady()) return false;
+  if(!folders.paths?.length||!isIndexReady())return false;
+  if(isIOSBackup()&&auth.phoneNumber&&hasPendingIOSBackup(auth.phoneNumber,folders)){
+    if(useAuthStore.getState().sessionString!==auth.sessionString||isBackupRunning())return false;
+    await startBackup({triggeredBy:"auto",reason:"catch-up"});return true;
+  }
+  if (!interval || interval <= 0) return false;
   const scheduleEnabledAt = getBackupScheduleEnabledAt();
 
   const channelId = await resolveChannelId();

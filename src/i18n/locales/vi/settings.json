@@ -201,6 +201,20 @@
       "maxExcludes_other": "Tối đa {{count}} mẫu loại trừ.",
       "pickerFailed": "Không thể mở trình chọn thư mục",
       "noFolders": "Hãy chọn ít nhất một thư mục nguồn trước"
+    },
+    "ios": {
+      "intro": "Sao lưu dữ liệu đã chọn vào Telegram, giữ bản sao khi xóa dữ liệu trên iPhone.",
+      "scopeNotice": "Chỉ sao lưu ảnh, video được cấp quyền và thư mục bạn chọn. Không sao lưu toàn bộ iPhone. iOS có thể đình chỉ tác vụ nền.",
+      "library": "Thư viện ảnh",
+      "photos": "Sao lưu ảnh gốc",
+      "videos": "Sao lưu video gốc",
+      "limited": "Chỉ sao lưu những ảnh/video bạn đã cấp quyền trong Cài đặt iPhone.",
+      "permissionDenied": "Chưa có quyền đọc thư viện ảnh. Kiểm tra quyền của TeleDrive trong Cài đặt iPhone.",
+      "chooseFolder": "Thêm thư mục nguồn",
+      "wifiOnly": "Chỉ sao lưu qua Wi-Fi",
+      "encryptionReady": "Mã hóa AES-GCM và xác minh SHA-256",
+      "encryptionRequired": "Cần bật và mở khóa mã hóa trong TeleDrive trước khi sao lưu.",
+      "every1h": "Mỗi 1 giờ"
     }
   },
   "appearance": {

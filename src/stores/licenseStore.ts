@@ -9,6 +9,18 @@
  * persisted in localStorage directly by this store.
  */
 import { create } from 'zustand';
+import { useAuthStore } from "./authStore";
+import { getPlatform } from "@/lib/platform";
+import { isTauriRuntime } from "@/lib/runtime/bridge";
+import { sha256 } from "@noble/hashes/sha256";
+import { bytesToHex } from "@noble/hashes/utils";
+function scopedIOS(){return isTauriRuntime()&&getPlatform()==="ios";}
+function backupKey(base:string){
+ if(!scopedIOS())return base;
+ const account=useAuthStore.getState().phoneNumber;
+ if(!account)return base+":signed-out";
+ return base+":"+bytesToHex(sha256(new TextEncoder().encode(account)));
+}
 
 export type Plan = 'FREE' | 'PRO';
 
@@ -70,9 +82,9 @@ const BACKUP_SCHEDULE_KEY = 'teledrive_backup_schedule';
 const BACKUP_SCHEDULE_ENABLED_AT_KEY = 'teledrive_backup_schedule_enabled_at';
 function loadBackupFolders(): BackupFoldersPayload {
   try {
-    const raw = localStorage.getItem(BACKUP_FOLDERS_KEY);
+    const raw = localStorage.getItem(backupKey(BACKUP_FOLDERS_KEY));
     if (raw) return JSON.parse(raw) as BackupFoldersPayload;
-    if (import.meta.env.DEV) {
+    if (import.meta.env.DEV&&!scopedIOS()) {
       const path = import.meta.env.VITE_TELEDRIVE_DEV_BACKUP_FOLDER?.trim();
       if (path) {
         const folders = { paths: [path], excludes: [] };
@@ -86,13 +98,13 @@ function loadBackupFolders(): BackupFoldersPayload {
 
 function saveBackupFolders(folders: BackupFoldersPayload): void {
   try {
-    localStorage.setItem(BACKUP_FOLDERS_KEY, JSON.stringify(folders));
+    localStorage.setItem(backupKey(BACKUP_FOLDERS_KEY), JSON.stringify(folders));
   } catch { /* ignore */ }
 }
 
 function loadBackupSchedule(): number | null {
   try {
-    const raw = localStorage.getItem(BACKUP_SCHEDULE_KEY);
+    const raw = localStorage.getItem(backupKey(BACKUP_SCHEDULE_KEY));
     if (raw) return JSON.parse(raw);
   } catch { /* ignore */ }
   return null;
@@ -100,18 +112,18 @@ function loadBackupSchedule(): number | null {
 
 function saveBackupSchedule(intervalMinutes: number | null): void {
   try {
-    localStorage.setItem(BACKUP_SCHEDULE_KEY, JSON.stringify(intervalMinutes));
+    localStorage.setItem(backupKey(BACKUP_SCHEDULE_KEY), JSON.stringify(intervalMinutes));
     if (intervalMinutes != null && intervalMinutes > 0) {
-      localStorage.setItem(BACKUP_SCHEDULE_ENABLED_AT_KEY, String(Date.now()));
+      localStorage.setItem(backupKey(BACKUP_SCHEDULE_ENABLED_AT_KEY), String(Date.now()));
     } else {
-      localStorage.removeItem(BACKUP_SCHEDULE_ENABLED_AT_KEY);
+      localStorage.removeItem(backupKey(BACKUP_SCHEDULE_ENABLED_AT_KEY));
     }
   } catch { /* ignore */ }
 }
 
 export function getBackupScheduleEnabledAt(): number | null {
   try {
-    const raw = localStorage.getItem(BACKUP_SCHEDULE_ENABLED_AT_KEY);
+    const raw = localStorage.getItem(backupKey(BACKUP_SCHEDULE_ENABLED_AT_KEY));
     if (!raw) return null;
     const value = Number(raw);
     return Number.isFinite(value) && value > 0 ? value : null;
@@ -145,6 +157,7 @@ export const useLicenseStore = create<LicenseState>((set, _get) => ({
   revokeDeviceById: async () => { /* no-op: backend removed */ },
 
   setProSchedule: async (intervalMinutes) => {
+    if(scopedIOS()&&!useAuthStore.getState().isAuthenticated)throw Error("No backup account");
     saveBackupSchedule(intervalMinutes);
     // Update local license projection so the UI stays in sync
     set((prev) => ({
@@ -155,9 +168,10 @@ export const useLicenseStore = create<LicenseState>((set, _get) => ({
   },
 
   setProBackupFolders: async (folders) => {
+    if(scopedIOS()&&!useAuthStore.getState().isAuthenticated)throw Error("No backup account");
     if (!Array.isArray(folders.paths) || !Array.isArray(folders.excludes)) return;
     const next: BackupFoldersPayload = {
-      paths: folders.paths.filter((p) => typeof p === 'string' && p.length > 0).slice(0, 10),
+      paths: folders.paths.filter((p) => typeof p === 'string' && p.length > 0).slice(0, scopedIOS()?7:10),
       excludes: folders.excludes.filter((p) => typeof p === 'string' && p.length > 0).slice(0, 30),
     };
     saveBackupFolders(next);
@@ -184,3 +198,8 @@ export function __resetLicenseStoreForTests(): void {
     localStorage.removeItem('teledrive_backup_schedule_enabled_at');
   } catch { /* ignore */ }
 }
+
+useAuthStore.subscribe((next,prev)=>{
+ if(!scopedIOS()||(next.phoneNumber===prev.phoneNumber&&next.sessionString===prev.sessionString))return;
+ useLicenseStore.setState(state=>({backupFolders:next.isAuthenticated?loadBackupFolders():{paths:[],excludes:[]},license:state.license?{...state.license,scheduledBackupIntervalMinutes:next.isAuthenticated?loadBackupSchedule():null}:null}));
+});

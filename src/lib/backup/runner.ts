@@ -36,6 +36,11 @@
  */
 
 import { invoke } from "@tauri-apps/api/core";
+import { isIOSBackup,isPhotoResource,openIOSBackupLease,requireBackupWifi,shouldRetryIOSBackup,iosBackupDeviceName,type IOSBackupLease } from "./iosSources";
+import { documentFingerprint,mediaMatches,verifyOriginalChunks,type VerifiedMedia } from "./backupVerification";
+import { useEncryptionStore } from "../secure/e2ee";
+import { pathMatchesExclude } from "./sourceFolders";
+import { useAppLockStore } from "@/stores/appLockStore";
 import { logger } from "@/lib/logger";
 import {
   isHashedUploadResult,
@@ -242,7 +247,7 @@ async function resolveChannelId(): Promise<string | null> {
  */
 export function buildDeviceFolder(): string {
   const os = detectOS();
-  const name = getDeviceName();
+  const name = isIOSBackup()?iosBackupDeviceName():getDeviceName();
   const segment = sanitizeFolderSegment(`${name} (${os})`);
   return `/TeleDrive Backups/${segment}`;
 }
@@ -265,16 +270,28 @@ export function buildDeviceFolder(): string {
  */
 export async function runBackup(opts: RunBackupOptions): Promise<BackupRunResult> {
   const release = await backupMutex.acquire();
-  await acquireWakeLock();
+  let lease:IOSBackupLease|undefined;
+  const ios=isIOSBackup();const controller=new AbortController();
+  const abort=()=>controller.abort();const auth=useAuthStore.getState();
+  const stopAuth=ios?useAuthStore.subscribe(n=>{if(n.phoneNumber!==auth.phoneNumber||n.sessionString!==auth.sessionString||!n.isAuthenticated)abort();}):()=>{};
+  const stopLock=ios?useAppLockStore.subscribe(n=>{if(n.isLocked)abort();}):()=>{};
+  opts.signal?.addEventListener("abort",abort,{once:true});if(opts.signal?.aborted)abort();
   try {
-    return await runBackupInner(opts);
+    await acquireWakeLock();
+    if(ios){
+      if(controller.signal.aborted)throw Error("Backup cancelled");
+      const encryption=useEncryptionStore.getState();
+      if(!encryption.configured||!encryption.masterKey||!encryption.config)throw Error(i18n.t("settings:backup.ios.encryptionRequired"));
+      lease=await openIOSBackupLease(useLicenseStore.getState().backupFolders.paths);
+    }
+    return await runBackupInner(ios?{...opts,signal:controller.signal}:opts,lease);
   } finally {
-    await releaseWakeLock();
-    release();
+    stopAuth();stopLock();opts.signal?.removeEventListener("abort",abort);
+    try{await lease?.close();}finally{await releaseWakeLock();release();}
   }
 }
 
-async function runBackupInner(opts: RunBackupOptions): Promise<BackupRunResult> {
+async function runBackupInner(opts: RunBackupOptions,lease?:IOSBackupLease): Promise<BackupRunResult> {
   const startedAt = Date.now();
   const folders = useLicenseStore.getState().backupFolders ?? { paths: [], excludes: [] };
 
@@ -343,6 +360,7 @@ async function runBackupInner(opts: RunBackupOptions): Promise<BackupRunResult> 
 
   useBackupProgressStore.getState().setWalking();
   const walk = await walkSourceFolders(folders, { signal: opts.signal });
+  if(lease){walk.files.push(...lease.files.filter(f=>!pathMatchesExclude(f.relPath,folders.excludes).matches));if(!lease.valid())throw Error("Backup account changed");}
   void logVaultState(`BACKUP_WALK_DONE files=${walk.files.length} complete=${walk.complete}`);
   if (opts.signal?.aborted || walk.cancelled) {
     return {
@@ -388,6 +406,15 @@ async function runBackupInner(opts: RunBackupOptions): Promise<BackupRunResult> 
     return live;
   };
 
+  const fetchMedia=async(ids:number[]):Promise<VerifiedMedia>=>{
+    const result:VerifiedMedia={};const client=getClient();const unique=[...new Set(ids)];
+    for(let i=0;i<unique.length;i+=100){
+      if(lease){if(!lease.valid()||opts.signal?.aborted)throw Error("Backup interrupted");await requireBackupWifi();}
+      const messages=await client.getMessages(channelId,{ids:unique.slice(i,i+100)});
+      for(const m of messages??[]){const row=m as {id?:unknown;media?:unknown};const fingerprint=documentFingerprint(row.media);if(fingerprint&&Number(row.id)>0)result[String(row.id)]=fingerprint;}
+    }
+    return result;
+  };
   let manifest: BackupManifestV2 = await ensureManifest(channelId, verifyMessageIds);
   if (isManifestCorrupt(channelId)) {
     return {
@@ -403,7 +430,7 @@ async function runBackupInner(opts: RunBackupOptions): Promise<BackupRunResult> 
   if (!manifest.deviceName) {
     manifest = {
       ...manifest,
-      deviceName: getDeviceName(),
+      deviceName: lease?iosBackupDeviceName():getDeviceName(),
       deviceOs: detectOS(),
     };
   }
@@ -413,9 +440,31 @@ async function runBackupInner(opts: RunBackupOptions): Promise<BackupRunResult> 
   if (manifest.deviceRoot !== deviceRoot) manifest = { ...manifest, deviceRoot };
 
   const hashSizeCap = opts.hashSizeCapBytes ?? DEFAULT_HASH_SIZE_CAP_BYTES;
-  const diff = diffAgainstManifest(manifest, walk.files, opts.changedPaths);
+  // PhotoKit does not expose a public original byte-size API. Reuse a known
+  // size only when the resource identity and modification date still match.
+  if(lease)for(const file of walk.files){
+    const prior=manifest.entries[file.absPath];
+    if(isPhotoResource(file.absPath)&&prior?.enc&&prior.hash&&prior.verifiedAt&&prior.verifiedMedia&&prior.mtimeMs===file.mtimeMs)file.size=prior.size;
+  }
+  const changed=lease?new Set([...(opts.changedPaths??[]),...walk.files.filter(f=>!manifest.entries[f.absPath]?.enc||!manifest.entries[f.absPath]?.hash||!manifest.entries[f.absPath]?.verifiedAt||!manifest.entries[f.absPath]?.verifiedMedia).map(f=>f.absPath)]):opts.changedPaths;
+  const diff = diffAgainstManifest(manifest, walk.files, changed);
+  if(lease){
+    // Do not treat an unavailable Telegram copy as a successful deduplication.
+    for(let i=0;i<diff.unchanged.length;){
+      const batch=diff.unchanged.slice(i,i+100);
+      const ids=batch.flatMap(x=>[x.entry.messageId,...(x.entry.segments??[]).map(p=>p.messageId)]);
+      const found=await fetchMedia(ids);
+      const missing=batch.filter(x=>!mediaMatches(x.entry.verifiedMedia,[x.entry.messageId,...(x.entry.segments??[]).map(p=>p.messageId)],found));
+      if(missing.length){
+        const bad=new Set(missing.map(x=>x.absPath));
+        diff.toUpload.push(...walk.files.filter(f=>bad.has(f.absPath)));
+        diff.unchanged=diff.unchanged.filter(x=>!bad.has(x.absPath));
+      }
+      i+=batch.length-missing.length;
+    }
+  }
   const moveCandidates = new Map<string, typeof diff.missing>();
-  if (walkHealthy) {
+  if (walkHealthy && !lease) {
     for (const item of diff.missing) {
       if (!item.entry.hash || !pickSourceRoot(item.absPath, folders.paths)) continue;
       const key = moveCandidateKey(item.absPath, item.entry.size);
@@ -606,8 +655,22 @@ async function runBackupInner(opts: RunBackupOptions): Promise<BackupRunResult> 
     }
 
     const prior = manifest.entries[file.absPath];
+    let staged:string|undefined;
+    let localPath=file.absPath;let sourceHash:string|undefined;
+    try{
+      if(lease){
+        if(!lease.valid()||opts.signal?.aborted)throw Error("Backup session changed");
+        await requireBackupWifi();
+        const resource=await lease.materialize(file);staged=resource.path;localPath=resource.path;file.size=resource.size;
+        sourceHash=await hashLocalFile(localPath);
+        if(prior?.enc&&prior.hash===sourceHash&&prior.verifiedAt){
+          const ids=[prior.messageId,...(prior.segments??[]).map(p=>p.messageId)];
+          const found=await fetchMedia(ids);
+          if(mediaMatches(prior.verifiedMedia,ids,found)){const touched=updateEntryStats(prior,file);await appendManifestEntry(channelId,manifest.generation,file.absPath,touched);manifest.entries[file.absPath]=touched;filesSkipped++;continue;}
+        }
+      }
 
-    if (prior?.hash && file.size <= hashSizeCap) {
+    if (!lease && prior?.hash && file.size <= hashSizeCap) {
       try {
         const localHash = await hashLocalFile(file.absPath);
         if (localHash === prior.hash) {
@@ -636,7 +699,7 @@ async function runBackupInner(opts: RunBackupOptions): Promise<BackupRunResult> 
       }
     }
 
-    if (!prior) {
+    if (!lease && !prior) {
       const adopted = await adoptExistingUpload(
         channelId,
         target.folderPath,
@@ -669,22 +732,24 @@ async function runBackupInner(opts: RunBackupOptions): Promise<BackupRunResult> 
     if (file.size === 0) {
       // Empty files cannot be transferred over Telegram MTProto document uploads.
       // Skip safely to avoid infinite retry loops.
-      filesSkipped++;
+      if(lease){filesFailed++;firstError??="Telegram cannot store an empty file";}else filesSkipped++;
       continue;
     }
 
-    const hashUpload = file.size <= hashSizeCap;
+    const hashUpload = Boolean(lease)||file.size <= hashSizeCap;
     try {
       opts.onProgress?.({
         uploaded: i,
         total: totalToUpload,
         currentFile: target.fileName,
       });
+      const encryption=lease?useEncryptionStore.getState():null;
+      if(lease&&(!lease.valid()||!encryption?.masterKey||!encryption.config||encryption.activeChannelId!==channelId))throw Error(i18n.t("settings:backup.ios.encryptionRequired"));
       const upload = await uploadFileToTelegram(
         channelId,
         target.fileName,
         file.size,
-        file.absPath,
+        localPath,
         target.folderPath,
         (sent, total) => useBackupProgressStore.getState().setTransfer(sent, total),
         (e) => {
@@ -697,7 +762,7 @@ async function runBackupInner(opts: RunBackupOptions): Promise<BackupRunResult> 
         },
         hashUpload,
         undefined,
-        { checkpointKey: buildUploadCheckpointKey({
+        { ...(lease?{waitUntilReady:async()=>{if(opts.signal?.aborted||!lease.valid()||useEncryptionStore.getState().masterKey!==encryption?.masterKey)throw Error("Backup paused: session or encryption changed");await requireBackupWifi();}}:{}), ...(encryption?.masterKey&&encryption.config?{encryptionKey:encryption.masterKey,encryptionSaltB64:encryption.config.saltB64}:{}), checkpointKey: buildUploadCheckpointKey({
           channelId,
           folderPath: target.folderPath,
           name: target.fileName,
@@ -709,6 +774,7 @@ async function runBackupInner(opts: RunBackupOptions): Promise<BackupRunResult> 
       const message = wrapped ? wrapped.message : upload;
       const contentHash = wrapped?.hash ?? null;
       const segments = wrapped?.segments;
+      const enc=wrapped?.enc;
       const messageId = Number((message as { id?: unknown })?.id);
       if (!Number.isFinite(messageId) || messageId <= 0) {
         throw new Error(
@@ -716,6 +782,21 @@ async function runBackupInner(opts: RunBackupOptions): Promise<BackupRunResult> 
         );
       }
 
+      let verifiedMedia:VerifiedMedia|undefined;
+      if(lease){
+        if(!lease.valid()||opts.signal?.aborted)throw Error("Backup session changed");
+        if(!enc||!contentHash||contentHash!==sourceHash)throw Error("Backup source hash mismatch");
+        const ids=[messageId,...(segments??[]).map(p=>p.messageId)];
+        const verified=await verifyMessageIds(ids);
+        if(ids.some(id=>!verified.has(id)))throw Error("Telegram backup verification failed");
+        const {resolveDownloadSegments,iterateTelegramPlainChunks}=await import("../telegram/downloader");
+        const gate=async()=>{if(opts.signal?.aborted||!lease.valid()||useEncryptionStore.getState().masterKey!==encryption?.masterKey)throw Error("Backup verification interrupted");await requireBackupWifi();};
+        const remote=await resolveDownloadSegments(channelId,messageId,{segments,enc,plainSize:file.size,beforeMediaRequest:gate});
+        await verifyOriginalChunks(iterateTelegramPlainChunks({peer:remote.peer,segments:remote.segments,enc,encryptionKey:encryption?.masterKey,signal:opts.signal,beforeMediaRequest:gate}),file.size,contentHash);
+        verifiedMedia={};for(const seg of remote.segments){const fp=documentFingerprint(seg.media);if(!fp)throw Error("Telegram document identity unavailable");verifiedMedia[String(seg.messageId)]=fp;}
+        if(!mediaMatches(verifiedMedia,ids,await fetchMedia(ids)))throw Error("Telegram document changed during verification");
+        await gate();
+      }
       const { versions, previousMessageIds } = retireVersions(prior, messageId);
       const entry: ManifestEntryV2 = {
         mtimeMs: file.mtimeMs,
@@ -725,6 +806,8 @@ async function runBackupInner(opts: RunBackupOptions): Promise<BackupRunResult> 
         uploadedAt: new Date().toISOString(),
         ...(contentHash ? { hash: contentHash } : {}),
         ...(segments ? { segments } : {}),
+        ...(enc ? { enc } : {}),
+        ...(lease ? {verifiedAt:Date.now(),verifiedMedia}:{}),
         ...(previousMessageIds.length > 0 ? { previousMessageIds } : {}),
         ...(versions.length > 0 ? { versions } : {}),
       };
@@ -751,6 +834,7 @@ async function runBackupInner(opts: RunBackupOptions): Promise<BackupRunResult> 
         uploadedAt: Date.now(),
         ...(contentHash ? { hash: contentHash } : {}),
         ...(segments ? { segments } : {}),
+        ...(enc ? { enc } : {}),
         starred: false,
         trashed: false,
       };
@@ -819,6 +903,7 @@ async function runBackupInner(opts: RunBackupOptions): Promise<BackupRunResult> 
         total: totalToUpload,
         currentFile: target.fileName,
       });
+      if(lease&&shouldRetryIOSBackup(msg)){filesFailed+=totalToUpload-i-1;break;}
       if (isHardError(err)) {
         filesFailed += totalToUpload - i - 1;
         firstError ??= i18n.t("messages:backup.errors.sessionExpired");
@@ -832,6 +917,9 @@ async function runBackupInner(opts: RunBackupOptions): Promise<BackupRunResult> 
         break;
       }
     }
+    }catch(err){filesFailed++;firstError??=err instanceof Error?err.message:String(err);if(opts.signal?.aborted||(lease&&(!lease.valid()||shouldRetryIOSBackup(String(err)))))break;}
+    finally{if(staged&&lease)await lease.release(staged).catch(e=>logger.warn("[backup] staged cleanup failed",e));}
+
   }
 
   const cancelled = Boolean(opts.signal?.aborted);
@@ -854,13 +942,15 @@ async function runBackupInner(opts: RunBackupOptions): Promise<BackupRunResult> 
   }
 
   const finishedAt = Date.now();
+  if(lease&&!lease.valid())throw Error("Backup account changed before index save");
   const flush = await flushBackupIndexSave(channelId);
   if (!flush.ok && status !== "cancelled") {
     status = filesUploaded > 0 ? "partial" : "failed";
     firstError ??= flush.error ?? i18n.t("messages:indexLoad.changesPaused");
   }
+  if(lease&&status==="success"&&filesUploaded+filesSkipped!==walk.files.length){status="partial";firstError??="Backup did not account for every selected resource";}
   const lastSuccessAt =
-    flush.ok && !indexPaused && (status === "success" || status === "partial")
+    flush.ok && !indexPaused && (status === "success" || (!lease&&status === "partial"))
       ? finishedAt
       : manifest.lastSuccessAt;
   manifest = {
@@ -879,13 +969,14 @@ async function runBackupInner(opts: RunBackupOptions): Promise<BackupRunResult> 
     manifest.generation = await saveManifest(channelId, manifest);
   } catch (err) {
     logger.warn("[backup.runner] manifest save failed:", err);
+    if(lease&&status!=="cancelled"){status="failed";firstError??=String(err);}
   }
 
-  if (flush.ok && status !== "cancelled") {
+  if (!lease && flush.ok && status !== "cancelled") {
     await sweepGarbage(channelId, manifest);
   }
 
-  if (lastSuccessAt) {
+  if (lastSuccessAt&&(!lease||status==="success")) {
     useFileStore.getState().setLastBackupAt(lastSuccessAt);
   }
 
@@ -1049,6 +1140,7 @@ async function adoptExistingUpload(
     uploadedAt: new Date(match.uploadedAt).toISOString(),
     ...(match.hash ? { hash: match.hash } : {}),
     ...(match.segments ? { segments: match.segments } : {}),
+    ...(match.enc ? {enc:match.enc}:{}),
   };
 }
 
@@ -1068,6 +1160,7 @@ export function retireVersions(
       uploadedAt: prior.uploadedAt,
       ...(prior.hash ? { hash: prior.hash } : {}),
       ...(prior.segments ? { segments: prior.segments } : {}),
+      ...(prior.enc ? {enc:prior.enc}:{}),
     },
     ...(prior.versions ?? []),
   ].filter(
