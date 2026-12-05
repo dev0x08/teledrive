@@ -74,13 +74,29 @@ pub async fn media_cache_breakdown(app:AppHandle,account:String)->Result<CacheBr
  }).await.map_err(|e|e.to_string())?
 }
 #[derive(serde::Serialize)]
-pub struct CacheGroups{temporary:u64,offline:u64}
+pub struct CacheGroups{temporary:u64,offline:u64,offline_keys:Vec<String>}
 #[tauri::command]
 pub async fn media_cache_groups(app:AppHandle,account:String)->Result<CacheGroups,String>{
  tauri::async_runtime::spawn_blocking(move||{
   let _lock=guard().lock().map_err(|_|"Cache lock")?;
-  let mut result=CacheGroups{temporary:0,offline:0};
-  for (_,dir) in entries(&app,&account)?{let n=block_bytes(&dir);if dir.join("offline").is_file(){result.offline+=n;}else{result.temporary+=n;}}
+  let mut result=CacheGroups{temporary:0,offline:0,offline_keys:Vec::new()};
+  let persistent=offline_root(&app)?.join(&account);
+  for (key,dir) in entries(&app,&account)?{
+   let n=block_bytes(&dir);
+   if dir.join("offline").is_file(){
+    result.offline+=n;
+    // Legacy pinned downloads used a one-byte marker. Verify every block
+    // before migrating; never delete or overwrite the original on failure.
+    if n>0&&n<=BLOCK*32768&&contiguous_prefix(&dir,n,n)==n{
+     let target=persistent.join(&key);
+     if dir!=target&&!target.exists(){
+      fs::create_dir_all(&persistent).map_err(|e|e.to_string())?;
+      fs::rename(&dir,&target).map_err(|e|e.to_string())?;
+     }
+     result.offline_keys.push(key);
+    }
+   }else{result.temporary+=n;}
+  }
   Ok(result)
  }).await.map_err(|e|e.to_string())?
 }
@@ -303,7 +319,6 @@ pub async fn clear_media_cache(app:AppHandle,account:String)->Result<(),String>{
   let _lock=guard().lock().map_err(|_|"Cache lock")?;
   let p=root(&app)?.join(&account);
   if p.exists(){fs::remove_dir_all(p).map_err(|e|e.to_string())?;}
-  let p=offline_root(&app)?.join(&account);if p.exists(){fs::remove_dir_all(p).map_err(|e|e.to_string())?;}
   usage().lock().map_err(|_|"Cache usage")?.remove(&account);Ok(())
  }).await.map_err(|e|e.to_string())?
 }
