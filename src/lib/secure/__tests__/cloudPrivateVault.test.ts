@@ -93,7 +93,8 @@ it("updates only the authoritative config message and verifies read-back without
  vi.mocked(getClient).mockReturnValue({getEntity:async()=>channel,async *iterMessages(){yield {id:10,message:caption};},editMessage:edit,deleteMessages:remove} as unknown as ReturnType<typeof getClient>);
  const vault={...cfg,revision:0,items:[],cloudChannel:"-1001234"};
  await updateCloudVaultPassword(vault,next,key,()=>{});
- expect(edit).toHaveBeenCalledWith("-1001234",{message:10,text:"tdv1:config:"+JSON.stringify(next)});
+ expect(edit).toHaveBeenCalledWith("-1001234",{message:10,text:expect.stringMatching(/^tdv1:config:/)});
+ expect(JSON.parse(caption.slice("tdv1:config:".length))).toEqual(next);
  expect(remove).not.toHaveBeenCalled();
  await expect(updateCloudVaultPassword(vault,next,key,()=>{})).rejects.toThrow("Cloud vault changed");
 });
