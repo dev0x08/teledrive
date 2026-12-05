@@ -629,6 +629,8 @@
     "description": "Manage copies of images, audio and videos downloaded to this device. Clearing the cache does not delete original files on Telegram."
   },
   "compactSettings": {
+    "biometrics": "Biometrics",
+    "passcode": "Passcode",
     "theme": {
       "light": "Light",
       "dark": "Dark",
