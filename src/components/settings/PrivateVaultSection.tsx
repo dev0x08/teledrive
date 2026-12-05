@@ -3,15 +3,17 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { createVaultDeleteConfirmation, type VaultDeleteTicket } from "@/lib/secure/vaultDeleteConfirmation";
-import { ShieldCheck, LockKeyhole, UnlockKeyhole, Eye, EyeOff, Plus, File, Image, Film, Music, Download, Trash2, Loader2, Info, FolderLock, CloudUpload } from "lucide-react";
+import { ShieldCheck, LockKeyhole, UnlockKeyhole, Eye, EyeOff, Plus, File, Image, Film, Music, Download, Trash2, Loader2, Info, FolderLock, RefreshCw, Settings2 } from "lucide-react";
 import { useAuthStore } from "@/stores/authStore";
 import { useAppLockStore } from "@/stores/appLockStore";
-import { derivePasscodeKey, createCanary, verifyCanary, bytesToBase64, base64ToBytes } from "@/lib/secure/appLock";
+import { derivePasscodeKey, createCanary, bytesToBase64, base64ToBytes } from "@/lib/secure/appLock";
 import { loadPrivateVault, readPrivateBody, savePrivateVault, type PrivateVaultEntry, type PrivateVaultMeta } from "@/lib/secure/privateVaultStorage";
-import { discoverCloudVault, syncCloudVault, makeVaultTombstone } from "@/lib/secure/cloudPrivateVault";
+import { discoverCloudVault, syncCloudVault, makeVaultTombstone, readCloudVaultConfig, updateCloudVaultPassword } from "@/lib/secure/cloudPrivateVault";
 import { saveBinaryFile } from "@/lib/storage/safeFileWriter";
 import { isWebRuntime, triggerBrowserBlobDownload } from "@/lib/runtime/bridge";
 import { toast } from "sonner";
+import { changeVaultPassword,unlockVaultPassword,sameVaultContentKey,sameVaultPasswordConfig } from "@/lib/secure/privateVaultPassword";
+import { recordSecurityEvent } from "@/lib/secure/securityHistory";
 
 const strict=(bytes:Uint8Array):Uint8Array<ArrayBuffer>=>new Uint8Array(bytes);
 const random=(n:number):Uint8Array<ArrayBuffer>=>crypto.getRandomValues(new Uint8Array(n));
@@ -37,6 +39,10 @@ export default function PrivateVaultSection(){
  const [confirm,setConfirm]=useState("");
  const [showPassword,setShowPassword]=useState(false);
  const [showInfo,setShowInfo]=useState(false);
+ const [changing,setChanging]=useState(false),[oldPassword,setOldPassword]=useState(""),[newPassword,setNewPassword]=useState(""),[newConfirm,setNewConfirm]=useState("");
+ const [changeError,setChangeError]=useState("");
+ const changePending=useRef(false);
+ const closeChange=()=>{setChanging(false);setOldPassword("");setNewPassword("");setNewConfirm("");setChangeError("");};
  const picker=useRef<HTMLInputElement>(null);
  const [busy,setBusy]=useState(false);
  const [broken,setBroken]=useState(false);
@@ -50,7 +56,7 @@ export default function PrivateVaultSection(){
  const deleting=useRef(false);
  const cancelButton=useRef<HTMLButtonElement>(null);
  const cancelDelete=()=>{confirmation.current.cancel();setPendingDelete(null);};
- const lock=()=>{cancelDelete();generation.current++;setKey(null);setPassword("");setConfirm("");setShowPassword(false);setShowInfo(false);setNames({});};
+ const lock=()=>{closeChange();cancelDelete();generation.current++;setKey(null);setPassword("");setConfirm("");setShowPassword(false);setShowInfo(false);setNames({});};
  useEffect(()=>{
   lock();setLoadedAccount(null);setVault(null);setBroken(false);setBusy(false);setRemoteSeed(false);setCloudState("idle");
   let alive=true;
@@ -88,26 +94,21 @@ export default function PrivateVaultSection(){
   const token=++generation.current;setBusy(true);
   try{
    let current=vault;
-   const salt=vault?base64ToBytes(vault.salt):random(32);
-   let k=await derivePasscodeKey(password,salt,600000);
-   if(vault&&!remoteSeed&&!vault.cloudChannel&&!vault.items.length&&!Object.keys(vault.tombstones??{}).length){
-    // An empty device that lost cloud initialization can adopt the winning
-    // configuration after the user unlocks it with the cloud password.
-    const remote=await discoverCloudVault(()=>{if(token!==generation.current)throw Error("Vault locked");}).catch(()=>null);
-    if(token!==generation.current)return;
-    if(remote&&(remote.salt!==vault.salt||remote.ivB64!==vault.ivB64||remote.ciphertextB64!==vault.ciphertextB64)){
-     const remoteKey=await derivePasscodeKey(password,base64ToBytes(remote.salt),600000);
-     if(await verifyCanary(remoteKey,remote.ivB64,remote.ciphertextB64)){
-      if(token!==generation.current)return;
-      current={...vault,...remote,revision:vault.revision+1};
-      await savePrivateVault(account,current,vault.revision);
-      if(token!==generation.current)return;
-      setVault(current);k=remoteKey;
-     }
+   const check=()=>{if(token!==generation.current||useAuthStore.getState().phoneNumber!==account||useAppLockStore.getState().isLocked||document.hidden)throw Error("Vault locked");};
+   if(current&&!remoteSeed){
+    let remote=null;
+    try{remote=current.cloudChannel?await readCloudVaultConfig(current.cloudChannel,check):await discoverCloudVault(check);}catch{/* Offline unlock uses last locally known configuration. */}
+    check();
+    if(remote&&!sameVaultPasswordConfig(remote,current)){
+     if(!sameVaultContentKey(remote,current)&&(current.items.length||current.cloudChannel||Object.keys(current.tombstones??{}).length))throw Error("Cloud vault differs from local vault");
+     await unlockVaultPassword(password,remote);check();
+     const updated={...current,...remote,wrappedKey:remote.wrappedKey,wrapIv:remote.wrapIv,revision:current.revision+1};
+     await savePrivateVault(account,updated,current.revision);check();setVault(updated);current=updated;
     }
    }
+   const salt=current?base64ToBytes(current.salt):random(32);
+   const k=current?await unlockVaultPassword(password,current):await derivePasscodeKey(password,salt,600000);
    if(current){
-    if(!await verifyCanary(k,current.ivB64,current.ciphertextB64))throw Error("Incorrect password");
     const next:Record<string,string>={};
     for(const f of current.items){
      if(token!==generation.current)return;
@@ -190,6 +191,24 @@ export default function PrivateVaultSection(){
   }catch{toast.error(t("security.advanced.vaultError"));}
   finally{deleting.current=false;setBusy(false);}
  };
+ const changePassword=async()=>{
+  if(changePending.current||busy||!account||!vault?.cloudChannel||!key||locked||document.hidden||newPassword.length<12||newPassword!==newConfirm||oldPassword===newPassword)return;
+  const token=generation.current,session=useAuthStore.getState().sessionString;
+  const check=()=>{if(token!==generation.current||document.hidden||useAppLockStore.getState().isLocked||useAuthStore.getState().phoneNumber!==account||useAuthStore.getState().sessionString!==session)throw Error("Vault locked");};
+  changePending.current=true;setBusy(true);setChangeError("");
+  let updatingCloud=false;
+  try{
+   check();const cfg=await changeVaultPassword(oldPassword,newPassword,vault);check();
+   updatingCloud=true;
+   await updateCloudVaultPassword(vault,cfg,key,check);check();
+   const next={...vault,...cfg,revision:vault.revision+1};
+   await savePrivateVault(account,next,vault.revision);check();
+   setVault(next);setCloudState("synced");recordSecurityEvent(account,"vaultPasswordChanged");lock();toast.success(t("security.advanced.vaultPasswordChanged"));
+  }catch{
+   if(updatingCloud){lock();toast.error(t("security.advanced.vaultPasswordRefresh"));}
+   else if(token===generation.current)setChangeError(t("security.advanced.vaultPasswordChangeFailed"));
+  }finally{changePending.current=false;setBusy(false);}
+ };
  const tr=(key:string)=>t("security.advanced."+key);
  const ready=loadedAccount===account&&Boolean(account)&&!broken;
  const unlocked=ready&&Boolean(key)&&!locked;
@@ -229,11 +248,14 @@ export default function PrivateVaultSection(){
     <div className="flex items-center gap-3">
      <div className="size-11 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0"><ShieldCheck className="size-6"/></div>
      <div className="min-w-0 flex-1"><p className="font-semibold text-sm">{tr("vaultUnlockedTitle")}</p><p className="text-xs text-muted-foreground">{t("security.advanced.vaultFileCount",{count:vault?.items.length??0})} · AES-256-GCM</p></div>
-     <Button variant="outline" size="icon" className="rounded-xl size-10 shrink-0" aria-label={tr("vaultLock")} title={tr("vaultLock")} onClick={lock}><LockKeyhole className="size-5"/></Button>
+     <Button type="button" variant="ghost" size="icon" disabled={busy} className="rounded-xl size-10 shrink-0" aria-label={tr("vaultChangePassword")} title={tr("vaultChangePassword")} onClick={()=>setChanging(true)}><Settings2 className="size-5"/></Button>
     </div>
     <input ref={picker} className="sr-only" tabIndex={-1} type="file" disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f){if(f.size>LIMIT)toast.error(tr("vaultLimit"));else void add(f);}}}/>
-    <Button className="w-full min-h-11 rounded-xl gap-2" disabled={busy} onClick={()=>picker.current?.click()}>{busy?<Loader2 className="size-4 animate-spin"/>:<Plus className="size-5"/>}{tr("vaultAdd")}</Button>
-    <Button type="button" variant="outline" disabled={busy} onClick={()=>void syncNow()} className="w-full min-h-11 rounded-xl gap-2"><CloudUpload className="size-4"/>{tr("cloudVaultSync")}</Button>
+    <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-2">
+     <Button type="button" className="min-w-0 min-h-11 rounded-xl gap-1.5 px-2" disabled={busy} onClick={()=>picker.current?.click()}><Plus className="size-5 shrink-0"/><span className="truncate">{tr("vaultAdd")}</span></Button>
+     <Button type="button" variant="outline" disabled={busy} onClick={()=>void syncNow()} className="min-h-11 rounded-xl gap-1.5 px-2.5" aria-label={tr("cloudVaultSync")}><RefreshCw className={cloudState==="syncing"?"size-4 animate-spin":"size-4"}/><span className="text-xs">{tr("vaultSyncShort")}</span></Button>
+     <Button type="button" variant="outline" className="min-h-11 rounded-xl px-3 gap-1.5" aria-label={tr("vaultLock")} onClick={lock}><LockKeyhole className="size-4"/><span className="text-xs">{tr("vaultLockShort")}</span></Button>
+    </div>
     <p role="status" className="text-center text-xs text-muted-foreground">{cloudState==="syncing"?t("security.advanced.cloudVaultProgress",cloudProgress):tr(cloudState==="synced"?"cloudVaultSynced":cloudState==="error"?"cloudVaultSyncFailed":"cloudVaultIdle")}</p>
    </div>
    <div className="flex items-center justify-between px-1"><h3 className="text-sm font-semibold">{tr("vaultFiles")}</h3><span className="text-xs text-muted-foreground">{tr("vaultLimitShort")}</span></div>
@@ -246,10 +268,20 @@ export default function PrivateVaultSection(){
      <Button size="icon" disabled={busy} variant="ghost" className="size-10 shrink-0" aria-label={tr("vaultExport")} title={tr("vaultExport")} onClick={()=>void exportFile(f)}><Download className="size-5"/></Button>
      <Button size="icon" disabled={busy} variant="ghost" className="size-10 shrink-0 text-destructive hover:text-destructive" aria-label={tr("vaultDelete")} title={tr("vaultDelete")} type="button" onClick={()=>requestDelete(f)}><Trash2 className="size-5"/></Button>
     </div>;
-   })}</div>:<div className="rounded-2xl border border-dashed border-border p-8 flex flex-col items-center gap-2 text-center"><FolderLock className="size-9 text-muted-foreground"/><p className="text-sm font-medium">{tr("vaultEmpty")}</p><p className="text-xs text-muted-foreground">{tr("vaultEmptyHint")}</p></div>}
+   })}</div>:<div className="rounded-2xl border border-dashed border-border p-8 flex flex-col items-center gap-2 text-center"><FolderLock className="size-9 text-muted-foreground"/><p className="text-sm font-medium">{tr("vaultEmpty")}</p></div>}
   </>}
   <Button type="button" variant="ghost" size="sm" className="w-full gap-1.5 text-muted-foreground" aria-expanded={showInfo} onClick={()=>setShowInfo(v=>!v)}><Info className="size-4"/>{tr("vaultDetails")}</Button>
   {showInfo&&info}
+  <Dialog open={changing&&unlocked} onOpenChange={open=>{if(!open&&!changePending.current)closeChange();}}>
+   <DialogContent className="max-w-sm rounded-2xl p-4" showCloseButton={!busy} onPointerDownOutside={e=>{if(busy)e.preventDefault();}} onEscapeKeyDown={e=>{if(busy)e.preventDefault();}}>
+    <DialogHeader><DialogTitle>{tr("vaultChangePassword")}</DialogTitle><DialogDescription>{tr(vault?.cloudChannel?"vaultPasswordChangeHint":"vaultPasswordNeedsSync")}</DialogDescription></DialogHeader>
+    <form className="space-y-3" onSubmit={e=>{e.preventDefault();void changePassword();}}>
+     {([{value:oldPassword,set:setOldPassword,label:"vaultOldPassword",auto:"current-password"},{value:newPassword,set:setNewPassword,label:"vaultNewPassword",auto:"new-password"},{value:newConfirm,set:setNewConfirm,label:"vaultConfirm",auto:"new-password"}]).map(field=><input key={field.label} type="password" autoComplete={field.auto} autoCapitalize="none" spellCheck={false} aria-label={tr(field.label)} placeholder={tr(field.label)} value={field.value} onChange={e=>field.set(e.target.value)} disabled={busy||!vault?.cloudChannel} className="w-full min-h-11 rounded-xl border border-border bg-background px-3 text-base"/>)}
+     {changeError&&<p role="alert" className="text-xs text-destructive">{changeError}</p>}
+     <DialogFooter className="!grid grid-cols-2 gap-2"><Button type="button" variant="outline" disabled={busy} onClick={closeChange}>{tr("vaultDeleteCancel")}</Button><Button type="submit" disabled={busy||!vault?.cloudChannel||oldPassword.length<12||newPassword.length<12||newPassword!==newConfirm||oldPassword===newPassword}>{busy?<Loader2 className="size-4 animate-spin"/>:tr("vaultSavePassword")}</Button></DialogFooter>
+    </form>
+   </DialogContent>
+  </Dialog>
   <Dialog open={Boolean(pendingDelete&&unlocked&&pendingDelete.account===account)} onOpenChange={open=>{if(!open)cancelDelete();}}>
    <DialogContent className="max-w-[340px] rounded-2xl p-5 gap-4" showCloseButton={false} onOpenAutoFocus={event=>{event.preventDefault();cancelButton.current?.focus();}}>
     <DialogHeader className="items-center text-center gap-3">
