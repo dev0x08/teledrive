@@ -4,7 +4,7 @@
 #import <math.h>
 #include <stdbool.h>
 
-typedef struct { double time; double duration; double rate; bool playing; bool loading; bool error; } TDStatus;
+typedef struct { double time; double duration; double rate; double volume; bool playing; bool loading; bool error; } TDStatus;
 static AVPlayer *player;
 static NSString *currentToken;
 static NSString *trackTitle;
@@ -14,6 +14,7 @@ static id routeObserver;
 static id interruptionObserver;
 static BOOL wantsPlay;
 static float desiredRate = 1.0f;
+static float desiredVolume = 1.0f;
 
 static double seconds(CMTime t) {
     double value=CMTimeGetSeconds(t); return isfinite(value)&&value>=0?value:0;
@@ -59,7 +60,7 @@ static void stopAudio(void) {
     currentToken=nil;trackTitle=nil;
     [MPNowPlayingInfoCenter defaultCenter].nowPlayingInfo=nil;
     MPRemoteCommandCenter *center=[MPRemoteCommandCenter sharedCommandCenter];
-    center.playCommand.enabled=NO;center.pauseCommand.enabled=NO;center.togglePlayPauseCommand.enabled=NO;center.changePlaybackPositionCommand.enabled=NO;
+    center.playCommand.enabled=NO;center.pauseCommand.enabled=NO;center.togglePlayPauseCommand.enabled=NO;center.changePlaybackPositionCommand.enabled=NO;center.skipForwardCommand.enabled=NO;center.skipBackwardCommand.enabled=NO;
     [[AVAudioSession sharedInstance] setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:nil];
 }
 static void installCommands(void) {
@@ -75,13 +76,19 @@ static void installCommands(void) {
         [center.togglePlayPauseCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *event){
             dispatch_async(dispatch_get_main_queue(),^{if(wantsPlay)pauseAudio();else resumeAudio();});return MPRemoteCommandHandlerStatusSuccess;
         }];
+        [center.skipForwardCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *event){
+            dispatch_async(dispatch_get_main_queue(),^{seekAudio(seconds(player.currentTime)+15);});return MPRemoteCommandHandlerStatusSuccess;
+        }];
+        [center.skipBackwardCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *event){
+            dispatch_async(dispatch_get_main_queue(),^{seekAudio(seconds(player.currentTime)-15);});return MPRemoteCommandHandlerStatusSuccess;
+        }];
         [center.changePlaybackPositionCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *event){
             if(![event isKindOfClass:[MPChangePlaybackPositionCommandEvent class]])return MPRemoteCommandHandlerStatusCommandFailed;
             double time=((MPChangePlaybackPositionCommandEvent*)event).positionTime;
             dispatch_async(dispatch_get_main_queue(),^{seekAudio(time);});return MPRemoteCommandHandlerStatusSuccess;
         }];
     });
-    center.playCommand.enabled=YES;center.pauseCommand.enabled=YES;center.togglePlayPauseCommand.enabled=YES;center.changePlaybackPositionCommand.enabled=YES;
+    center.playCommand.enabled=YES;center.pauseCommand.enabled=YES;center.togglePlayPauseCommand.enabled=YES;center.changePlaybackPositionCommand.enabled=YES;center.skipForwardCommand.preferredIntervals=@[@15];center.skipBackwardCommand.preferredIntervals=@[@15];center.skipForwardCommand.enabled=YES;center.skipBackwardCommand.enabled=YES;
 }
 bool teledrive_audio_command(const char *tokenUTF8,const char *actionUTF8,const char *urlUTF8,const char *titleUTF8,double value,TDStatus *out) {
     @autoreleasepool {
@@ -102,7 +109,7 @@ bool teledrive_audio_command(const char *tokenUTF8,const char *actionUTF8,const 
                 AVPlayerItem *item=[AVPlayerItem playerItemWithURL:address];
                 item.preferredForwardBufferDuration=30;
                 AVPlayer *startedPlayer=[AVPlayer playerWithPlayerItem:item];
-                player=startedPlayer;
+                player=startedPlayer;player.volume=desiredVolume;
                 __weak AVPlayer *observedPlayer=startedPlayer;
                 player.automaticallyWaitsToMinimizeStalling=YES;
                 installCommands();
@@ -122,10 +129,11 @@ bool teledrive_audio_command(const char *tokenUTF8,const char *actionUTF8,const 
             else if([action isEqualToString:@"toggle"]){if(wantsPlay)pauseAudio();else ok=resumeAudio();}
             else if([action isEqualToString:@"seek"])seekAudio(value);
             else if([action isEqualToString:@"rate"]){if(isfinite(value)&&value>=0.5&&value<=2.0){desiredRate=(float)value;if(wantsPlay)[player playImmediatelyAtRate:desiredRate];publish();}else ok=NO;}
+            else if([action isEqualToString:@"volume"]){if(isfinite(value)&&value>=0&&value<=1){desiredVolume=(float)value;player.volume=desiredVolume;}else ok=NO;}
             else if(![action isEqualToString:@"status"]){ok=NO;return;}
             if(out&&player){
                 out->time=seconds(player.currentTime);out->duration=seconds(player.currentItem.duration);
-                out->rate=desiredRate;out->playing=wantsPlay;
+                out->rate=desiredRate;out->volume=player.volume;out->playing=wantsPlay;
                 out->loading=player.currentItem.status==AVPlayerItemStatusUnknown||player.timeControlStatus==AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate;
                 out->error=player.status==AVPlayerStatusFailed||player.currentItem.status==AVPlayerItemStatusFailed;
                 if(out->error){wantsPlay=NO;out->playing=false;out->loading=false;}
