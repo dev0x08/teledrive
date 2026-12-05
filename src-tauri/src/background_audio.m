@@ -19,6 +19,7 @@ static NSTimer *bufferTimer;
 static NSTimeInterval bufferingSince;
 static BOOL bufferFailed;
 static BOOL seeking;
+static BOOL prerollIssued;
 static float desiredRate = 1.0f;
 static float desiredVolume = 1.0f;
 
@@ -56,14 +57,14 @@ static void beginBuffer(void) {
     if(!player||!wantsPlay||seeking)return;
     buffering=YES;bufferFailed=NO;bufferingSince=[NSProcessInfo processInfo].systemUptime;
     [player pause];
-    [player cancelPendingPrerolls];
-    if(player.status==AVPlayerStatusReadyToPlay)[player prerollAtRate:desiredRate completionHandler:^(BOOL finished){(void)finished;}];
+    [player cancelPendingPrerolls];prerollIssued=NO;
 }
 static void checkBuffer(void) {
     if(!player||!wantsPlay||seeking||bufferFailed)return;
     if(player.currentItem.status==AVPlayerItemStatusFailed||player.status==AVPlayerStatusFailed)return;
     if(buffering){
-        if(player.currentItem.status==AVPlayerItemStatusReadyToPlay&&(localComplete||bufferedAhead()+0.05>=requiredBuffer())){
+        if(!prerollIssued&&player.status==AVPlayerStatusReadyToPlay){prerollIssued=YES;[player prerollAtRate:desiredRate completionHandler:^(BOOL finished){(void)finished;}];}
+        if(player.currentItem.status==AVPlayerItemStatusReadyToPlay&&player.status==AVPlayerStatusReadyToPlay&&(localComplete||bufferedAhead()+0.05>=requiredBuffer())){
             buffering=NO;[player cancelPendingPrerolls];[player playImmediatelyAtRate:desiredRate];publish();
         }else if([NSProcessInfo processInfo].systemUptime-bufferingSince>120){
             buffering=NO;bufferFailed=YES;wantsPlay=NO;[player cancelPendingPrerolls];[player pause];publish();
@@ -186,7 +187,7 @@ bool teledrive_audio_command(const char *tokenUTF8,const char *actionUTF8,const 
             if(out&&player){
                 out->time=seconds(player.currentTime);out->duration=seconds(player.currentItem.duration);
                 out->rate=desiredRate;out->volume=player.volume;out->buffered=bufferedAhead();out->playing=wantsPlay;
-                out->loading=buffering||seeking||(wantsPlay&&player.currentItem.status==AVPlayerItemStatusUnknown||player.timeControlStatus==AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate);
+                out->loading=buffering||seeking||(wantsPlay&&(player.currentItem.status==AVPlayerItemStatusUnknown||player.timeControlStatus==AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate));
                 out->error=bufferFailed||player.status==AVPlayerStatusFailed||player.currentItem.status==AVPlayerItemStatusFailed;
                 if(out->error){wantsPlay=NO;buffering=NO;out->playing=false;out->loading=false;}
             }
