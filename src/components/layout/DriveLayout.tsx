@@ -848,7 +848,7 @@ export default function DriveLayout() {
               <Button
                 variant="ghost"
                 size="icon"
-                onClick={lockNow}
+                onClick={()=>lockNow("manual")}
                 className="h-10 w-10 rounded-full hover:bg-muted text-muted-foreground flex cursor-pointer outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B57D0]/50 dark:focus-visible:ring-[#8ab4f8]/50 focus-visible:ring-offset-1 focus-visible:ring-offset-background"
                 title={`${t("header.lock", "Lock TeleDrive")} (${modKey}+L)`}
                 aria-label={`${t("header.lock", "Lock TeleDrive")} (${modKey}+L)`}
