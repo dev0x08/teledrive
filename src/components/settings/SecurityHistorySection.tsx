@@ -9,8 +9,8 @@ import { ShieldCheck,History,Lock,LockOpen,KeyRound,ScanFace,LogIn,LogOut,AlertC
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
-const eventIcons:Record<string,typeof Lock>={login:LogIn,sessionRestored:History,logout:LogOut,locked:Lock,unlocked:LockOpen,failed:AlertCircle,bioFailed:AlertCircle,enabled:ShieldCheck,disabled:Shield,passcodeCreated:KeyRound,passcodeChanged:KeyRound,bioEnabled:ScanFace,bioDisabled:ScanFace,timeoutChanged:Clock,privacyChanged:Shield};
-const warning=(status:string)=>["failed","bioFailed","disabled","bioDisabled"].includes(status);
+const eventIcons:Record<string,typeof Lock>={login:LogIn,sessionRestored:History,logout:LogOut,locked:Lock,unlocked:LockOpen,failed:AlertCircle,bioFailed:AlertCircle,enabled:ShieldCheck,disabled:Shield,passcodeCreated:KeyRound,passcodeChanged:KeyRound,bioEnabled:ScanFace,bioDisabled:ScanFace,timeoutChanged:Clock,privacyChanged:Shield,passcodeReset:KeyRound,recoveryFailed:AlertCircle};
+const warning=(status:string)=>["failed","bioFailed","recoveryFailed","disabled","bioDisabled"].includes(status);
 
 export function HistoryList({ category }: {category:"security"|"transfer"}) {
  const {t,i18n}=useTranslation("settings");
@@ -21,7 +21,7 @@ export function HistoryList({ category }: {category:"security"|"transfer"}) {
  const retention=account?readSecurityRetention(account):0;
  const [visible,setVisible]=useState(50);
  const security=category==="security";
- const filtered=security&&filter==="failed"?rows.filter(r=>r.status==="failed"||r.status==="bioFailed"):rows;
+ const filtered=security&&filter==="failed"?rows.filter(r=>r.status==="failed"||r.status==="bioFailed"||r.status==="recoveryFailed"):rows;
  const h=(key:string,options?:Record<string,unknown>)=>t("security.historyDetail."+key,options??{});
  const retentionLabel=(n:SecurityRetention)=>n===0?h("off"):h("days",{count:n});
  const detail=(d?:SecurityDetail)=>{
