@@ -1,6 +1,7 @@
 import { useTelegramProfileLifecycle } from "@/lib/telegram/accountProfile";
 import { useMediaPrefetchWorker } from "@/lib/telegram/mediaPrefetch";
 import TelegramMediaPlayer from "@/components/preview/TelegramMediaPlayer";
+import StreamingWarningDialog from "@/components/preview/StreamingWarningDialog";
 import { getPlatform } from "@/lib/platform";
 import { isTauriRuntime } from "@/lib/runtime/bridge";
 import { initializeFolderPrivacy, useFolderPrivacy } from "@/lib/secure/folderPrivacy";
@@ -298,6 +299,7 @@ function App() {
         </Suspense>
       )}
       <TelegramMediaPlayer />
+      <StreamingWarningDialog />
       <UnlockEncryptionDialog />
       <LockScreen />
       <Toaster />
