@@ -215,6 +215,15 @@ mod checkpoint_tests{
   fs::remove_dir_all(base).unwrap();
  }
  #[test]
+ fn offline_marker_prevents_automatic_eviction(){
+  let base=std::env::temp_dir().join(format!("td-offline-{}-{}",std::process::id(),SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos()));
+  let key="c".repeat(64);let dir=base.join(&key);
+  fs::create_dir_all(&dir).unwrap();fs::write(dir.join("0.bin"),vec![0;10]).unwrap();fs::write(dir.join("offline"),b"10").unwrap();
+  let used=size(&dir);
+  assert_eq!(evict_lru(&base,vec![(key,dir.clone())],&[],used,10,1).unwrap(),used);
+  assert!(dir.join("0.bin").is_file());fs::remove_dir_all(base).unwrap();
+ }
+ #[test]
  fn stops_at_missing_or_incorrect_middle_block(){
   let dir=std::env::temp_dir().join(format!("teledrive-prefix-{}-{:?}",std::process::id(),SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos()));
   fs::create_dir_all(&dir).unwrap();
@@ -317,8 +326,7 @@ pub async fn clear_media_cache(app:AppHandle,account:String)->Result<(),String>{
  if !valid(&account){return Err("Invalid account".into());}
  tauri::async_runtime::spawn_blocking(move||{
   let _lock=guard().lock().map_err(|_|"Cache lock")?;
-  let p=root(&app)?.join(&account);
-  if p.exists(){fs::remove_dir_all(p).map_err(|e|e.to_string())?;}
+  for (_,dir) in entries(&app,&account)?{if !dir.join("offline").is_file(){fs::remove_dir_all(dir).map_err(|e|e.to_string())?;}}
   usage().lock().map_err(|_|"Cache usage")?.remove(&account);Ok(())
  }).await.map_err(|e|e.to_string())?
 }
@@ -359,4 +367,18 @@ pub async fn write_thumbnail_cache(app:AppHandle,account:String,key:String,data:
 pub async fn clear_thumbnail_cache(app:AppHandle,account:String)->Result<(),String>{
  let dir=thumb_dir(&app,&account)?;
  tauri::async_runtime::spawn_blocking(move||{let _lock=guard().lock().map_err(|_|"Cache lock")?;if dir.exists(){fs::remove_dir_all(dir).map_err(|e|e.to_string())?;}Ok(())}).await.map_err(|e|e.to_string())?
+}
+
+#[tauri::command]
+pub async fn trim_thumbnail_cache(app:AppHandle,account:String,budget:u64)->Result<(),String>{
+ if ![50,100,250].contains(&(budget/(1024*1024)))||budget%(1024*1024)!=0{return Err("Invalid thumbnail budget".into());}
+ let dir=thumb_dir(&app,&account)?;
+ tauri::async_runtime::spawn_blocking(move||{
+  let _lock=guard().lock().map_err(|_|"Cache lock")?;
+  if !dir.exists(){return Ok(());}
+  let mut used=size(&dir);let mut rows:Vec<_>=fs::read_dir(&dir).map_err(|e|e.to_string())?.flatten().filter(|r|r.file_type().map(|t|t.is_file()).unwrap_or(false)).collect();
+  rows.sort_by_key(|r|r.metadata().and_then(|m|m.modified()).unwrap_or(SystemTime::UNIX_EPOCH));
+  for r in rows{if used<=budget{break;}let len=r.metadata().map(|m|m.len()).unwrap_or(0);fs::remove_file(r.path()).map_err(|e|e.to_string())?;used=used.saturating_sub(len);}
+  Ok(())
+ }).await.map_err(|e|e.to_string())?
 }
