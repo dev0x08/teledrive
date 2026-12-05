@@ -82,7 +82,7 @@ const BACKUP_SCHEDULE_KEY = 'teledrive_backup_schedule';
 const BACKUP_SCHEDULE_ENABLED_AT_KEY = 'teledrive_backup_schedule_enabled_at';
 function loadBackupFolders(): BackupFoldersPayload {
   try {
-    const raw = localStorage.getItem(backupKey(BACKUP_FOLDERS_KEY)));
+    const raw = localStorage.getItem(backupKey(BACKUP_FOLDERS_KEY));
     if (raw) return JSON.parse(raw) as BackupFoldersPayload;
     if (import.meta.env.DEV&&!scopedIOS()) {
       const path = import.meta.env.VITE_TELEDRIVE_DEV_BACKUP_FOLDER?.trim();
@@ -98,13 +98,13 @@ function loadBackupFolders(): BackupFoldersPayload {
 
 function saveBackupFolders(folders: BackupFoldersPayload): void {
   try {
-    localStorage.setItem(backupKey(BACKUP_FOLDERS_KEY)), JSON.stringify(folders));
+    localStorage.setItem(backupKey(BACKUP_FOLDERS_KEY), JSON.stringify(folders));
   } catch { /* ignore */ }
 }
 
 function loadBackupSchedule(): number | null {
   try {
-    const raw = localStorage.getItem(backupKey(BACKUP_SCHEDULE_KEY)));
+    const raw = localStorage.getItem(backupKey(BACKUP_SCHEDULE_KEY));
     if (raw) return JSON.parse(raw);
   } catch { /* ignore */ }
   return null;
@@ -112,18 +112,18 @@ function loadBackupSchedule(): number | null {
 
 function saveBackupSchedule(intervalMinutes: number | null): void {
   try {
-    localStorage.setItem(backupKey(BACKUP_SCHEDULE_KEY)), JSON.stringify(intervalMinutes));
+    localStorage.setItem(backupKey(BACKUP_SCHEDULE_KEY), JSON.stringify(intervalMinutes));
     if (intervalMinutes != null && intervalMinutes > 0) {
-      localStorage.setItem(backupKey(BACKUP_SCHEDULE_ENABLED_AT_KEY)), String(Date.now()));
+      localStorage.setItem(backupKey(BACKUP_SCHEDULE_ENABLED_AT_KEY), String(Date.now()));
     } else {
-      localStorage.removeItem(backupKey(BACKUP_SCHEDULE_ENABLED_AT_KEY)));
+      localStorage.removeItem(backupKey(BACKUP_SCHEDULE_ENABLED_AT_KEY));
     }
   } catch { /* ignore */ }
 }
 
 export function getBackupScheduleEnabledAt(): number | null {
   try {
-    const raw = localStorage.getItem(backupKey(BACKUP_SCHEDULE_ENABLED_AT_KEY)));
+    const raw = localStorage.getItem(backupKey(BACKUP_SCHEDULE_ENABLED_AT_KEY));
     if (!raw) return null;
     const value = Number(raw);
     return Number.isFinite(value) && value > 0 ? value : null;
