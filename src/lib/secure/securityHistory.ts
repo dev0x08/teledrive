@@ -2,7 +2,7 @@ export const SECURITY_HISTORY_EVENT="td-local-history";
 export const SECURITY_RETENTION_DAYS=[0,1,3,7] as const;
 export type SecurityRetention=typeof SECURITY_RETENTION_DAYS[number];
 export type SecurityDetail={
- method?:"pin"|"passphrase"|"face_id"|"touch_id"|"biometric"|"device_auth";
+ method?:"pin"|"passphrase"|"face_id"|"touch_id"|"biometric"|"device_auth"|"device_passcode"|"telegram";
  reason?:"startup"|"background"|"manual"|"idle"|"session_restore"|"new_session";
  attempts?:number;cooldownSec?:number;pinLength?:number;minutes?:number;enabled?:boolean;
 };
