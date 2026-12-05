@@ -134,6 +134,14 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
   },
 
   enableDeviceBiometrics: async (options) => {
+    // On mobile a verified app PIN must exist before enabling biometric convenience.
+    const initial=get().storedConfig;
+    if(get().isLocked)return false;
+    if(getPlatform()!=="desktop"&&initial?.mode!=="custom_passcode")return false;
+    if(initial?.mode==="custom_passcode"){
+      await get().updateSettings({allowBiometricFallback:true});
+      return Boolean(get().storedConfig?.allowBiometricFallback);
+    }
     // Native authentication must actually succeed before enabling biometric lock.
     if (!isTauriRuntime()) return false;
     // If running in Tauri, attempt a test prompt to ensure device credentials work
@@ -150,6 +158,7 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
     }
 
     const current = get().storedConfig;
+    if(current!==initial||get().isLocked)return false;
     const config = createBiometricConfig({
       autoLockMinutes: options?.autoLockMinutes ?? current?.autoLockMinutes ?? DEFAULT_AUTO_LOCK_MINUTES,
       lockOnMinimize: options?.lockOnMinimize ?? current?.lockOnMinimize ?? false,
@@ -174,6 +183,7 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
   },
 
   setCustomPasscode: async (passcode, format, options) => {
+    if(get().isLocked)return false;
     if (format === "pin" && !/^(?:[0-9]{6}|[0-9]{8})$/.test(passcode)) return false;
     const current = get().storedConfig;
     const config = await createPasscodeConfig(passcode, format, {
@@ -182,6 +192,8 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
       privacyShield: options?.privacyShield ?? current?.privacyShield ?? true,
     });
 
+    config.allowBiometricFallback=current?.mode==="custom_passcode"&&Boolean(current.allowBiometricFallback);
+    if(get().isLocked||get().storedConfig!==current)return false;
     await saveAppLockConfig(config);
 
     set({
@@ -202,6 +214,7 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
   },
 
   disableAppLock: async () => {
+    if(get().isLocked)return false;
     await clearAppLockConfig();
     if (lockoutTimer) {
       clearInterval(lockoutTimer);
@@ -229,7 +242,10 @@ export const useAppLockStore = create<AppLockStoreState>((set, get) => ({
     }
     const updated: StoredAppLockConfig = {
       ...current,
-      ...partial,
+      ...(partial.autoLockMinutes!==undefined?{autoLockMinutes:partial.autoLockMinutes}:{}),
+      ...(partial.lockOnMinimize!==undefined?{lockOnMinimize:partial.lockOnMinimize}:{}),
+      ...(partial.privacyShield!==undefined?{privacyShield:partial.privacyShield}:{}),
+      ...(partial.allowBiometricFallback!==undefined&&current.mode==="custom_passcode"?{allowBiometricFallback:partial.allowBiometricFallback}:{}),
       updatedAt: Date.now(),
     };
     await saveAppLockConfig(updated);
