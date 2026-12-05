@@ -24,7 +24,7 @@ export function createPasscodeRecovery(){
  let hash="",expires=0,attempts=0,expectedId="",authorized=false,passwordNeeded=false;
  const current=()=>!closed&&initial.enabled&&!!config&&useAppLockStore.getState().enabled&&useAppLockStore.getState().isLocked&&useAppLockStore.getState().storedConfig===config&&useAuthStore.getState().sessionString===auth.sessionString&&useAuthStore.getState().phoneNumber===auth.phoneNumber;
  const assert=()=>{if(!current())throw Error("RECOVERY_EXPIRED");};
- const exclusive=async<T>(fn:()=>Promise<T>):Promise<T>=>{if(busy)throw Error("RECOVERY_BUSY");assert();busy=true;try{return await fn();}finally{busy=false;}};
+ const exclusive=async<T>(fn:()=>Promise<T>):Promise<T>=>{if(busy)throw Error("RECOVERY_BUSY");assert();busy=true;try{return await fn();}catch(e){if(String(e).includes("RECOVERY_CLOCK"))recordSecurityEvent(phone,"recoveryClockFailed");throw e;}finally{busy=false;}};
  const cleanup=async()=>{
   const c=client;client=null;hash="";passwordNeeded=false;
   if(c){
@@ -56,7 +56,7 @@ export function createPasscodeRecovery(){
  return {
   phone:auth.phoneNumber?maskPhone(auth.phoneNumber):"",
   deviceAvailable:getPlatform()==="ios"&&isTauriRuntime()&&!!phone,
-  async status(refresh=false){assert();if(!phone)return [];const rows=await recoveryStatus(phone,lockId,refresh);assert();return rows;},
+  async status(refresh=false){assert();if(!phone)return [];try{const rows=await recoveryStatus(phone,lockId,refresh);assert();return rows;}catch(e){if(refresh&&String(e).includes("RECOVERY_CLOCK"))recordSecurityEvent(phone,"recoveryClockFailed");throw e;}},
   async cancelRequests(){return exclusive(async()=>{await clearRecoveryRequests(phone);assert();method=null;delay=null;verifiedUntil=0;recordSecurityEvent(phone,"recoveryCancelled");});},
   telegramAvailable:!!(auth.isAuthenticated&&auth.phoneNumber&&auth.apiId&&auth.apiHash&&auth.sessionString),
   async device(reason:string){return exclusive(async()=>{
