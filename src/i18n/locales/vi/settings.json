@@ -615,7 +615,9 @@
         "bioEnabled": "Bật mở khóa sinh trắc học",
         "bioDisabled": "Tắt mở khóa sinh trắc học",
         "timeoutChanged": "Đổi thời gian tự khóa",
-        "privacyChanged": "Lá chắn riêng tư"
+        "privacyChanged": "Lá chắn riêng tư",
+        "passcodeReset": "Đặt lại mật mã",
+        "recoveryFailed": "Khôi phục mật mã thất bại"
       },
       "folderAuth": "Xác thực để quản lý khóa thư mục",
       "folderDenied": "Thư mục được bảo vệ. Hãy mở khóa hoặc bỏ bảo vệ trước khi thực hiện.",
@@ -699,7 +701,9 @@
         "face_id": "Face ID",
         "touch_id": "Touch ID",
         "biometric": "Sinh trắc học",
-        "device_auth": "Xác thực thiết bị"
+        "device_auth": "Xác thực thiết bị",
+        "device_passcode": "Mật mã iPhone",
+        "telegram": "Xác thực Telegram"
       },
       "reason": {
         "startup": "Khởi động ứng dụng",
@@ -714,6 +718,36 @@
       "cooldown_other": "Tạm khóa {{count}} giây",
       "minutes_other": "{{count}} phút",
       "immediate": "Ngay lập tức"
+    },
+    "recovery": {
+      "title": "Quên mật mã?",
+      "choose": "Chọn cách xác thực để đặt lại PIN.",
+      "device": "Mật mã iPhone",
+      "telegram": "Xác thực lại Telegram",
+      "deviceReason": "Xác thực bằng mật mã iPhone để đặt lại PIN TeleDrive",
+      "newPin": "Mật mã mới",
+      "confirmPin": "Xác nhận mật mã",
+      "pinHint": "Tạo PIN mới gồm 6 hoặc 8 số.",
+      "password": "Mật khẩu Telegram",
+      "passwordHint": "Nhập mật khẩu xác minh hai bước.",
+      "verifyCode": "Mã xác thực",
+      "codeHint": "Nhập mã mới Telegram vừa gửi.",
+      "delivery": {
+        "app": "Ứng dụng Telegram",
+        "sms": "SMS",
+        "call": "Cuộc gọi",
+        "email": "Email"
+      },
+      "verify": "Xác thực",
+      "save": "Lưu mật mã",
+      "working": "Đang xử lý…",
+      "failed": "Xác thực hoặc lưu mật mã không thành công. Khóa vẫn được giữ.",
+      "expired": "Phiên xác thực hết hạn. Đóng và thử lại.",
+      "unsupported": "Telegram yêu cầu phương thức nhận mã khác. Hãy dùng mật mã iPhone hoặc thử lại.",
+      "waitMinute": "Chờ ít nhất 60 giây trước khi yêu cầu mã mới.",
+      "wait": "Thử lại sau {{seconds}} giây.",
+      "invalidCode": "Mã không chính xác.",
+      "invalidPassword": "Mật khẩu không chính xác."
     }
   },
   "cache": {
