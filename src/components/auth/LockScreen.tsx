@@ -53,6 +53,27 @@ export function LockScreen() {
   const [forgotDialogOpen, setForgotDialogOpen] = useState(false);
 
   const autoBiometricsTriggered = useRef(false);
+  const bioPending=useRef(false);
+  const [bioBusy,setBioBusy]=useState(false);
+  const [showPin,setShowPin]=useState(false);
+  const canUseBiometrics=mode==="device_biometric"||fallbackEnabled;
+  const [preferPin,setPreferPin]=useState(false);
+  const pinVisible=mode==="custom_passcode"&&(!fallbackEnabled||showPin||preferPin);
+  const runBiometrics=useCallback(async()=>{
+    if(bioPending.current||useAppLockStore.getState().lockoutRemainingSec>0)return;
+    bioPending.current=true;setBioBusy(true);setErrorMessage(null);
+    try{
+      if(!await unlockWithBiometrics()&&useAppLockStore.getState().isLocked){
+        setShowPin(true);
+        setErrorMessage(t(useAppLockStore.getState().mode==="custom_passcode"?"security.pinRecovery.usePinAfterFailure":"security.pinRecovery.legacyBioFailure"));
+      }
+    }catch{
+      if(useAppLockStore.getState().isLocked){setShowPin(true);setErrorMessage(t("security.pinRecovery.bioFailed"));}
+    }finally{bioPending.current=false;setBioBusy(false);}
+  },[unlockWithBiometrics,t]);
+  useEffect(()=>{
+    if(!isLocked){setShowPin(false);setPreferPin(false);setPinDigits([]);setPassphrase("");setErrorMessage(null);}
+  },[isLocked]);
 
   // Auto-trigger biometric prompt once the window is actually visible.
   // Prevents OS Touch ID / Windows Hello prompts from popping up when launched minimized to tray.
@@ -61,7 +82,7 @@ export function LockScreen() {
       autoBiometricsTriggered.current = false;
       return;
     }
-    if (!enabled || mode !== "device_biometric" || autoBiometricsTriggered.current) {
+    if (!enabled || !canUseBiometrics || preferPin || autoBiometricsTriggered.current) {
       return;
     }
 
@@ -84,7 +105,7 @@ export function LockScreen() {
       autoBiometricsTriggered.current = true;
       timer = setTimeout(() => {
         if (!cancelled) {
-          void unlockWithBiometrics();
+          void runBiometrics();
         }
       }, 300);
     };
@@ -123,7 +144,7 @@ export function LockScreen() {
       document.removeEventListener("visibilitychange", handleVisibleOrFocus);
       if (unlistenFocus) unlistenFocus();
     };
-  }, [isLocked, enabled, mode, unlockWithBiometrics]);
+  }, [isLocked, enabled, canUseBiometrics, preferPin, runBiometrics]);
 
   // Trigger shake animation on error
   const triggerShake = useCallback(() => {
@@ -134,7 +155,7 @@ export function LockScreen() {
   // Handle PIN digit input
   const handleDigit = useCallback(
     async (digit: string) => {
-      if (isSubmitting || lockoutRemainingSec > 0) return;
+      if (isSubmitting || bioPending.current || lockoutRemainingSec > 0) return;
       setErrorMessage(null);
 
       const targetLength = pinLength || 4;
@@ -178,7 +199,7 @@ export function LockScreen() {
   );
 
   const handlePinSubmit = useCallback(async () => {
-    if (pinDigits.length !== (pinLength || 4) || isSubmitting || lockoutRemainingSec > 0) return;
+    if (pinDigits.length !== (pinLength || 4) || isSubmitting || bioPending.current || lockoutRemainingSec > 0) return;
     setIsSubmitting(true);
     setErrorMessage(null);
     const pinStr = pinDigits.join("");
@@ -217,7 +238,7 @@ export function LockScreen() {
 
   const handlePassphraseSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!passphrase.trim() || isSubmitting || lockoutRemainingSec > 0) return;
+    if (!passphrase.trim() || isSubmitting || bioPending.current || lockoutRemainingSec > 0) return;
 
     setIsSubmitting(true);
     setErrorMessage(null);
@@ -246,10 +267,10 @@ export function LockScreen() {
 
   const handleForgotConfirm = async () => {
     setForgotDialogOpen(false);
-    await resetAppLockOnLogout();
     const { logoutTelegram } = await import("@/lib/telegram/logout");
     await logoutTelegram().catch(() => {});
     logout();
+    await resetAppLockOnLogout();
   };
 
   if (!isLocked || !enabled) return null;
@@ -292,7 +313,7 @@ export function LockScreen() {
         {/* Animated Avatar / Lock Icon */}
         <div className="relative mb-5">
           <div className="h-20 w-20 rounded-full bg-[#E8F0FE] dark:bg-[#0B57D0]/20 text-[#0B57D0] dark:text-[#8ab4f8] flex items-center justify-center shadow-inner">
-            {mode === "device_biometric" ? (
+            {canUseBiometrics&&!pinVisible ? (
               <BioIcon className="h-10 w-10 stroke-[1.6]" />
             ) : (
               <Lock className="h-9 w-9 stroke-[1.8]" />
@@ -333,12 +354,12 @@ export function LockScreen() {
         )}
 
         {/* Biometrics Mode */}
-        {mode === "device_biometric" && (
+        {canUseBiometrics && !pinVisible && (
           <div className="w-full flex flex-col items-center gap-3">
             <Button
               type="button"
-              disabled={isSubmitting || lockoutRemainingSec > 0}
-              onClick={() => void unlockWithBiometrics()}
+              disabled={isSubmitting || bioBusy || lockoutRemainingSec > 0}
+              onClick={() => void runBiometrics()}
               className="w-full h-12 rounded-full bg-[#0B57D0] hover:bg-[#0842a0] dark:bg-blue-600 dark:hover:bg-blue-500 text-white font-medium text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-all active:scale-98 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B57D0]/60 dark:focus-visible:ring-[#8ab4f8]/60 focus-visible:ring-offset-2"
             >
               <BioIcon className="h-5 w-5" />
@@ -350,9 +371,10 @@ export function LockScreen() {
           </div>
         )}
 
-        {mode === "custom_passcode" && fallbackEnabled && <Button type="button" variant="outline" disabled={lockoutRemainingSec > 0 || isSubmitting} onClick={()=>void unlockWithBiometrics()} className="gap-2 min-h-11"><BioIcon className="size-5"/>{t("security.advanced.biometricFallback")}</Button>}
+        {mode==="custom_passcode"&&fallbackEnabled&&!pinVisible&&<Button type="button" variant="outline" disabled={bioBusy} onClick={()=>{setPreferPin(true);setShowPin(true);setErrorMessage(null);}} className="w-full min-h-11 mt-3">{t("security.pinRecovery.enterPin")}</Button>}
+        {pinVisible&&fallbackEnabled&&<Button type="button" variant="ghost" disabled={bioBusy||isSubmitting||lockoutRemainingSec>0} onClick={()=>void runBiometrics()} className="gap-2 min-h-11 mb-3"><BioIcon className="size-5"/>{biometryLabel}</Button>}
         {/* Custom Passcode Mode */}
-        {mode === "custom_passcode" && passcodeFormat === "pin" && (
+        {pinVisible && passcodeFormat === "pin" && (
           <div className="w-full flex flex-col items-center">
             {/* Dynamic Dot Indicators */}
             <div className="flex items-center gap-2 sm:gap-4 mb-8">
@@ -377,13 +399,13 @@ export function LockScreen() {
               onDigit={handleDigit}
               onBackspace={handleBackspace}
               onSubmit={handlePinSubmit}
-              disabled={isSubmitting || lockoutRemainingSec > 0}
+              disabled={isSubmitting || bioBusy || lockoutRemainingSec > 0}
             />
           </div>
         )}
 
         {/* Custom Passcode Mode (Alphanumeric) */}
-        {mode === "custom_passcode" && passcodeFormat === "alphanumeric" && (
+        {pinVisible && passcodeFormat === "alphanumeric" && (
           <form onSubmit={handlePassphraseSubmit} className="w-full space-y-4">
             <div className="relative">
               <Input
@@ -392,7 +414,7 @@ export function LockScreen() {
                 value={passphrase}
                 onChange={(e) => setPassphrase(e.target.value)}
                 autoFocus
-                disabled={isSubmitting || lockoutRemainingSec > 0}
+                disabled={isSubmitting || bioBusy || lockoutRemainingSec > 0}
                 className="h-12 pl-4 pr-11 rounded-xl text-sm border-slate-300 dark:border-white/10"
               />
               <button
