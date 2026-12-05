@@ -600,14 +600,22 @@
       "events": {
         "login": "Đăng nhập",
         "logout": "Đăng xuất",
-        "locked": "Đã khóa",
-        "unlocked": "Đã mở khóa",
-        "failed": "Xác thực thất bại",
+        "locked": "Khóa ứng dụng",
+        "unlocked": "Mở khóa ứng dụng",
+        "failed": "Nhập sai mật mã",
         "enabled": "Bật khóa",
         "disabled": "Tắt khóa",
         "done": "Hoàn tất",
         "error": "Thất bại",
-        "cancelled": "Đã hủy"
+        "cancelled": "Đã hủy",
+        "sessionRestored": "Khôi phục phiên đăng nhập",
+        "bioFailed": "Xác thực sinh trắc học không thành công",
+        "passcodeCreated": "Tạo mật mã",
+        "passcodeChanged": "Đổi mật mã",
+        "bioEnabled": "Bật mở khóa sinh trắc học",
+        "bioDisabled": "Tắt mở khóa sinh trắc học",
+        "timeoutChanged": "Đổi thời gian tự khóa",
+        "privacyChanged": "Lá chắn riêng tư"
       },
       "folderAuth": "Xác thực để quản lý khóa thư mục",
       "folderDenied": "Thư mục được bảo vệ. Hãy mở khóa hoặc bỏ bảo vệ trước khi thực hiện.",
@@ -673,6 +681,39 @@
       "useBiometrics": "Mở khóa sinh trắc học",
       "createPasscode": "Tạo mật mã",
       "required": "Bắt buộc"
+    },
+    "historyDetail": {
+      "retention": "Tự động xóa",
+      "off": "Tắt",
+      "on": "Bật",
+      "days_other": "{{count}} ngày",
+      "retentionConfirm_other": "Nhật ký cũ từ {{count}} ngày trở lên sẽ bị xóa. Áp dụng thời hạn mới?",
+      "apply": "Áp dụng",
+      "all": "Tất cả",
+      "failedOnly": "Thất bại",
+      "count_other": "{{count}} sự kiện",
+      "more": "Xem thêm",
+      "method": {
+        "pin": "PIN",
+        "passphrase": "Mật khẩu",
+        "face_id": "Face ID",
+        "touch_id": "Touch ID",
+        "biometric": "Sinh trắc học",
+        "device_auth": "Xác thực thiết bị"
+      },
+      "reason": {
+        "startup": "Khởi động ứng dụng",
+        "background": "Rời ứng dụng",
+        "manual": "Khóa thủ công",
+        "idle": "Không hoạt động",
+        "session_restore": "Phiên đã lưu",
+        "new_session": "Phiên mới"
+      },
+      "pinLength_other": "{{count}} chữ số",
+      "attempts_other": "Sai {{count}} lần",
+      "cooldown_other": "Tạm khóa {{count}} giây",
+      "minutes_other": "{{count}} phút",
+      "immediate": "Ngay lập tức"
     }
   },
   "cache": {
