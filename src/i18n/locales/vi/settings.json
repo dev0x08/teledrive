@@ -650,5 +650,30 @@
       "en": "Tiếng Anh"
     },
     "appLock": "Khóa ứng dụng"
+  },
+  "cacheV2": {
+    "usage": "Dung lượng bộ nhớ đệm",
+    "thumb": "Bộ nhớ đệm thumbnail",
+    "offline": "Tệp đã tải ngoại tuyến",
+    "streaming": "Phát trực tuyến",
+    "limits": "Giới hạn bộ nhớ đệm",
+    "clear": "Xóa bộ nhớ đệm",
+    "temporary": "Cache phát trực tuyến",
+    "used": "Đang sử dụng",
+    "readFailed": "Không thể đọc dung lượng bộ nhớ đệm.",
+    "failed": "Không thể thực hiện thao tác.",
+    "confirmClear": "Chỉ xóa dữ liệu trên thiết bị, không xóa tệp gốc Telegram.",
+    "removeFile": "Xóa tệp ngoại tuyến",
+    "budgetConfirm": "Thay đổi giới hạn lưu trữ thành",
+    "thumbHint": "Chỉ tải ảnh thu nhỏ khi cuộn danh sách.",
+    "clearThumb": "Xóa bộ nhớ đệm thumbnail",
+    "fileCount": "Số tệp đã xác minh:",
+    "offlineHint": "Tệp ngoại tuyến không bị dọn tự động.",
+    "search": "Tìm tên tệp ngoại tuyến",
+    "empty": "Không có tệp ngoại tuyến",
+    "max": "Dung lượng tối đa",
+    "retention": "Thời gian giữ cache tạm",
+    "limitHint": "Không tự xóa tệp ngoại tuyến. Thumbnail có giới hạn riêng.",
+    "free": "Dung lượng có thể giải phóng"
   }
 }
