@@ -44,14 +44,12 @@ interface ChangePasscodeDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   format?: "pin" | "alphanumeric";
-  enableBiometricsAfterSave?: boolean;
 }
 
 export function ChangePasscodeDialog({
   open,
   onOpenChange,
   format = "pin",
-  enableBiometricsAfterSave = false,
 }: ChangePasscodeDialogProps) {
   const { t } = useTranslation("settings");
 
@@ -116,9 +114,6 @@ export function ChangePasscodeDialog({
       }
       const ok = await setCustomPasscode(newPass, format);
       if (ok) {
-        if(enableBiometricsAfterSave){
-          try{await useAppLockStore.getState().enableDeviceBiometrics();}catch{/* PIN remains enabled even if the native prompt fails. */}
-        }
         toast.success(t("security.toasts.passcodeSaved", "App lock passcode updated successfully!"));
         handleClose(true);
       } else {
@@ -147,7 +142,7 @@ export function ChangePasscodeDialog({
           </div>
           <DialogDescription className="text-xs text-slate-500 dark:text-slate-400">
             {format === "pin"
-              ? t("security.pinRecovery.setupHint")
+              ? t("security.dialog.pinHint")
               : t("security.dialog.passphraseHint", "Enter a master passphrase.")}
           </DialogDescription>
         </DialogHeader>
