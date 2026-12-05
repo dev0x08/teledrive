@@ -146,7 +146,7 @@ function App() {
 
         if (sessionString && active) {
           // Pre-authenticate the user immediately so route guards resolve and layouts mount
-          useAuthStore.getState().setSession(sessionString, phoneNumber);
+          useAuthStore.getState().setSession(sessionString, phoneNumber, true);
           setSplashProgress(45);
           setStatus(t("splash.restoringSession", "Restoring session..."));
 
