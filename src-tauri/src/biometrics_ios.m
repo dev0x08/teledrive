@@ -14,7 +14,7 @@ bool teledrive_can_authenticate_biometrics(int *out_biometry_type) {
     }
 }
 
-bool teledrive_authenticate_device_owner(const char *reason_utf8) {
+bool teledrive_authenticate_device_owner(const char *reason_utf8, bool biometrics_only) {
     @autoreleasepool {
         LAContext *context = [[LAContext alloc] init];
         NSString *reason = reason_utf8 ? [NSString stringWithUTF8String:reason_utf8] : @"Unlock TeleDrive";
@@ -22,7 +22,12 @@ bool teledrive_authenticate_device_owner(const char *reason_utf8) {
         dispatch_semaphore_t sem = dispatch_semaphore_create(0);
         __block BOOL authSuccess = NO;
         
-        [context evaluatePolicy:LAPolicyDeviceOwnerAuthentication
+        LAPolicy policy = biometrics_only ? LAPolicyDeviceOwnerAuthenticationWithBiometrics : LAPolicyDeviceOwnerAuthentication;
+        if (biometrics_only) {
+            context.localizedFallbackTitle = @"";
+            if (![context canEvaluatePolicy:policy error:nil]) return false;
+        }
+        [context evaluatePolicy:policy
                 localizedReason:reason
                           reply:^(BOOL success, __unused NSError *error) {
             authSuccess = success;
