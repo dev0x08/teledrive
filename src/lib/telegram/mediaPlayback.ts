@@ -11,6 +11,8 @@ import { useAppLockStore } from "@/stores/appLockStore";
 import { assertMessageAllowed, fileBlocked, useFolderPrivacy } from "@/lib/secure/folderPrivacy";
 import { isTauriRuntime } from "@/lib/runtime/bridge";
 import { createStreamingGate } from "./streamingPolicy";
+import { useAutoDownload } from "./autoDownloadPolicy";
+import { readAheadWindow } from "./playbackBuffer";
 import { canonicalChannelId } from "./peerId";
 import type { TeleFile } from "@/lib/types";
 
@@ -85,6 +87,7 @@ export function playMedia(file:TeleFile,verifiedCacheKey?:string){
    const diskKey=localKey??(resolved?mediaContentKey(file,resolved.segments):null);
    if(diskKey&&state.diskEnabled){try{localStorage.setItem(playbackKeyStorage(state.account,file),diskKey);}catch{}}
    const blocks=new Map<number,Uint8Array>();
+   const persisted=new Set<number>();let cacheFull=false;
    const inflight=new Map<number,Promise<Uint8Array>>();
    async function loadBlock(index:number):Promise<Uint8Array>{
     if(!valid())throw Error("Playback closed");
@@ -96,7 +99,7 @@ export function playMedia(file:TeleFile,verifiedCacheKey?:string){
      if(diskKey&&diskCacheAllowed(file)){
       const saved=await readMediaBlock(state.account,diskKey,index,end-start);
       if(!valid())throw Error("Playback closed");
-      if(saved)return saved;
+      if(saved){persisted.add(index);return saved;}
      }
      if(!resolved)throw Error("Offline cache block missing");
      await networkGate();if(!valid())throw Error("Playback closed");
@@ -112,7 +115,7 @@ export function playMedia(file:TeleFile,verifiedCacheKey?:string){
       base+=seg.size;if(base>=end)break;
      }
      if(written!==out.length||!valid())throw Error("Incomplete media block");
-     if(diskKey&&diskCacheAllowed(file))await writeMediaBlock(state.account,diskKey,index,out,file).catch(()=>false);
+     if(diskKey&&diskCacheAllowed(file)){const stored=await writeMediaBlock(state.account,diskKey,index,out,file).catch(()=>false);if(stored)persisted.add(index);else cacheFull=true;}
      if(!valid())throw Error("Playback closed");
      blocks.set(index,out);while(blocks.size>16){const first=blocks.keys().next().value;if(first===undefined)break;blocks.delete(first);}
      return out;
@@ -146,6 +149,22 @@ export function playMedia(file:TeleFile,verifiedCacheKey?:string){
     if(!valid()){void invoke("native_audio_action",{token,action:"stop"}).catch(()=>{});void invoke("stop_media_stream",{token}).catch(()=>{});return;}
     useMediaPlayback.setState({...status,nativeToken:token,url,localComplete:Boolean(localKey)});
    }else useMediaPlayback.setState({url,loading:true,localComplete:Boolean(localKey)});
+   // Only warm the active file, and only on Wi-Fi. A single speculative block
+   // at a time yields to decoder requests and stops on pause/close/seek changes.
+   if(resolved&&useDisk){
+    let warming=false;
+    const warm=async()=>{
+     const p=useMediaPlayback.getState();
+     if(!valid()||document.hidden||warming||cacheFull||inflight.size||(!p.playing&&!p.loading)||useAutoDownload.getState().network!=="wifi"||!diskCacheAllowed(file))return;
+     const window=readAheadWindow(total,p.duration,p.time,p.rate,p.kind,BLOCK);if(!window)return;
+     let index=window.start;while(index<window.end&&persisted.has(index))index++;
+     if(index>=window.end)return;
+     warming=true;
+     try{await loadBlock(index);}catch{/* Speculative failure must never terminate playback. */}finally{warming=false;}
+    };
+    const timer=setInterval(()=>void warm(),200);
+    state.abort.signal.addEventListener("abort",()=>clearInterval(timer),{once:true});
+   }
   }catch(err){if(valid()){dispose();useMediaPlayback.setState({loading:false,error:true,errorMessage:err instanceof Error?err.message:undefined,playing:false});}}
  });
  return true;
