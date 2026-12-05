@@ -13,7 +13,7 @@ export const MEDIA_BLOCK=512*1024;
 export const GIB=1024**3;
 const hash=(s:string)=>bytesToHex(sha256(new TextEncoder().encode(s)));
 export const cacheAccount=(account:string)=>hash(account);
-export const CACHE_BUDGETS=[2,8,16,32,64] as const;
+export const CACHE_BUDGETS=[2,4,8,16,32,64] as const;
 export function mediaBudget(account:string){
  try{const saved=Number(localStorage.getItem("td-media-budget:"+cacheAccount(account)));if(CACHE_BUDGETS.some(v=>v===saved))return saved*GIB;return 16*GIB;}catch{return 16*GIB;}
 }
