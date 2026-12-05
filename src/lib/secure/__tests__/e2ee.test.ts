@@ -200,6 +200,16 @@ describe("useEncryptionStore lifecycle", () => {
 });
 
 describe("multi-device account vault sync & isolation", () => {
+  it("restores the original automatic key after legacy manual lock without rotating it",async()=>{
+    const {vaultMetadata}=await useEncryptionStore.getState().syncFromRemoteMetadata("-100RECOVERY",null);
+    await useEncryptionStore.getState().lock();
+    expect(useEncryptionStore.getState().masterKey).toBeNull();
+    expect(await useEncryptionStore.getState().restoreAutoKey("-100OTHER",vaultMetadata)).toBe(false);
+    expect(await useEncryptionStore.getState().restoreAutoKey("-100RECOVERY",{...vaultMetadata,accountKeyB64:"AAAA"})).toBe(false);
+    expect(await useEncryptionStore.getState().restoreAutoKey("-100RECOVERY",vaultMetadata)).toBe(true);
+    expect(useEncryptionStore.getState().unlocked).toBe(true);
+    expect(vaultMap.get(e2eeRawKey("-100RECOVERY"))).toBe(vaultMetadata.accountKeyB64);
+  });
   it("auto-generates a random key once per account, caches it in scoped vault, and syncs seamlessly to a second device", async () => {
     // Device A: first login to channel "-1001" with empty metadata
     const device1 = await useEncryptionStore
