@@ -4,25 +4,16 @@ import {
   Lock,
   Fingerprint,
   ScanFace,
-  ShieldAlert,
   AlertTriangle,
   Eye,
   EyeOff,
   Loader2,
 } from "lucide-react";
 import { useAppLockStore } from "@/stores/appLockStore";
-import { useAuthStore } from "@/stores/authStore";
+import { PasscodeRecoveryDialog } from "./PasscodeRecoveryDialog";
 import { PinKeypad } from "./PinKeypad";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { isTauriRuntime } from "@/lib/runtime/bridge";
 
@@ -40,9 +31,6 @@ export function LockScreen() {
   const BioIcon = biometricsType === "face_id" ? ScanFace : Fingerprint;
   const unlockWithBiometrics = useAppLockStore((s) => s.unlockWithBiometrics);
   const unlockWithPasscode = useAppLockStore((s) => s.unlockWithPasscode);
-  const resetAppLockOnLogout = useAppLockStore((s) => s.resetAppLockOnLogout);
-
-  const logout = useAuthStore((s) => s.logout);
 
   const [pinDigits, setPinDigits] = useState<string[]>([]);
   const [passphrase, setPassphrase] = useState("");
@@ -82,7 +70,7 @@ export function LockScreen() {
       autoBiometricsTriggered.current = false;
       return;
     }
-    if (!enabled || !canUseBiometrics || preferPin || autoBiometricsTriggered.current) {
+    if (!enabled || !canUseBiometrics || preferPin || forgotDialogOpen || autoBiometricsTriggered.current) {
       return;
     }
 
@@ -144,7 +132,7 @@ export function LockScreen() {
       document.removeEventListener("visibilitychange", handleVisibleOrFocus);
       if (unlistenFocus) unlistenFocus();
     };
-  }, [isLocked, enabled, canUseBiometrics, preferPin, runBiometrics]);
+  }, [isLocked, enabled, canUseBiometrics, preferPin, forgotDialogOpen, runBiometrics]);
 
   // Trigger shake animation on error
   const triggerShake = useCallback(() => {
@@ -263,14 +251,6 @@ export function LockScreen() {
       setPassphrase("");
       setIsSubmitting(false);
     }
-  };
-
-  const handleForgotConfirm = async () => {
-    setForgotDialogOpen(false);
-    const { logoutTelegram } = await import("@/lib/telegram/logout");
-    await logoutTelegram().catch(() => {});
-    logout();
-    await resetAppLockOnLogout();
   };
 
   if (!isLocked || !enabled) return null;
@@ -443,53 +423,14 @@ export function LockScreen() {
       <div className="w-full flex items-center justify-center max-w-sm sm:max-w-md">
         <button
           type="button"
-          onClick={() => setForgotDialogOpen(true)}
+          disabled={bioBusy||isSubmitting} onClick={() => {setPreferPin(true);setForgotDialogOpen(true);}}
           className="text-xs font-medium text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer transition-colors px-2.5 py-1 rounded-lg outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B57D0]/50 dark:focus-visible:ring-[#8ab4f8]/50"
         >
           {t("security.lockScreen.forgot", "Forgot passcode?")}
         </button>
       </div>
 
-      {/* Forgot Passcode Recovery Modal */}
-      <Dialog open={forgotDialogOpen} onOpenChange={setForgotDialogOpen}>
-        <DialogContent className="rounded-2xl max-w-md p-6 bg-white dark:bg-[#0E1015] border border-slate-200 dark:border-white/10 shadow-2xl">
-          <DialogHeader>
-            <div className="flex items-center gap-2.5 mb-1.5">
-              <div className="h-9 w-9 rounded-full bg-rose-100 dark:bg-rose-950/60 text-rose-600 flex items-center justify-center shrink-0">
-                <ShieldAlert className="h-5 w-5" />
-              </div>
-              <DialogTitle className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
-                {t("security.lockScreen.forgotTitle", "Forgot Your Passcode?")}
-              </DialogTitle>
-            </div>
-            <DialogDescription className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-              {t(
-                "security.lockScreen.forgotDescription",
-                "To protect your privacy, TeleDrive cannot recover a forgotten passcode. Resetting it will sign you out of this device and remove the lock. All your files and backups remain completely safe and untouched in your Telegram cloud."
-              )}
-            </DialogDescription>
-          </DialogHeader>
-
-          <DialogFooter className="!flex !flex-row !justify-end items-center gap-2 mt-3">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setForgotDialogOpen(false)}
-              className="!w-auto shrink-0 rounded-full px-4 min-h-10 text-xs font-semibold cursor-pointer"
-            >
-              {t("security.lockScreen.cancel", "Cancel")}
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={handleForgotConfirm}
-              className="!w-auto shrink-0 rounded-full px-4 min-h-10 text-xs font-semibold cursor-pointer"
-            >
-              {t("security.lockScreen.resetShort")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {forgotDialogOpen&&<PasscodeRecoveryDialog onClose={()=>setForgotDialogOpen(false)}/>}
     </div>
   );
 }
