@@ -600,14 +600,22 @@
       "events": {
         "login": "Signed in",
         "logout": "Signed out",
-        "locked": "Locked",
-        "unlocked": "Unlocked",
-        "failed": "Authentication failed",
+        "locked": "App locked",
+        "unlocked": "App unlocked",
+        "failed": "Incorrect passcode",
         "enabled": "Lock enabled",
         "disabled": "Lock disabled",
         "done": "Completed",
         "error": "Failed",
-        "cancelled": "Cancelled"
+        "cancelled": "Cancelled",
+        "sessionRestored": "Session restored",
+        "bioFailed": "Biometric authentication unsuccessful",
+        "passcodeCreated": "Passcode created",
+        "passcodeChanged": "Passcode changed",
+        "bioEnabled": "Biometric unlock enabled",
+        "bioDisabled": "Biometric unlock disabled",
+        "timeoutChanged": "Auto-lock timeout changed",
+        "privacyChanged": "Privacy shield"
       },
       "folderAuth": "Authenticate to manage folder privacy",
       "folderDenied": "Protected folder. Unlock or remove protection before continuing.",
@@ -673,6 +681,46 @@
       "useBiometrics": "Biometric unlock",
       "createPasscode": "Create passcode",
       "required": "Required"
+    },
+    "historyDetail": {
+      "retention": "Auto-delete",
+      "off": "Off",
+      "on": "On",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "retentionConfirm_one": "Events at least {{count}} day old will be deleted. Apply the new retention?",
+      "retentionConfirm_other": "Events at least {{count}} days old will be deleted. Apply the new retention?",
+      "apply": "Apply",
+      "all": "All",
+      "failedOnly": "Failed",
+      "count_one": "{{count}} event",
+      "count_other": "{{count}} events",
+      "more": "Show more",
+      "method": {
+        "pin": "PIN",
+        "passphrase": "Passphrase",
+        "face_id": "Face ID",
+        "touch_id": "Touch ID",
+        "biometric": "Biometrics",
+        "device_auth": "Device authentication"
+      },
+      "reason": {
+        "startup": "App launch",
+        "background": "Left app",
+        "manual": "Manual lock",
+        "idle": "Inactivity",
+        "session_restore": "Saved session",
+        "new_session": "New session"
+      },
+      "pinLength_one": "{{count}} digit",
+      "pinLength_other": "{{count}} digits",
+      "attempts_one": "{{count}} failed attempt",
+      "attempts_other": "{{count}} failed attempts",
+      "cooldown_one": "Locked for {{count}} second",
+      "cooldown_other": "Locked for {{count}} seconds",
+      "minutes_one": "{{count}} minute",
+      "minutes_other": "{{count}} minutes",
+      "immediate": "Immediately"
     }
   },
   "cache": {
