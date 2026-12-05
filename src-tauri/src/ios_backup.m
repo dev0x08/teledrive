@@ -114,7 +114,8 @@ static NSDictionary *photoInventory(NSString *account){
  if(![@[@"authorized",@"limited"] containsObject:permission])return fail(@"Photo library permission unavailable");
  [resources removeAllObjects];NSMutableArray *rows=[NSMutableArray array];
  PHFetchResult<PHAsset *> *assets=[PHAsset fetchAssetsWithOptions:nil];
- for(PHAsset *asset in assets){
+ for(NSUInteger assetIndex=0;assetIndex<assets.count;assetIndex++){
+  PHAsset *asset=[assets objectAtIndex:assetIndex];
   NSString *root=asset.mediaType==PHAssetMediaTypeImage?PhotoRoot:asset.mediaType==PHAssetMediaTypeVideo?VideoRoot:nil;
   if(!root||![activePaths containsObject:root])continue;
   NSArray<PHAssetResource *> *items=[PHAssetResource assetResourcesForAsset:asset];NSUInteger index=0,found=0;
