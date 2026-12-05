@@ -91,11 +91,13 @@ export default function SecuritySection({compact=false}:{compact?:boolean}={}) {
         const channel=before.activeChannelId;
         if(!channel)return;
         const {getIndexQueue}=await import("@/lib/storage/indexQueue");
+        if(useEncryptionStore.getState().activeChannelId!==channel||useAppLockStore.getState().isLocked)return;
         const remote=getIndexQueue(channel).getVaultMetadata();
         if(remote?.mode==="auto"&&remote.accountKeyB64&&remote.saltB64===before.config?.saltB64){
           await before.syncFromRemoteMetadata(channel,remote);
         }else{
           const {runSyncTickOnce}=await import("@/lib/sync/remoteSync");
+          if(useEncryptionStore.getState().activeChannelId!==channel||useAppLockStore.getState().isLocked)return;
           await runSyncTickOnce(channel);
         }
         if(useEncryptionStore.getState().activeChannelId===channel&&useEncryptionStore.getState().unlocked)toast.success(t("security.pinRecovery.keyReady"));
