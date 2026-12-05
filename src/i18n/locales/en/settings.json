@@ -227,6 +227,7 @@
     "callout": "<strong>Theme Synchronization:</strong> TeleDrive uses Google Drive's curated HSL color tokens across both light (`#F8FAFD`) and dark (`#131314`) surfaces, ensuring high contrast and reduced eye strain."
   },
   "storage": {
+    "streaming": {"title":"Streaming","wifi":"Stream over Wi-Fi","cellular":"Stream over mobile data","warn":"Mobile data warning","hint":"Applies to playback that needs network data. Fully cached files remain available offline."},
     "title": "Storage",
     "description": "Monitor your Telegram cloud storage space, active files, and trash retention.",
     "totalUsed": "Total Storage Used",
