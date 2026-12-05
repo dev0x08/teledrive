@@ -16,8 +16,8 @@ import type { TeleFile } from "@/lib/types";
 
 const BLOCK=512*1024;
 type Request={requestId:string;offset:number;length:number};
-type State={file:TeleFile|null;kind:"audio"|"video";url:string|null;loading:boolean;error:boolean;errorMessage?:string;expanded:boolean;playing:boolean;time:number;duration:number;rate:number;toggleRequest:number;nativeToken:string|null};
-const initial:State={file:null,kind:"audio",url:null,loading:false,error:false,expanded:false,playing:false,time:0,duration:0,rate:1,toggleRequest:0,nativeToken:null};
+type State={file:TeleFile|null;kind:"audio"|"video";url:string|null;loading:boolean;error:boolean;errorMessage?:string;expanded:boolean;playing:boolean;time:number;duration:number;rate:number;volume:number;toggleRequest:number;nativeToken:string|null};
+const initial:State={file:null,kind:"audio",url:null,loading:false,error:false,expanded:false,playing:false,time:0,duration:0,rate:1,volume:1,toggleRequest:0,nativeToken:null};
 export const useMediaPlayback=create<State>(()=>initial);
 let generation=0;
 let active:{token:string;abort:AbortController;account:string;session:string|null;file:TeleFile;native:boolean;diskEnabled:boolean}|null=null;
@@ -150,8 +150,8 @@ export function playMedia(file:TeleFile,verifiedCacheKey?:string){
  });
  return true;
 }
-type NativeAudioStatus=Pick<State,"time"|"duration"|"rate"|"playing"|"loading"|"error">;
-export async function nativeAudioAction(token:string,action:"toggle"|"seek"|"rate"|"status",value?:number){
+type NativeAudioStatus=Pick<State,"time"|"duration"|"rate"|"volume"|"playing"|"loading"|"error">;
+export async function nativeAudioAction(token:string,action:"toggle"|"seek"|"rate"|"volume"|"status",value?:number){
  if(active?.token!==token||!allowed(active))return;
  try{
   const status=await invoke<NativeAudioStatus>("native_audio_action",{token,action,value});
