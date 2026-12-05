@@ -3,7 +3,7 @@ import { cacheStatus } from "../../../components/preview/ChannelCacheBadge";
 describe("channel cache status",()=>{
  const key="a".repeat(64);
  it("does not report complete when a network limit is reached",()=>{
-  expect(cacheStatus(1000,100,key,true)).toMatchObject({percent:10,bytes:100,complete:false,active:true});
+  expect(cacheStatus(1000,100,key,true,false,true)).toMatchObject({percent:10,bytes:100,complete:false,active:true});
   expect(cacheStatus(1000,999,key)).toMatchObject({percent:99,complete:false});
  });
  it("only reports device icon for the exact full verified byte length",()=>{
@@ -12,6 +12,6 @@ describe("channel cache status",()=>{
   expect(cacheStatus(1000,1000)).toMatchObject({percent:0,complete:false});
  });
  it("shows paused progress without active animation",()=>{
-  expect(cacheStatus(1000,720,key,true,true)).toMatchObject({percent:72,complete:false,active:false,paused:true});
+  expect(cacheStatus(1000,720,key,true,true,true)).toMatchObject({percent:72,complete:false,active:false,paused:true,requested:true});
  });
 });
