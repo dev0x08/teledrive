@@ -36,7 +36,7 @@
  */
 
 import { invoke } from "@tauri-apps/api/core";
-import { isIOSBackup,isPhotoResource,openIOSBackupLease,requireBackupWifi,shouldRetryIOSBackup,type IOSBackupLease } from "./iosSources";
+import { isIOSBackup,isPhotoResource,openIOSBackupLease,requireBackupWifi,shouldRetryIOSBackup,iosBackupDeviceName,type IOSBackupLease } from "./iosSources";
 import { documentFingerprint,mediaMatches,verifyOriginalChunks,type VerifiedMedia } from "./backupVerification";
 import { useEncryptionStore } from "../secure/e2ee";
 import { pathMatchesExclude } from "./sourceFolders";
@@ -247,7 +247,7 @@ async function resolveChannelId(): Promise<string | null> {
  */
 export function buildDeviceFolder(): string {
   const os = detectOS();
-  const name = getDeviceName();
+  const name = isIOSBackup()?iosBackupDeviceName():getDeviceName();
   const segment = sanitizeFolderSegment(`${name} (${os})`);
   return `/TeleDrive Backups/${segment}`;
 }
@@ -430,7 +430,7 @@ async function runBackupInner(opts: RunBackupOptions,lease?:IOSBackupLease): Pro
   if (!manifest.deviceName) {
     manifest = {
       ...manifest,
-      deviceName: getDeviceName(),
+      deviceName: lease?iosBackupDeviceName():getDeviceName(),
       deviceOs: detectOS(),
     };
   }
