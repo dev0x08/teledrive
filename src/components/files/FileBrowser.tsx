@@ -294,7 +294,7 @@ const FolderGridCard = React.memo(function FolderGridCard({
         data-folder-id={folder.id}
         style={{ animationDelay: `${Math.min(index, 15) * 20}ms`, WebkitTouchCallout:isMobile?"none":undefined }}
         className={cn(
-          "group relative flex items-center justify-between gap-2 h-11 sm:h-12 px-2.5 sm:px-3.5 rounded-xl transition-all duration-150 cursor-pointer select-none border border-transparent hover:border-slate-300/80 dark:hover:border-white/[0.08]",
+          "td-file-card group relative flex items-center justify-between gap-2 h-14 sm:h-14 px-2.5 sm:px-3.5 rounded-xl transition-all duration-150 cursor-pointer select-none border border-transparent hover:border-slate-300/80 dark:hover:border-white/[0.08]",
           isSelected
             ? "bg-accent text-accent-foreground dark:bg-accent dark:text-accent-foreground font-medium shadow-xs border-transparent"
             : isDragOver
@@ -445,7 +445,7 @@ const FileGridCard = React.memo(function FileGridCard({
         onContextMenu={e=>onTouchContextMenu(e,file)}
         style={{ animationDelay: `${Math.min(foldersCount + index, 15) * 20}ms`, WebkitTouchCallout:isMobile?"none":undefined }}
         className={cn(
-          "group relative flex flex-col rounded-2xl transition-all duration-150 cursor-pointer overflow-hidden text-left select-none h-38 sm:h-48 md:h-52 bg-white dark:bg-[#111214] hover:bg-[#f8fafd] dark:hover:bg-card border border-slate-200/90 dark:border-white/[0.04] hover:border-slate-300 dark:hover:border-white/[0.08] hover:shadow-md [content-visibility:auto] [contain-intrinsic-size:auto_208px]",
+          "td-file-card group relative flex flex-col rounded-2xl transition-all duration-150 cursor-pointer overflow-hidden text-left select-none h-40 sm:h-48 md:h-52 bg-card hover:bg-[#f8fafd] dark:hover:bg-card border border-slate-200/90 dark:border-white/[0.04] hover:border-slate-300 dark:hover:border-white/[0.08] hover:shadow-md [content-visibility:auto] [contain-intrinsic-size:auto_208px]",
           isSelected
             ? "bg-accent/30 dark:bg-accent/30 ring-2 ring-[#0b57d0] dark:ring-[#a8c7fa] border-transparent shadow-xs"
             : "",
@@ -1592,13 +1592,13 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
   };
 
   return (
-    <div className={cn("flex flex-col h-full px-3 pt-2 pb-4 md:p-6 lg:p-7 space-y-4", isDraggingActive && "dragging-active")}>
+    <div className={cn("flex flex-col min-h-0 flex-1 px-3 pt-3 pb-4 md:p-6 lg:p-7 space-y-4", isDraggingActive && "dragging-active")}>
       {/* File Browser Header Toolbar: Show on desktop OR when there are breadcrumbs on mobile */}
       {(!isMobile || breadcrumbs.length > 0) && (
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between pb-1 sm:pb-2 shrink-0">
           <div className="space-y-1">
             {/* Hide h1 on mobile — the DriveLayout topbar already shows the page title inline */}
-            <h1 className="hidden md:block text-2xl font-semibold tracking-tight text-[#1f1f1f] dark:text-[#e3e3e3]">
+            <h1 className="td-page-title hidden md:block">
               {headerTitle}
             </h1>
             {(mode === "drive" || mode === "backups") && breadcrumbs.length > 0 && (

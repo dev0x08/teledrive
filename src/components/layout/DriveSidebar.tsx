@@ -41,7 +41,9 @@ export const DriveSidebar = React.memo(function DriveSidebar({
   handleSidebarDrop,
 }: DriveSidebarProps) {
   const location = useLocation();
-  const { t } = useTranslation("drive");
+  const { t,i18n } = useTranslation("drive");
+  const vi=i18n.language.startsWith("vi");
+  const groups=[{label:vi?"Không gian làm việc":"Workspace",paths:["/drive/my-drive","/drive/channels","/drive/transfers"]},{label:vi?"Thư viện":"Library",paths:["/drive/library","/drive/offline","/drive/file-tools","/drive/recent","/drive/starred"]},{label:vi?"Quản lý":"Manage",paths:["/drive/archived","/drive/trash","/drive/backups"]}];
 
   return (
     <div className="flex flex-col h-full bg-background select-none">
@@ -53,8 +55,8 @@ export const DriveSidebar = React.memo(function DriveSidebar({
       )}
 
       {/* Navigation items: Google Drive full-rounded pills */}
-      <nav className="flex-1 px-3 py-2 space-y-1 overflow-y-auto">
-        {navItems.map((item) => {
+      <nav className="flex-1 px-3 py-2 space-y-2 overflow-y-auto">
+        {groups.map(group=><section key={group.label} className="space-y-1"><h3 className="px-3 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{group.label}</h3>{navItems.filter(item=>group.paths.includes(item.path)).map((item) => {
           const Icon = item.icon;
           const isActive =
             location.pathname === item.path ||
@@ -62,8 +64,9 @@ export const DriveSidebar = React.memo(function DriveSidebar({
             (item.path === "/drive/backups" && location.pathname.startsWith("/drive/backups"));
           return (
             <Link
-              key={item.label}
+              key={item.path}
               to={item.path}
+              aria-current={isActive?"page":undefined}
               onClick={() => isMobile && setSidebarOpen(false)}
               onDragOver={(e) => handleSidebarDragOver(e, item.path)}
               onDragEnter={(e) => handleSidebarDragEnter(e, item.path)}
@@ -81,7 +84,7 @@ export const DriveSidebar = React.memo(function DriveSidebar({
               }}
               data-drop-target={item.dropTarget ?? undefined}
               className={cn(
-                "flex items-center gap-3.5 px-4 h-11 sm:h-10 rounded-full text-sm font-medium transition-colors select-none cursor-pointer",
+                "td-nav-item flex items-center gap-3 px-3 h-12 sm:h-11 rounded-xl text-sm font-medium transition-colors select-none cursor-pointer",
                 isActive
                   ? "bg-accent text-accent-foreground font-semibold dark:bg-accent dark:text-accent-foreground"
                   : sidebarDragOverPath === item.path
@@ -105,7 +108,7 @@ export const DriveSidebar = React.memo(function DriveSidebar({
               )}
             </Link>
           );
-        })}
+        })}</section>)}
 
         {/* Settings item in mobile drawer */}
         {isMobile && (
@@ -134,10 +137,7 @@ export const DriveSidebar = React.memo(function DriveSidebar({
           <span>{t("sidebar.storage")}</span>
         </div>
 
-        {/* Google style linear progress bar */}
-        <div className="w-full h-1 bg-[#e0e2ec] dark:bg-card rounded-full overflow-hidden">
-          <div className="h-full bg-primary dark:bg-primary rounded-full w-2" />
-        </div>
+        {/* Telegram cloud has no known quota denominator; avoid fake progress. */}
 
         <div className="flex flex-col gap-0.5">
           <span className="text-xs text-[#444746] dark:text-[#c4c7c5]">

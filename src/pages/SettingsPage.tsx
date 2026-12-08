@@ -30,11 +30,11 @@ export default function SettingsPage() {
 
   // Default active section is Telegram Account
   const requested=params.get("section");
-  const initialSection:SectionType=requested==="libraryBackup"?"libraryBackup":requested==="smart"?"smart":requested==="security"?"security":requested==="cache"&&isTauriRuntime()?"cache":"account";
+  const initialSection:SectionType=requested==="storage"?"storage":requested==="libraryBackup"?"libraryBackup":requested==="smart"?"smart":requested==="security"?"security":requested==="cache"&&isTauriRuntime()?"cache":"account";
   const [activeSection, setActiveSection] = useState<SectionType>(initialSection);
 
   // For mobile navigation flow: nav list -> tap -> shows content screen with a back button to nav list
-  const [mobileShowContent, setMobileShowContent] = useState(()=>requested==="libraryBackup"||requested==="account"||requested==="smart"||requested==="security"||(requested==="cache"&&isTauriRuntime()));
+  const [mobileShowContent, setMobileShowContent] = useState(()=>requested==="storage"||requested==="libraryBackup"||requested==="account"||requested==="smart"||requested==="security"||(requested==="cache"&&isTauriRuntime()));
 
   const sections = [
     {id:"libraryBackup" as const,label:i18n.language.startsWith("vi")?"Đồng bộ bộ sưu tập":"Library sync",icon:Database,component:LibraryBackupSection},
@@ -163,9 +163,9 @@ export default function SettingsPage() {
 
 
   return (
-    <div className="flex flex-col h-[100dvh] min-h-[100dvh] overflow-hidden bg-background text-foreground select-none">
+    <div className="td-settings flex flex-col h-[100dvh] overflow-hidden select-none">
       {/* Topbar Settings Header */}
-      <header className="flex items-center gap-3 px-4 md:px-6 h-[calc(3.5rem+var(--safe-area-top,0px))] md:h-16 pt-[var(--safe-area-top,0px)] md:pt-0 shrink-0 bg-background border-b md:border-b-0 border-slate-200/60 dark:border-white/[0.04]">
+      <header className="td-topbar flex items-center gap-3 px-4 md:px-6 h-[calc(3.5rem+var(--safe-area-top,0px))] md:h-16 pt-[var(--safe-area-top,0px)] md:pt-0 shrink-0 bg-background border-b md:border-b-0 border-slate-200/60 dark:border-white/[0.04]">
         <Button
           variant="ghost"
           size="icon"
@@ -206,14 +206,14 @@ export default function SettingsPage() {
                     type="button"
                     aria-current={!isMobile && isSelected ? "page" : undefined}
                     onClick={() => (isMobile ? handleMobileSelect(sec.id) : setActiveSection(sec.id))}
-                    className={`w-full flex items-center justify-between gap-3.5 px-4 min-h-14 md:min-h-10 rounded-none md:rounded-full text-sm font-medium transition-colors text-left cursor-pointer ${
+                    className={`w-full flex items-center justify-between gap-3.5 px-4 min-h-14 md:min-h-10 rounded-none md:rounded-xl text-sm font-medium transition-colors text-left cursor-pointer ${
                       isSelected && !isMobile
                         ? "bg-accent dark:bg-accent/60 text-accent-foreground dark:text-accent-foreground font-semibold"
                         : "text-[#444746] dark:text-[#C4C7C5] hover:bg-accent dark:hover:bg-white/[0.04] active:bg-accent dark:active:bg-white/[0.06] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]"
                     }`}
                   >
                     <div className="flex items-center gap-3.5 min-w-0">
-                      <Icon className={`h-5 w-5 md:h-4.5 md:w-4.5 shrink-0 ${isSelected && !isMobile ? "text-[#0B57D0] dark:text-[#8ab4f8]" : "text-[#444746] dark:text-[#C4C7C5]"}`} />
+                      <span className="size-9 rounded-xl bg-accent text-accent-foreground flex items-center justify-center shrink-0"><Icon className="size-5"/></span>
                       <span className="min-w-0 break-words">{sec.label}</span>
                     </div>
                     <ChevronRight className="h-4 w-4 text-[#747775]/60 dark:text-[#9aa0a6]/60 shrink-0 md:hidden" />
@@ -232,9 +232,9 @@ export default function SettingsPage() {
 
         {/* Settings Panel Content Area */}
         {(!isMobile || mobileShowContent) && (
-          <div className="flex-1 overflow-hidden md:mr-4 md:mb-4 md:rounded-3xl bg-surface dark:bg-surface border-0 md:border md:border-slate-200/60 md:dark:border-white/[0.04] shadow-xs flex flex-col">
+          <div className="td-surface flex-1 overflow-hidden md:mr-3 md:mb-3 md:rounded-2xl bg-surface dark:bg-surface border-0 md:border md:border-slate-200/60 md:dark:border-white/[0.04] shadow-xs flex flex-col">
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8 pb-[max(var(--safe-area-bottom,1.5rem),1.5rem)] md:pb-8">
-              <div key={activeSection} className="max-w-3xl animate-fade-in">
+              <div key={activeSection} className="max-w-3xl mx-auto">
                 <ActiveComponent />
               </div>
             </div>

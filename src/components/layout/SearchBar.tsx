@@ -7,6 +7,10 @@ import { useFileStore } from "@/stores/fileStore";
 import { fuzzySearch } from "@/lib/search/searchEngine";
 import { FileIcon } from "../files/FileIcon";
 import { TeleFile } from "@/lib/types";
+import {useAuthStore} from "@/stores/authStore";
+import {useAppLockStore} from "@/stores/appLockStore";
+import {useFolderPrivacy,fileBlocked,fullFolderPath,isFolderEntry,withinFolder} from "@/lib/secure/folderPrivacy";
+import {isBackupItem} from "@/lib/backup/visibility";
 
 export default function SearchBar({ autoFocus, onBlur }: { autoFocus?: boolean; onBlur?: () => void }) {
   const [query, setQuery] = useState("");
@@ -15,12 +19,13 @@ export default function SearchBar({ autoFocus, onBlur }: { autoFocus?: boolean; 
   const { t } = useTranslation("drive");
   
   const files = useFileStore((state) => state.files);
+  const account=useAuthStore(s=>s.phoneNumber),locked=useAppLockStore(s=>s.isLocked),privacy=useFolderPrivacy();
 
   // Defer the fuzzy-search computation so the input stays responsive
   const deferredQuery = useDeferredValue(query);
 
   // Memoize non-trashed files so keystrokes don't re-filter on every render
-  const nonTrashedFiles = useMemo(() => files.filter((f) => !f.trashed), [files]);
+  const nonTrashedFiles = useMemo(() => locked||privacy.error||privacy.account!==account?[]:files.filter(f=>!f.trashed&&!f.versionOf&&!isBackupItem(f)&&!fileBlocked(f,privacy)&&!(isFolderEntry(f)&&privacy.roots.some(r=>withinFolder(fullFolderPath(f),r)&&!privacy.unlocked.includes(r)))), [files,locked,privacy,account]);
 
   // Get top 5 fuzzy match quick results for non-trashed files
   const quickResults = useMemo(
@@ -47,13 +52,14 @@ export default function SearchBar({ autoFocus, onBlur }: { autoFocus?: boolean; 
   };
 
   const handleQuickResultClick = (file: TeleFile) => {
+    if(useAppLockStore.getState().isLocked||useAuthStore.getState().phoneNumber!==account||!nonTrashedFiles.some(f=>f.id===file.id)||fileBlocked(file))return;
     setQuery("");
     setIsFocused(false);
     
     const isDir = file.mime === "inode/directory" || file.mime === "application/x-directory";
     if (isDir) {
       // Navigate to the virtual folder
-      navigate(`/drive/folder${file.folderPath === "/" ? "" : file.folderPath}/${file.name}`);
+      navigate("/drive/folder"+fullFolderPath(file).split("/").map(encodeURIComponent).join("/"));
     } else {
       // Trigger global preview event
       const event = new CustomEvent("teledrive-preview-file", { detail: file });
@@ -65,7 +71,7 @@ export default function SearchBar({ autoFocus, onBlur }: { autoFocus?: boolean; 
     <div className="relative w-full">
       <form
         onSubmit={handleSubmit}
-        className={`relative flex items-center w-full h-10 md:h-12 transition-all duration-200 rounded-full px-3.5 md:px-4.5 border ${
+        className={`td-search relative flex items-center w-full h-11 md:h-12 transition-colors px-3.5 md:px-4.5 ${
           isFocused
             ? "bg-white dark:bg-card border-transparent shadow-[0_1px_3px_0_rgba(60,64,67,0.3),0_4px_8px_3px_rgba(60,64,67,0.15)] dark:shadow-[0_1px_3px_0_rgba(0,0,0,0.6)] ring-1 ring-black/5 dark:ring-white/5"
             : "bg-accent hover:bg-[#e1e8f5] dark:bg-secondary dark:hover:bg-muted border-transparent shadow-xs"
@@ -75,7 +81,8 @@ export default function SearchBar({ autoFocus, onBlur }: { autoFocus?: boolean; 
         
         <input
           id="main-search-input"
-          type="text"
+          type="search"
+          aria-label={t("search.placeholder")}
           placeholder={t("search.placeholder")}
           value={query}
           autoFocus={autoFocus}
@@ -118,7 +125,7 @@ export default function SearchBar({ autoFocus, onBlur }: { autoFocus?: boolean; 
                     key={file.id}
                     onMouseDown={(e) => e.preventDefault()} // prevent input blur from unmounting suggestions prematurely
                     onClick={() => handleQuickResultClick(file)}
-                    onDoubleClick={() => handleQuickResultClick(file)}
+                    role="button" tabIndex={0} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();handleQuickResultClick(file);}}}
                     className="flex items-center gap-3 px-4 py-2.5 hover:bg-accent dark:hover:bg-muted cursor-pointer transition-colors"
                   >
                     <FileIcon name={file.name} mime={file.mime} size="sm" className="p-0.5 rounded shrink-0" />

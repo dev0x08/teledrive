@@ -1502,7 +1502,7 @@ export default function AuthPage() {
   }
 
   return (
-    <div className="fixed inset-0 w-full overflow-y-auto overscroll-contain bg-[#f3f6fa] dark:bg-[#10151e] select-none flex flex-col items-center px-4 pt-[max(calc(var(--safe-area-top,0px)+12px),env(safe-area-inset-top,12px))] pb-[max(calc(var(--safe-area-bottom,0px)+12px),env(safe-area-inset-bottom,12px))]">
+    <div className="td-auth fixed inset-0 w-full overflow-y-auto overscroll-contain select-none flex flex-col items-center px-4 pt-[max(calc(var(--safe-area-top,0px)+12px),env(safe-area-inset-top,12px))] pb-[max(calc(var(--safe-area-bottom,0px)+12px),env(safe-area-inset-bottom,12px))]">
       <div className="w-full max-w-[400px] flex justify-end shrink-0 z-30 mb-4">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -1559,7 +1559,7 @@ export default function AuthPage() {
             <img
               src="/teledrive.png"
               alt="TeleDrive"
-              className="size-14 rounded-[18px] bg-card p-2 object-contain shadow-sm border border-border/40"
+              className="size-20 rounded-[24px] bg-card p-3 object-contain shadow-sm border border-border"
             />
             <span className="text-[26px] font-bold tracking-tight text-foreground">
               TeleDrive
@@ -1567,7 +1567,7 @@ export default function AuthPage() {
           </Link>
         </div>
 
-        <div className="w-full min-w-0 bg-card border border-border/60 rounded-[24px] shadow-[0_10px_40px_rgba(26,43,75,0.06)] dark:shadow-none p-4 sm:p-6">
+        <div className="td-auth-card w-full min-w-0 p-5 sm:p-7">
           {error && (
             <div className="mb-3">
               <ErrorBanner message={error} />
