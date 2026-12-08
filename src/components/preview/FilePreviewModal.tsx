@@ -65,7 +65,7 @@ import {
   streamFileToLocalPath,
 } from "@/lib/telegram/downloader";
 import { updateFileLocal } from "@/lib/storage/metadataStore";
-import { archiveVersion } from "@/lib/smart/smartTools";
+import { archiveVersion, contentIdentity } from "@/lib/smart/smartTools";
 import { useAuthStore } from "@/stores/authStore";
 import { useAppLockStore } from "@/stores/appLockStore";
 import { folderMutationBlocked } from "@/lib/secure/folderPrivacy";
@@ -74,7 +74,7 @@ import {
   uploadFileToTelegram,
 } from "@/lib/telegram/uploader";
 import { EncryptionError, requireEncryptionKey } from "@/lib/secure/e2ee";
-import { enqueueSave } from "@/lib/storage/indexQueue";
+import { enqueueSave, IndexRetryExhaustedError } from "@/lib/storage/indexQueue";
 import {
   readOfflineCache,
   getOfflineFilePath,
@@ -257,6 +257,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
   const [isEditMode, setIsEditMode]   = useState(false);
   const [editContent, setEditContent] = useState("");
   const [isSaving, setIsSaving]       = useState(false);
+  const saveInFlight=useRef(false);
   const [saveStatus, setSaveStatus]   = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [cursorPos, setCursorPos]     = useState({ line: 1, col: 1 });
 
@@ -1438,14 +1439,16 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
   }, [currentFile, isEditMode, handleCancelEdit, onClose]);
 
   const handleSave = useCallback(async () => {
-    if (readOnly || !currentFile || isSaving || currentFile.versionOf || currentFile.offline) return;
+    if (readOnly || !currentFile || isSaving || saveInFlight.current || currentFile.versionOf || currentFile.offline) return;
     const auth=useAuthStore.getState();
-    const valid=()=>auth.isAuthenticated&&useAuthStore.getState().phoneNumber===auth.phoneNumber&&useAuthStore.getState().sessionString===auth.sessionString&&!document.hidden&&!useAppLockStore.getState().isLocked&&!folderMutationBlocked(currentFile)&&useFileStore.getState().indexLoadState==="ready"&&useFileStore.getState().files.some(f=>f.id===currentFile.id&&f.messageId===currentFile.messageId&&f.folderPath===currentFile.folderPath&&!f.trashed);
+    const sameSession=()=>auth.isAuthenticated&&useAuthStore.getState().isAuthenticated&&useAuthStore.getState().phoneNumber===auth.phoneNumber&&useAuthStore.getState().sessionString===auth.sessionString;
+    const valid=()=>sameSession()&&!document.hidden&&!useAppLockStore.getState().isLocked&&!folderMutationBlocked(currentFile)&&useFileStore.getState().indexLoadState==="ready"&&useFileStore.getState().files.some(f=>f.id===currentFile.id&&contentIdentity(f)===contentIdentity(currentFile)&&f.folderPath===currentFile.folderPath&&!f.trashed);
     if(!valid())return;
+    saveInFlight.current=true;
     setIsSaving(true); setSaveStatus("saving");
 
     let optimisticFiles: TeleFile[] | null = null;
-    let pushedSnapshot = false;
+    let beforeFiles:TeleFile[]|null=null;
 
     try {
       const bytes = new TextEncoder().encode(editContent);
@@ -1477,8 +1480,11 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
       const newSegments = isHashedUploadResult(uploadRes) ? uploadRes.segments : undefined;
       const newEnc = isHashedUploadResult(uploadRes) ? uploadRes.enc : undefined;
 
+      const store=useFileStore.getState();
+      const latest=store.files.find(f=>f.id===currentFile.id);
+      if(!latest||!valid())throw Error("File changed");
       const updated: TeleFile = {
-        ...currentFile,
+        ...latest,
         messageId: newMessage.id,
         size: bytes.length,
         uploadedAt: Date.now(),
@@ -1490,22 +1496,20 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
       };
 
       if(currentFile.enc&&!newEnc)throw Error("Encrypted upload required");
-      // Preserve old content as a separately addressable version. No remote deletion.
-      //    Push a snapshot BEFORE mutating so we can roll back on hard error.
-      optimisticFiles = useFileStore
-        .getState()
-        .files.map((f) => (f.id === currentFile.id ? updated : f)).concat(archiveVersion(currentFile,crypto.randomUUID(),Date.now()));
-      useFileStore.getState().pushSnapshot();
-      pushedSnapshot = true;
-      useFileStore.getState().setFiles(optimisticFiles);
-
-      // 3) Persist through the shared IndexQueue. Transient errors (FLOOD_WAIT,
-      //    timeout, network) are swallowed by the queue and retried — we keep
-      //    the optimistic UI. Hard errors reject; we roll back below.
-      await enqueueSave(currentFile.channelId, optimisticFiles);
-      // Commit succeeded — discard the snapshot.
-      useFileStore.getState().popSnapshot();
-      pushedSnapshot = false;
+      // Keep the exact previous array. Do not use the shared snapshot ring:
+      // another operation or account can change it while the upload is in flight.
+      beforeFiles=store.files;
+      optimisticFiles=beforeFiles.map(f=>f.id===latest.id?updated:f).concat(archiveVersion(latest,crypto.randomUUID(),Date.now()));
+      store.setFiles(optimisticFiles);
+      optimisticFiles=useFileStore.getState().files;
+      try{await enqueueSave(latest.channelId,optimisticFiles);}catch(err){
+        if(!(err instanceof IndexRetryExhaustedError))throw err;
+        // The durable pending index will retry. Keep both versions.
+        if(sameSession())toast.warning(i18n.t("files:actions.indexStuck"));
+        return;
+      }
+      beforeFiles=null;
+      if(!sameSession()||document.hidden||useAppLockStore.getState().isLocked)return;
 
       // 5) Refresh current active file reference, buffer, parent layout, and view state
       setActiveFile(updated);
@@ -1524,21 +1528,13 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
       setSaveStatus("saved");
       toast.success(t("toast.saved", { name: currentFile.name }));
     } catch (err: any) {
-      // Hard error path: roll back the optimistic files array.
-      if (pushedSnapshot) {
-        const snap = useFileStore.getState().popSnapshot();
-        if (snap) useFileStore.getState().setFiles(snap);
-        else if (optimisticFiles) {
-          // No snapshot — revert by re-applying the old entry.
-          const rolled = useFileStore
-            .getState()
-            .files.map((f) => (f.id === currentFile.id ? currentFile : f));
-          useFileStore.getState().setFiles(rolled);
-        }
-      }
+      // Never replace another account's or a newer operation's catalog.
+      if(beforeFiles&&optimisticFiles&&sameSession()&&useFileStore.getState().files===optimisticFiles)useFileStore.getState().setFiles(beforeFiles);
+      if(!sameSession())return;
       setSaveStatus("error");
       toast.error(t("toast.saveFailed", { message: err.message ?? t("toast.unknownError") }));
     } finally {
+      saveInFlight.current=false;
       setIsSaving(false);
     }
   }, [currentFile, editContent, isSaving, t, onFileUpdate, readOnly]);
@@ -1634,7 +1630,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
     !isHtmlPreview &&
     !isTableView &&
     !isSvgImageView;
-  const canEdit           = Boolean(!readOnly && currentFile && isEditableFile(currentFile) && !isTruncatedPreview && !loading && !error && textContent !== null);
+  const canEdit           = Boolean(!readOnly && currentFile && !currentFile.versionOf && !currentFile.offline && isEditableFile(currentFile) && !isTruncatedPreview && !loading && !error && textContent !== null);
   const canRunInO2        = textContent !== null && !loading && !error && O2_LANG_MAP[langInfo.hljsLang] !== undefined;
 
   const statusParts: string[] = [];

@@ -11,6 +11,7 @@ import {
 import { reserveFolderId } from "../lib/storage/folderIdentity";
 import { useFileStore } from "../stores/fileStore";
 import { useAuthStore } from "../stores/authStore";
+import { useAppLockStore } from "../stores/appLockStore";
 import { TeleFile } from "../lib/types";
 import { toast } from "sonner";
 import { cacheFileOffline, removeOfflineCache } from "../lib/storage/offlineStorage";
@@ -653,8 +654,11 @@ export function useFileActions() {
 
   const moveMultipleToTrash = useCallback(async (fileIds: string[]) => {
     if (fileIds.length === 0) return;
+    const auth=useAuthStore.getState();
     try {
       const channelId = await getChannelId();
+      const latest=useAuthStore.getState();
+      if(!latest.isAuthenticated||latest.phoneNumber!==auth.phoneNumber||latest.sessionString!==auth.sessionString||useAppLockStore.getState().isLocked||document.hidden)throw Error("Session changed");
       const files = useFileStore.getState().files;
       if(files.some(f=>fileIds.includes(f.id)&&folderMutationBlocked(f))) throw new Error(i18nPrivacy.t("settings:security.advanced.folderDenied"));
       const fileIdSet = new Set(fileIds);

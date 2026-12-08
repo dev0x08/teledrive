@@ -267,7 +267,7 @@ async function runTick(){
   catch(error){verifyRequested=true;nextVerification=Date.now()+30000;logger.warn("[MediaPrefetch] Checkpoint verification deferred",error);}
  }
  if(maintaining||paused||(document.hidden&&!backgroundAllowed())||!lockAllowsActive()||useAuthStore.getState().phoneNumber!==account||useAuthStore.getState().sessionString!==session||useMediaPlayback.getState().loading)return;
- if(!document.hidden&&useFileStore.getState().indexLoadState==="ready")enqueueSmartMedia(account,"folder",useFileStore.getState().files);
+ if(!document.hidden&&useFileStore.getState().indexLoadState==="ready"&&readSmartPolicy(account).folders.length)enqueueSmartMedia(account,"folder",useFileStore.getState().files);
  const q=reconcile(account,read(account));
  update(account,q);
  const cap=(j:Job)=>networkCap(useAutoDownload.getState().network,j,Math.min(j.limit,mediaBudget(account)));
