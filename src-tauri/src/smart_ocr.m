@@ -15,16 +15,16 @@ char *teledrive_recognize_image_text(const char *image) {
         CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
         if (!source) return NULL;
         NSDictionary *properties = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source, 0, NULL));
-        double width = [properties[(id)kCGImagePropertyPixelWidth] doubleValue];
-        double height = [properties[(id)kCGImagePropertyPixelHeight] doubleValue];
+        double width = [properties[(__bridge NSString *)kCGImagePropertyPixelWidth] doubleValue];
+        double height = [properties[(__bridge NSString *)kCGImagePropertyPixelHeight] doubleValue];
         if (width <= 0 || height <= 0 || width * height > 40000000) {
             CFRelease(source); return NULL;
         }
         NSDictionary *options = @{
-            (id)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
-            (id)kCGImageSourceCreateThumbnailWithTransform:@YES,
-            (id)kCGImageSourceThumbnailMaxPixelSize:@2500,
-            (id)kCGImageSourceShouldCacheImmediately:@YES
+            (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
+            (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform:@YES,
+            (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@2500,
+            (__bridge NSString *)kCGImageSourceShouldCacheImmediately:@YES
         };
         CGImageRef thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)options);
         CFRelease(source);
@@ -35,7 +35,7 @@ char *teledrive_recognize_image_text(const char *image) {
         if (@available(iOS 16.0, *)) {
             request.automaticallyDetectsLanguage = YES;
         } else {
-            NSArray<NSString *> *supported = [VNRecognizeTextRequest supportedRecognitionLanguagesForTextRecognitionLevel:request.recognitionLevel revision:request.revision error:nil];
+            NSArray<NSString *> *supported = [VNRecognizeTextRequest supportedRecognitionLanguagesForTextRecognitionLevel:request.recognitionLevel revision:request.revision error:NULL];
             if ([supported containsObject:@"vi-VN"]) request.recognitionLanguages = @[@"vi-VN", @"en-US"];
         }
         VNImageRequestHandler *handler = [[VNImageRequestHandler alloc] initWithCGImage:thumbnail options:@{}];
