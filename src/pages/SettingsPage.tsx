@@ -28,10 +28,12 @@ export default function SettingsPage() {
   const [params]=useSearchParams();
 
   // Default active section is Telegram Account
-  const [activeSection, setActiveSection] = useState<SectionType>("account");
+  const requested=params.get("section");
+  const initialSection:SectionType=requested==="smart"?"smart":requested==="security"?"security":requested==="cache"&&isTauriRuntime()?"cache":"account";
+  const [activeSection, setActiveSection] = useState<SectionType>(initialSection);
 
   // For mobile navigation flow: nav list -> tap -> shows content screen with a back button to nav list
-  const [mobileShowContent, setMobileShowContent] = useState(()=>params.get("section")==="account");
+  const [mobileShowContent, setMobileShowContent] = useState(()=>requested==="account"||requested==="smart"||requested==="security"||(requested==="cache"&&isTauriRuntime()));
 
   const sections = [
     {id:"smart" as const,label:i18n.language.startsWith("vi")?"Công cụ thông minh":"Smart tools",icon:Database,component:SmartToolsSection},

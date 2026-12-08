@@ -53,11 +53,11 @@ function lookupPlaybackKey(account:string,file:TeleFile):string|undefined{
   return typeof key==="string"&&/^[a-f0-9]{64}$/i.test(key)?key:undefined;
  }catch{return undefined;}
 }
-export function playMedia(file:TeleFile,verifiedCacheKey?:string){
+export function playMedia(file:TeleFile,verifiedCacheKey?:string,offlineOnly=false){
  const mime=streamMime(file);
  if(!mime||!canStreamMedia(file)||useAppLockStore.getState().isLocked)return false;
  const previous=useMediaPlayback.getState();
- if(active&&allowed(active)&&previous.file?.channelId===file.channelId&&previous.file.messageId===file.messageId&&!previous.error){useMediaPlayback.setState({toggleRequest:previous.toggleRequest+1});return true;}
+ if(!offlineOnly&&active&&allowed(active)&&previous.file?.channelId===file.channelId&&previous.file.messageId===file.messageId&&!previous.error){useMediaPlayback.setState({toggleRequest:previous.toggleRequest+1});return true;}
  closeMedia();
  const auth=useAuthStore.getState();
  if(!auth.phoneNumber||!auth.isAuthenticated)return false;
@@ -79,6 +79,7 @@ export function playMedia(file:TeleFile,verifiedCacheKey?:string){
     if(verified[candidate]===file.size){localKey=candidate;try{localStorage.setItem(playbackKeyStorage(state.account,file),candidate);}catch{}}
    }
    if(!valid())return;
+   if(!localKey&&offlineOnly)throw Error("Offline cache is incomplete");
    if(!localKey){await networkGate();if(!valid())return;}
    const resolved=localKey?null:await resolveDownloadSegments(file.channelId,file.messageId,{segments:file.segments,beforeMediaRequest:networkGate});
    const total=resolved?resolved.segments.reduce((n,s)=>n+s.size,0):file.size;
