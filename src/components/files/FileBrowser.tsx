@@ -1592,7 +1592,7 @@ export function FileBrowser({ folderPath = "/", mode = "drive", searchQuery = ""
   };
 
   return (
-    <div className={cn("flex flex-col min-h-0 flex-1 px-3 pt-3 pb-4 md:p-6 lg:p-7 space-y-4", isDraggingActive && "dragging-active")}>
+    <div className={cn("flex flex-col h-full px-3 pt-3 pb-4 md:p-6 lg:p-7 space-y-4", isDraggingActive && "dragging-active")}>
       {/* File Browser Header Toolbar: Show on desktop OR when there are breadcrumbs on mobile */}
       {(!isMobile || breadcrumbs.length > 0) && (
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between pb-1 sm:pb-2 shrink-0">

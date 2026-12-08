@@ -37,8 +37,8 @@ import {bytesToHex} from "@noble/hashes/utils";
 import {Api} from "telegram";
 import {toast} from "sonner";
 import type {TeleFile} from "@/lib/types";
-const panel="rounded-2xl border border-border bg-card p-3 space-y-3";
-const field="w-full min-h-11 rounded-xl border border-border bg-background px-3 text-sm";
+const panel="td-panel p-4 space-y-3";
+const field="td-search w-full min-h-11 px-3 text-sm";
 const mb=(n:number)=>(n/1024**2).toFixed(1)+" MB";
 export default function SmartToolsSection(){
  const account=useAuthStore(s=>s.phoneNumber);return account?<SmartContent key={account} account={account}/>:null;

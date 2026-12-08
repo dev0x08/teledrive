@@ -19,13 +19,13 @@ export default function SearchBar({ autoFocus, onBlur }: { autoFocus?: boolean; 
   const { t } = useTranslation("drive");
   
   const files = useFileStore((state) => state.files);
-  const account=useAuthStore(s=>s.phoneNumber),locked=useAppLockStore(s=>s.isLocked),privacy=useFolderPrivacy();
+  const authenticated=useAuthStore(s=>s.isAuthenticated),account=useAuthStore(s=>s.phoneNumber),locked=useAppLockStore(s=>s.isLocked),privacy=useFolderPrivacy();
 
   // Defer the fuzzy-search computation so the input stays responsive
   const deferredQuery = useDeferredValue(query);
 
   // Memoize non-trashed files so keystrokes don't re-filter on every render
-  const nonTrashedFiles = useMemo(() => locked||privacy.error||privacy.account!==account?[]:files.filter(f=>!f.trashed&&!f.versionOf&&!isBackupItem(f)&&!fileBlocked(f,privacy)&&!(isFolderEntry(f)&&privacy.roots.some(r=>withinFolder(fullFolderPath(f),r)&&!privacy.unlocked.includes(r)))), [files,locked,privacy,account]);
+  const nonTrashedFiles = useMemo(() => !authenticated||!account||locked||privacy.error||privacy.account!==account?[]:files.filter(f=>!f.trashed&&!f.versionOf&&!isBackupItem(f)&&!fileBlocked(f,privacy)&&!(isFolderEntry(f)&&privacy.roots.some(r=>withinFolder(fullFolderPath(f),r)&&!privacy.unlocked.includes(r)))), [files,locked,privacy,account,authenticated]);
 
   // Get top 5 fuzzy match quick results for non-trashed files
   const quickResults = useMemo(

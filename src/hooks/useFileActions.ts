@@ -278,6 +278,7 @@ async function applyDeletion(
   // Never tombstone or remove a Telegram message still referenced by a surviving file.
   const remainingRefs=new Set(remainingFiles.flatMap(f=>getFileMessageIds(f).map(id=>canonicalChannelId(f.channelId)+":"+id)));
   if(targets.some(f=>getFileMessageIds(f).some(id=>remainingRefs.has(canonicalChannelId(f.channelId)+":"+id))))throw Error("File content is still referenced by another entry");
+  if(targets.some(f=>getFileMessageIds(f).length>0&&canonicalChannelId(f.channelId)!==canonicalChannelId(channelId)))throw Error("Deletion channel mismatch");
   const messageIds = messageIdsFor(targets);
   recordDeletedMessages(channelId, messageIds);
   try {

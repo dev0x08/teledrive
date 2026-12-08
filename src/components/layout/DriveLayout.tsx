@@ -32,7 +32,7 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 import SearchBar from "./SearchBar";
 import { Button } from "@/components/ui/button";
 import { useTelegramProfile } from "@/lib/telegram/accountProfile";
-import { UserRound, Radio, ArrowDownUp, Download, LibraryBig, Wrench } from "lucide-react";
+import { UserRound, Radio, ArrowDownUp, Download, LibraryBig, Wrench, Search } from "lucide-react";
 import {recordMediaVisit} from "@/lib/smart/collections";
 import {clearPlaylist} from "@/lib/smart/playlist";
 import {isTauriRuntime} from "@/lib/runtime/bridge";
@@ -793,11 +793,12 @@ export default function DriveLayout() {
                   onClick={() => setMobileSearchOpen(true)}
                   className="flex-1 min-w-0 flex items-center text-left text-xs sm:text-sm text-[#444746] dark:text-[#8e918f] font-normal truncate cursor-pointer select-none"
                 >
-                  <span className="truncate">
+                  <Search className="size-4 shrink-0 mr-2 text-muted-foreground"/><span className="truncate">
                     {currentPageTitle}
                   </span>
                 </button>
 
+                {appLockEnabled&&<Button variant="ghost" size="icon" className="size-9 shrink-0" onClick={()=>lockNow("manual")} aria-label={t("header.lock")}><Lock className="size-4"/></Button>}
                 {/* Index Queue state pill */}
                 <IndexQueuePill />
 

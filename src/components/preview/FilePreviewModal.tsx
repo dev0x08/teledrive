@@ -689,7 +689,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
   // ── Theme-derived surface colors (Google Drive Material 3) ───────────────
   const colors = useMemo(() => isDark ? {
     bg:         "#000000",
-    topbar:     "#0a0a0a",
+    topbar:     "#1c2634",
     statusbar:  "#0a0a0a",
     border:     "rgba(255, 255, 255, 0.04)",
     text:       "#e3e3e3",
@@ -709,11 +709,11 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
     fallbackBdr:"rgba(255, 255, 255, 0.04)",
     dotGrid:    "#161719",
   } : {
-    bg:         "#f8fafd",
+    bg:         "#f7f9fc",
     topbar:     "#ffffff",
     statusbar:  "#ffffff",
     border:     "#e0e2e7",
-    text:       "#1f1f1f",
+    text:       "#172339",
     muted:      "#444746",
     hover:      "#f0f4f9",
     badgeBg:    "#f0f4f9",
@@ -1677,7 +1677,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
       <div
         className="flex items-center justify-between pl-3 pr-2 sm:pl-4 sm:pr-3 shrink-0 pt-[var(--safe-area-top,env(safe-area-inset-top,0px))]"
         style={{
-          height: "calc(44px + var(--safe-area-top, env(safe-area-inset-top, 0px)))",
+          height: "calc(52px + var(--safe-area-top, env(safe-area-inset-top, 0px)))",
           background: colors.topbar,
           borderBottom: `1px solid ${colors.border}`,
         }}
