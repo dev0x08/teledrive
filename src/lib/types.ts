@@ -54,6 +54,9 @@ export interface TeleFile {
   lastOpenedAt?: number;
   thumbnailUrl?: string;
   offline?: boolean;
+  /** Historical editor snapshot stored as its own Telegram index entry. */
+  versionOf?: string;
+  versionCreatedAt?: number;
 }
 
 export interface SelectedFile {

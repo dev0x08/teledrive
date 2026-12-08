@@ -1,3 +1,4 @@
+import SmartToolsSection from "@/components/settings/SmartToolsSection";
 import SecurityHistorySection from "@/components/settings/SecurityHistorySection";
 import { useState } from "react";
 import { logger } from "@/lib/logger";
@@ -18,10 +19,10 @@ import SettingsSecuritySection from "@/components/settings/SettingsSecuritySecti
 import AboutSection from "@/components/settings/AboutSection";
 import RecoveryDialog from "@/components/settings/RecoveryDialog";
 
-type SectionType = "history" | "vault" | "account" | "backup" | "security" | "storage" | "cache" | "about";
+type SectionType = "smart" | "history" | "vault" | "account" | "backup" | "security" | "storage" | "cache" | "about";
 
 export default function SettingsPage() {
-  const { t } = useTranslation("settings");
+  const { t,i18n } = useTranslation("settings");
   const navigate = useNavigate();
   const isMobile = useIsMobile();
   const [params]=useSearchParams();
@@ -33,6 +34,7 @@ export default function SettingsPage() {
   const [mobileShowContent, setMobileShowContent] = useState(()=>params.get("section")==="account");
 
   const sections = [
+    {id:"smart" as const,label:i18n.language.startsWith("vi")?"Công cụ thông minh":"Smart tools",icon:Database,component:SmartToolsSection},
     {
       id: "account" as const,
       label: t("nav.account"),

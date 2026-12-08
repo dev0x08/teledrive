@@ -64,13 +64,16 @@ import {
   downloadFilePrefixToBuffer,
   streamFileToLocalPath,
 } from "@/lib/telegram/downloader";
-import { updateFileLocal, deleteTelegramMessage } from "@/lib/storage/metadataStore";
+import { updateFileLocal } from "@/lib/storage/metadataStore";
+import { archiveVersion } from "@/lib/smart/smartTools";
+import { useAuthStore } from "@/stores/authStore";
+import { useAppLockStore } from "@/stores/appLockStore";
+import { folderMutationBlocked } from "@/lib/secure/folderPrivacy";
 import {
   isHashedUploadResult,
   uploadFileToTelegram,
 } from "@/lib/telegram/uploader";
-import { EncryptionError } from "@/lib/secure/e2ee";
-import { getFileMessageIds } from "@/lib/files/segmentHelpers";
+import { EncryptionError, requireEncryptionKey } from "@/lib/secure/e2ee";
 import { enqueueSave } from "@/lib/storage/indexQueue";
 import {
   readOfflineCache,
@@ -1435,7 +1438,10 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
   }, [currentFile, isEditMode, handleCancelEdit, onClose]);
 
   const handleSave = useCallback(async () => {
-    if (readOnly || !currentFile || isSaving) return;
+    if (readOnly || !currentFile || isSaving || currentFile.versionOf || currentFile.offline) return;
+    const auth=useAuthStore.getState();
+    const valid=()=>auth.isAuthenticated&&useAuthStore.getState().phoneNumber===auth.phoneNumber&&useAuthStore.getState().sessionString===auth.sessionString&&!document.hidden&&!useAppLockStore.getState().isLocked&&!folderMutationBlocked(currentFile)&&useFileStore.getState().indexLoadState==="ready"&&useFileStore.getState().files.some(f=>f.id===currentFile.id&&f.messageId===currentFile.messageId&&f.folderPath===currentFile.folderPath&&!f.trashed);
+    if(!valid())return;
     setIsSaving(true); setSaveStatus("saving");
 
     let optimisticFiles: TeleFile[] | null = null;
@@ -1445,7 +1451,9 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
       const bytes = new TextEncoder().encode(editContent);
       const newFile = new File([bytes], currentFile.name, { type: currentFile.mime });
 
-      // 1) Upload the updated plaintext bytes cleanly to Telegram.
+      const encryptionKey=currentFile.enc?await requireEncryptionKey(currentFile.enc.s):null;
+      if(!valid())throw Error("Session or file changed");
+      // 1) Upload updated bytes; preserve existing encryption.
       const uploadRes = await uploadFileToTelegram(
         currentFile.channelId,
         currentFile.name,
@@ -1458,9 +1466,12 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
         null,
         {
           allowMultiSegment: true,
+          ...(currentFile.enc?{encryptionKey,encryptionSaltB64:currentFile.enc.s,anonymizedFileName:crypto.randomUUID()+".tde"}:{}),
+          waitUntilReady:async()=>{if(!valid())throw Error("Session or file changed");},
         }
       );
 
+      if(!valid())throw Error("Session or file changed");
       const newMessage = isHashedUploadResult(uploadRes) ? uploadRes.message : uploadRes;
       const newHash = isHashedUploadResult(uploadRes) ? uploadRes.hash : undefined;
       const newSegments = isHashedUploadResult(uploadRes) ? uploadRes.segments : undefined;
@@ -1471,16 +1482,19 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
         messageId: newMessage.id,
         size: bytes.length,
         uploadedAt: Date.now(),
-        ...(newHash ? { hash: newHash } : {}),
+        hash: newHash,
+        offline: false,
+        thumbnailUrl: undefined,
         segments: newSegments,
         enc: newEnc,
       };
 
-      // 2) Build the optimistic files array (replaces the old entry by id).
+      if(currentFile.enc&&!newEnc)throw Error("Encrypted upload required");
+      // Preserve old content as a separately addressable version. No remote deletion.
       //    Push a snapshot BEFORE mutating so we can roll back on hard error.
       optimisticFiles = useFileStore
         .getState()
-        .files.map((f) => (f.id === currentFile.id ? updated : f));
+        .files.map((f) => (f.id === currentFile.id ? updated : f)).concat(archiveVersion(currentFile,crypto.randomUUID(),Date.now()));
       useFileStore.getState().pushSnapshot();
       pushedSnapshot = true;
       useFileStore.getState().setFiles(optimisticFiles);
@@ -1492,19 +1506,6 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
       // Commit succeeded — discard the snapshot.
       useFileStore.getState().popSnapshot();
       pushedSnapshot = false;
-
-      // 4) Fire-and-forget delete of all old Telegram segment message(s).
-      const newIds = new Set(getFileMessageIds(updated));
-      for (const oldId of getFileMessageIds(currentFile)) {
-        if (!newIds.has(oldId)) {
-          deleteTelegramMessage(currentFile.channelId, oldId).catch((err) => {
-            logger.warn(
-              `[FilePreviewModal] Could not delete old message ${oldId} for "${currentFile.name}":`,
-              err?.message || err
-            );
-          });
-        }
-      }
 
       // 5) Refresh current active file reference, buffer, parent layout, and view state
       setActiveFile(updated);
