@@ -5,8 +5,8 @@ import {useAppLockStore} from "@/stores/appLockStore";
 import {useFolderPrivacy} from "@/lib/secure/folderPrivacy";
 import {useMediaPlayback,playMedia,canStreamMedia} from "@/lib/telegram/mediaPlayback";
 import {readLibrary,resolveLibraryFile,libraryAccess,recordMediaVisit,LIBRARY_EVENT} from "./collections";
-type Queue={account:string|null;session:string|null;playlist:string|null;ids:string[];index:number;repeat:boolean};
-const empty:Queue={account:null,session:null,playlist:null,ids:[],index:-1,repeat:false};
+type Queue={account:string|null;session:string|null;playlist:string|null;ids:string[];index:number;repeat:boolean;shuffle:boolean};
+const empty:Queue={account:null,session:null,playlist:null,ids:[],index:-1,repeat:false,shuffle:false};
 export const usePlaylist=create<Queue>(()=>empty);
 export function nextPlaylistIndex(index:number,total:number,direction:1|-1,repeat:boolean){
  if(total<=0||index<0||index>=total)return -1;
@@ -30,7 +30,7 @@ export function startPlaylist(id:string,first?:string){
  const a=useAuthStore.getState(),account=a.phoneNumber;if(!account||!libraryAccess(account,a.sessionString))return false;
  const list=readLibrary(account).collections.find(c=>c.id===id&&c.kind==="playlist");if(!list?.items.length)return false;
  const index=first?list.items.indexOf(first):0;if(index<0)return false;
- return playIndex({account,session:a.sessionString,playlist:id,ids:list.items,index,repeat:false},index,1);
+ return playIndex({account,session:a.sessionString,playlist:id,ids:list.items,index,repeat:false,shuffle:false},index,1);
 }
 export function stepPlaylist(direction:1|-1){
  const q=usePlaylist.getState(),playing=useMediaPlayback.getState();
@@ -38,6 +38,10 @@ export function stepPlaylist(direction:1|-1){
  const index=nextPlaylistIndex(q.index,q.ids.length,direction,q.repeat);
  if(index<0)return false;return playIndex(q,index,direction);
 }
+export function shuffleQueue(ids:string[],index:number,random:()=>number=Math.random){if(index<0||index>=ids.length)return ids.slice();const rest=ids.filter((_,i)=>i!==index);for(let i=rest.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[rest[i],rest[j]]=[rest[j],rest[i]];}return [ids[index],...rest];}
+export function togglePlaylistShuffle(){const q=usePlaylist.getState();if(!q.account||!q.playlist||!libraryAccess(q.account,q.session))return;const id=q.ids[q.index];if(q.shuffle){const c=readLibrary(q.account).collections.find(x=>x.id===q.playlist);if(!c)return;const ids=c.items.filter(x=>q.ids.includes(x));const index=ids.indexOf(id);if(index>=0)usePlaylist.setState({ids,index,shuffle:false});}else{usePlaylist.setState({ids:shuffleQueue(q.ids,q.index),index:0,shuffle:true});}}
+export function jumpPlaylist(id:string){const q=usePlaylist.getState(),index=q.ids.indexOf(id);return index>=0&&playIndex(q,index,1);}
+export function removeQueuedTrack(id:string){const q=usePlaylist.getState();if(!q.account||!libraryAccess(q.account,q.session)||id===q.ids[q.index])return;const current=q.ids[q.index],ids=q.ids.filter(x=>x!==id);usePlaylist.setState({ids,index:ids.indexOf(current)});}
 export function setPlaylistRepeat(repeat:boolean){if(usePlaylist.getState().playlist)usePlaylist.setState({repeat});}
 export function usePlaylistLifecycle(){
  useEffect(()=>{

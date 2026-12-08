@@ -4,8 +4,9 @@ import { useAppLockStore } from "@/stores/appLockStore";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { Play, Pause, X, Loader2, Music, ChevronUp, ChevronDown, RotateCcw, Maximize, Volume2, VolumeX, RotateCw, Minimize, SkipBack, SkipForward, Repeat } from "lucide-react";
-import {usePlaylist,stepPlaylist,setPlaylistRepeat,clearPlaylist} from "@/lib/smart/playlist";
+import { Play, Pause, X, Loader2, Music, ChevronUp, ChevronDown, RotateCcw, Maximize, Volume2, VolumeX, RotateCw, Minimize, SkipBack, SkipForward, Repeat, Shuffle, ListMusic, Trash2 } from "lucide-react";
+import {resolveLibraryFile} from "@/lib/smart/collections";
+import {usePlaylist,stepPlaylist,setPlaylistRepeat,clearPlaylist,togglePlaylistShuffle,jumpPlaylist,removeQueuedTrack} from "@/lib/smart/playlist";
 import { Button } from "@/components/ui/button";
 import { bufferedAhead,bufferRequired,enoughBuffer,BUFFER_TIMEOUT_MS } from "@/lib/telegram/playbackBuffer";
 import { useMediaPlayback, closeMedia, playMedia, watchMediaPrivacy, nativeAudioAction } from "@/lib/telegram/mediaPlayback";
@@ -14,6 +15,7 @@ function stamp(n:number){const s=Math.max(0,Math.floor(Number.isFinite(n)?n:0));
 export default function TelegramMediaPlayer(){
  const {t,i18n}=useTranslation("drive");const state=useMediaPlayback();
  const playlist=usePlaylist(),vi=i18n.language.startsWith("vi");const el=useRef<HTMLMediaElement|null>(null);
+ const [queueOpen,setQueueOpen]=useState(false);
  const [muted,setMuted]=useState(false);const [fullscreen,setFullscreen]=useState(false);
  const [volumeOpen,setVolumeOpen]=useState(false);const volumeArea=useRef<HTMLDivElement>(null);const previousVolume=useRef(1);const ios=getPlatform()==="ios"&&isTauriRuntime();
  const locked=useAppLockStore(s=>s.isLocked);
@@ -68,7 +70,7 @@ export default function TelegramMediaPlayer(){
   sync();
   return()=>{document.removeEventListener("fullscreenchange",sync);v.removeEventListener("webkitbeginfullscreen",enter);v.removeEventListener("webkitendfullscreen",exit);};
  },[state.file?.id,state.kind,locked]);
- useEffect(()=>{setVolumeOpen(false);},[locked,state.expanded]);
+ useEffect(()=>{setVolumeOpen(false);setQueueOpen(false);},[locked,state.expanded,playlist.playlist]);
  useEffect(()=>{if(!volumeOpen)return;const dismiss=(event:PointerEvent)=>{if(event.target instanceof Node&&!volumeArea.current?.contains(event.target))setVolumeOpen(false);};const escape=(event:KeyboardEvent)=>{if(event.key==="Escape"){event.stopPropagation();setVolumeOpen(false);}};const hide=()=>{if(document.hidden)setVolumeOpen(false);};document.addEventListener("pointerdown",dismiss);document.addEventListener("keydown",escape);document.addEventListener("visibilitychange",hide);return()=>{document.removeEventListener("pointerdown",dismiss);document.removeEventListener("keydown",escape);document.removeEventListener("visibilitychange",hide);};},[volumeOpen]);
  if(!state.file||locked)return null;
  const toggle=()=>{if(state.nativeToken){void nativeAudioAction(state.nativeToken,"toggle");return;}toggleWeb();};
@@ -119,5 +121,5 @@ export default function TelegramMediaPlayer(){
  {!state.nativeToken&&<audio key={state.file.id} ref={node=>{el.current=node;}} {...props}/> }
  {state.expanded&&<div className="py-3 flex justify-center"><div className="size-16 rounded-2xl bg-blue-500/10 text-blue-500 flex items-center justify-center"><Music className="size-8"/></div></div>}
  <div className="flex items-center"><div className="flex-1 min-w-0">{header}</div><Button type="button" size="icon" variant="ghost" aria-label={t("media.expand")} aria-expanded={state.expanded} onClick={()=>useMediaPlayback.setState({expanded:!state.expanded})}>{state.expanded?<ChevronDown className="size-4"/>:<ChevronUp className="size-4"/>}</Button></div>
- {timeline}{transport}{playlist.playlist&&state.kind==="audio"&&state.file.id===playlist.ids[playlist.index]&&<div className="flex items-center justify-center gap-2"><Button size="icon" variant="ghost" disabled={playlist.index===0&&!playlist.repeat} aria-label={vi?"Bài trước":"Previous track"} onClick={()=>stepPlaylist(-1)}><SkipBack className="size-4"/></Button><span className="text-xs tabular-nums">{playlist.index+1}/{playlist.ids.length}</span><Button size="icon" variant="ghost" disabled={playlist.index===playlist.ids.length-1&&!playlist.repeat} aria-label={vi?"Bài tiếp":"Next track"} onClick={()=>stepPlaylist(1)}><SkipForward className="size-4"/></Button><Button size="icon" variant={playlist.repeat?"default":"ghost"} aria-pressed={playlist.repeat} aria-label={vi?"Lặp playlist":"Repeat playlist"} onClick={()=>setPlaylistRepeat(!playlist.repeat)}><Repeat className="size-4"/></Button></div>}{error}</div>,document.body);
+ {timeline}{transport}{playlist.playlist&&state.kind==="audio"&&state.file.id===playlist.ids[playlist.index]&&<div className="flex items-center justify-center gap-2"><Button size="icon" variant="ghost" disabled={playlist.index===0&&!playlist.repeat} aria-label={vi?"Bài trước":"Previous track"} onClick={()=>stepPlaylist(-1)}><SkipBack className="size-4"/></Button><span className="text-xs tabular-nums">{playlist.index+1}/{playlist.ids.length}</span><Button size="icon" variant="ghost" disabled={playlist.index===playlist.ids.length-1&&!playlist.repeat} aria-label={vi?"Bài tiếp":"Next track"} onClick={()=>stepPlaylist(1)}><SkipForward className="size-4"/></Button><Button size="icon" variant={playlist.repeat?"default":"ghost"} aria-pressed={playlist.repeat} aria-label={vi?"Lặp playlist":"Repeat playlist"} onClick={()=>setPlaylistRepeat(!playlist.repeat)}><Repeat className="size-4"/></Button><Button size="icon" variant={playlist.shuffle?"default":"ghost"} aria-label={vi?"Trộn bài":"Shuffle"} aria-pressed={playlist.shuffle} onClick={togglePlaylistShuffle}><Shuffle className="size-4"/></Button><Button size="icon" variant="ghost" aria-label={vi?"Hàng đợi":"Queue"} onClick={()=>setQueueOpen(v=>!v)}><ListMusic className="size-4"/></Button></div>}{queueOpen&&playlist.account&&<div className="max-h-52 overflow-y-auto border-t">{playlist.ids.map((id,i)=>{const file=resolveLibraryFile(playlist.account!,id);return file?<div key={id} className="flex items-center gap-1 py-1"><Button variant="ghost" className="flex-1 justify-start min-w-0 text-xs" onClick={()=>jumpPlaylist(id)}><span className="truncate">{i===playlist.index?"▶ ":""}{file.name}</span></Button><Button variant="ghost" size="icon" disabled={i===playlist.index} onClick={()=>removeQueuedTrack(id)} aria-label={vi?"Bỏ khỏi hàng đợi":"Remove from queue"}><Trash2 className="size-4"/></Button></div>:null;})}</div>}{error}</div>,document.body);
 }

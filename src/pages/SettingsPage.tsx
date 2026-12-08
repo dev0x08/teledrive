@@ -1,4 +1,5 @@
 import SmartToolsSection from "@/components/settings/SmartToolsSection";
+import LibraryBackupSection from "@/components/settings/LibraryBackupSection";
 import SecurityHistorySection from "@/components/settings/SecurityHistorySection";
 import { useState } from "react";
 import { logger } from "@/lib/logger";
@@ -19,7 +20,7 @@ import SettingsSecuritySection from "@/components/settings/SettingsSecuritySecti
 import AboutSection from "@/components/settings/AboutSection";
 import RecoveryDialog from "@/components/settings/RecoveryDialog";
 
-type SectionType = "smart" | "history" | "vault" | "account" | "backup" | "security" | "storage" | "cache" | "about";
+type SectionType = "libraryBackup" | "smart" | "history" | "vault" | "account" | "backup" | "security" | "storage" | "cache" | "about";
 
 export default function SettingsPage() {
   const { t,i18n } = useTranslation("settings");
@@ -29,13 +30,14 @@ export default function SettingsPage() {
 
   // Default active section is Telegram Account
   const requested=params.get("section");
-  const initialSection:SectionType=requested==="smart"?"smart":requested==="security"?"security":requested==="cache"&&isTauriRuntime()?"cache":"account";
+  const initialSection:SectionType=requested==="libraryBackup"?"libraryBackup":requested==="smart"?"smart":requested==="security"?"security":requested==="cache"&&isTauriRuntime()?"cache":"account";
   const [activeSection, setActiveSection] = useState<SectionType>(initialSection);
 
   // For mobile navigation flow: nav list -> tap -> shows content screen with a back button to nav list
-  const [mobileShowContent, setMobileShowContent] = useState(()=>requested==="account"||requested==="smart"||requested==="security"||(requested==="cache"&&isTauriRuntime()));
+  const [mobileShowContent, setMobileShowContent] = useState(()=>requested==="libraryBackup"||requested==="account"||requested==="smart"||requested==="security"||(requested==="cache"&&isTauriRuntime()));
 
   const sections = [
+    {id:"libraryBackup" as const,label:i18n.language.startsWith("vi")?"Đồng bộ bộ sưu tập":"Library sync",icon:Database,component:LibraryBackupSection},
     {id:"smart" as const,label:i18n.language.startsWith("vi")?"Công cụ thông minh":"Smart tools",icon:Database,component:SmartToolsSection},
     {
       id: "account" as const,
