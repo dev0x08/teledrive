@@ -20,7 +20,7 @@ function playIndex(q:Queue,index:number,direction:1|-1){
  for(let i=0;i<q.ids.length&&index>=0;i++){
   const id=q.ids[index],file=live.items.includes(id)?resolveLibraryFile(q.account,id):undefined;
   if(file&&file.mime.startsWith("audio/")&&canStreamMedia(file)){
-   usePlaylist.setState({...q,index});if(playMedia(file,undefined,false,true))return true;
+   const previous=usePlaylist.getState();usePlaylist.setState({...q,index});if(playMedia(file,undefined,false,true))return true;usePlaylist.setState(previous);
   }
   index=nextPlaylistIndex(index,q.ids.length,direction,q.repeat);
  }

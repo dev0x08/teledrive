@@ -5,7 +5,6 @@ import {useFileStore} from "@/stores/fileStore";
 import {useFolderPrivacy} from "@/lib/secure/folderPrivacy";
 import {useUIStore} from "@/stores/uiStore";
 import {ensureConnected} from "@/lib/telegram/client";
-import {useAuthStore} from "@/stores/authStore";
 const MAX=128*1024,CHUNK=3000,MARK="TDLIBRARYBACKUPV1",PART="TDLIBRARYPARTV1",ROUNDS=600000;
 const aad=new TextEncoder().encode("TeleDrive library backup v1");
 export type Preferences={theme:"light"|"dark"|"system";viewMode:"grid"|"list";sortBy:string};
@@ -17,14 +16,14 @@ export function parseLibraryBackup(raw:unknown):LibraryBackup{
  if(p.v!==1||typeof p.account!=="string"||!/^[a-f0-9]{64}$/.test(p.account)||!Number.isSafeInteger(p.at)||p.at<=0||!p.library||!Array.isArray(p.library.collections)||!Array.isArray(p.library.pins)||!p.library.tags||!p.prefs||!["light","dark","system"].includes(p.prefs.theme)||!["grid","list"].includes(p.prefs.viewMode)||!SORTS.includes(p.prefs.sortBy))throw Error("Invalid backup");
  const s=parseLibrary(p.library);return {v:1,account:p.account,at:p.at,library:{collections:s.collections,pins:s.pins,tags:s.tags},prefs:{theme:p.prefs.theme,viewMode:p.prefs.viewMode,sortBy:p.prefs.sortBy}};
 }
-function filtered(account:string,lib:LibraryBackup["library"]){
+function filtered(lib:LibraryBackup["library"]){
  const eligible=new Set(useFileStore.getState().files.filter(f=>libraryEligible(f,useFolderPrivacy.getState().roots)).map(f=>f.id));
  return {collections:lib.collections.map(c=>({...c,items:c.items.filter(id=>eligible.has(id))})),pins:lib.pins.filter(id=>eligible.has(id)),tags:Object.fromEntries(Object.entries(lib.tags).filter(([id])=>eligible.has(id)))};
 }
 export function captureLibrary(account:string,session:string|null):LibraryBackup{
  if(!libraryAccess(account,session))throw Error("Session changed");
  const s=readLibrary(account),ui=useUIStore.getState();
- return parseLibraryBackup({v:1,account:cacheAccount(account),at:Date.now(),library:filtered(account,s),prefs:{theme:ui.theme,viewMode:ui.viewMode,sortBy:SORTS.includes(ui.sortBy)?ui.sortBy:"name_asc"}});
+ return parseLibraryBackup({v:1,account:cacheAccount(account),at:Date.now(),library:filtered(s),prefs:{theme:ui.theme,viewMode:ui.viewMode,sortBy:SORTS.includes(ui.sortBy)?ui.sortBy:"name_asc"}});
 }
 export async function encryptLibraryBackup(raw:LibraryBackup,password:string){
  if(password.length<12)throw Error("Password too short");
@@ -43,7 +42,7 @@ export async function decryptLibraryBackup(text:string,password:string){
 }
 export function applyLibraryBackup(account:string,session:string|null,raw:LibraryBackup,expected:string){
  if(!libraryAccess(account,session)||raw.account!==cacheAccount(account)||JSON.stringify(readLibrary(account))!==expected)throw Error("Library changed");
- const backup=parseLibraryBackup(raw),lib=filtered(account,backup.library);
+ const backup=parseLibraryBackup(raw),lib=filtered(backup.library);
  // Preserve local history and never restore authentication or security settings.
  mutateLibrary(account,s=>({...s,...lib}),session);
  const ui=useUIStore.getState();ui.setTheme(backup.prefs.theme);ui.setViewMode(backup.prefs.viewMode);ui.setSortBy(backup.prefs.sortBy);

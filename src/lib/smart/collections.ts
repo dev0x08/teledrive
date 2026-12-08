@@ -27,7 +27,7 @@ export function parseLibrary(raw:unknown):LibraryState{
 }
 export function readLibrary(account:string){try{return parseLibrary(JSON.parse(localStorage.getItem(key(account))??"null"));}catch{return empty();}}
 export function libraryAccess(account:string,session?:string|null){
- const a=useAuthStore.getState(),p=useFolderPrivacy.getState();return a.isAuthenticated&&a.phoneNumber===account&&(session===undefined||a.sessionString===session)&&!useAppLockStore.getState().isLocked&&!document.hidden&&p.account===account&&!p.error&&useFileStore.getState().indexLoadState==="ready";
+ const a=useAuthStore.getState(),p=useFolderPrivacy.getState();return a.isAuthenticated&&a.phoneNumber===account&&(session===undefined||a.sessionString===session)&&!useAppLockStore.getState().isLocked&&!document.hidden&&p.account===account&&!p.error&&useFileStore.getState().indexLoadState==="ready"&&useFileStore.getState().bootstrapComplete;
 }
 export function libraryEligible(f:TeleFile,roots:string[]){
  return !f.trashed&&!f.enc&&!f.versionOf&&!isBackupItem(f)&&!roots.some(r=>withinFolder(isFolderEntry(f)?fullFolderPath(f):f.folderPath,r));

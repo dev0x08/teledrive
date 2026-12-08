@@ -5,7 +5,7 @@ const aad=new TextEncoder().encode("TeleDrive security preferences v1");
 export function parseSecurityPreferences(raw:unknown):SecurityPreferences{
  if(!raw||typeof raw!=="object")throw Error("Invalid preferences");
  const p=raw as SecurityPreferences;
- if(typeof p.account!=="string"||!/^[a-f0-9]{64}$/.test(p.account)||!Number.isSafeInteger(p.createdAt)||p.createdAt<=0||![-1,0,1,5,15,30,60].includes(p.autoLockMinutes)||[p.appLock,p.lockOnMinimize,p.privacyShield,p.encryptionConfigured,p.alerts].some(v=>typeof v!=="boolean"))throw Error("Invalid preferences");
+ if(typeof p.account!=="string"||!/^[a-f0-9]{64}$/.test(p.account)||!Number.isSafeInteger(p.createdAt)||p.createdAt<=0||![-1,0,1,5,10,15,30,60].includes(p.autoLockMinutes)||[p.appLock,p.lockOnMinimize,p.privacyShield,p.encryptionConfigured,p.alerts].some(v=>typeof v!=="boolean"))throw Error("Invalid preferences");
  // Deliberate allowlist: never include verifier, PIN, session, key, recovery grant or token.
  return {account:p.account,createdAt:p.createdAt,appLock:p.appLock,autoLockMinutes:p.autoLockMinutes,lockOnMinimize:p.lockOnMinimize,privacyShield:p.privacyShield,encryptionConfigured:p.encryptionConfigured,alerts:p.alerts};
 }

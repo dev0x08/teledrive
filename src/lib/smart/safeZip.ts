@@ -20,7 +20,8 @@ function centralDirectory(bytes:Uint8Array){
   if(p+46>e||u32(p)!==0x02014b50)throw Error("Invalid ZIP directory");
   const flags=u16(p+8),method=u16(p+10),crc=u32(p+16),compressed=u32(p+20),plain=u32(p+24),n=u16(p+28),extra=u16(p+30),comment=u16(p+32),disk=u16(p+34),attrs=u32(p+38),local=u32(p+42);
   if(disk||(flags&0x41)||![0,8].includes(method)||p+46+n+extra+comment>e||local+30>start||u32(local)!==0x04034b50||u16(local+8)!==method||plain>ZIP_ENTRY_LIMIT||compressed>ZIP_INPUT_LIMIT||((attrs>>>16)&0xf000)===0xa000)throw Error("Unsupported ZIP entry");
-  const raw=new TextDecoder("utf-8",{fatal:true}).decode(bytes.subarray(p+46,p+46+n)),dir=raw.endsWith("/"),path=safeZipPath(raw),key=path.normalize("NFC").toLowerCase();
+  const localName=u16(local+26),localExtra=u16(local+28),dataOffset=local+30+localName+localExtra;if(dataOffset+compressed>start||u16(local+6)!==flags)throw Error("Invalid local ZIP entry");
+  const raw=new TextDecoder("utf-8",{fatal:true}).decode(bytes.subarray(p+46,p+46+n)),localRaw=new TextDecoder("utf-8",{fatal:true}).decode(bytes.subarray(local+30,local+30+localName)),dir=raw.endsWith("/"),path=safeZipPath(raw),key=path.normalize("NFC").toLowerCase();if(raw!==localRaw)throw Error("ZIP name mismatch");
   if(paths.has(key)||dir&&plain!==0)throw Error("Duplicate or invalid ZIP entry");paths.add(key);
   total+=plain;if(total>ZIP_OUTPUT_LIMIT)throw Error("ZIP expansion limit");
   map.set(raw,{path,dir,size:plain,crc,compressed,method});p+=46+n+extra+comment;
