@@ -2,6 +2,7 @@ import { useTelegramProfileLifecycle } from "@/lib/telegram/accountProfile";
 import { useMediaPrefetchWorker } from "@/lib/telegram/mediaPrefetch";
 import {useChannelSmartSync} from "@/lib/smart/channelSmartSync";
 import {useSecurityMonitor} from "@/lib/smart/securityMonitor";
+import {usePlaylistLifecycle} from "@/lib/smart/playlist";
 import TelegramMediaPlayer from "@/components/preview/TelegramMediaPlayer";
 import StreamingWarningDialog from "@/components/preview/StreamingWarningDialog";
 import { getPlatform } from "@/lib/platform";
@@ -33,6 +34,7 @@ import BackupsFolderPage from "./pages/BackupsFolderPage";
 const DriveLayout = lazy(() => import("./components/layout/DriveLayout"));
 const TransferCenterPage = lazy(() => import("./pages/TransferCenterPage"));
 const OfflineLibraryPage = lazy(() => import("./pages/OfflineLibraryPage"));
+const MediaLibraryPage = lazy(() => import("./pages/MediaLibraryPage"));
 const ChannelBrowserPage = lazy(() => import("./pages/ChannelBrowserPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const AuthPage = lazy(() => import("./pages/AuthPage"));
@@ -125,6 +127,7 @@ function App() {
   useMediaPrefetchWorker();
   useChannelSmartSync();
   useSecurityMonitor();
+  usePlaylistLifecycle();
   useEffect(()=>{const stop=initializeFolderPrivacy();const unsub=useAppLockStore.subscribe((n,p)=>{if(n.isLocked&&!p.isLocked)useFolderPrivacy.setState(s=>({unlocked:[],revision:s.revision+1}));});return()=>{unsub();stop();};},[]);
   useTheme(); // Initialize theme logic
   useAppLockWatcher(); // Inactivity, blur, and Cmd+L hotkey watcher
@@ -266,6 +269,7 @@ function App() {
             <Route path="my-drive" element={<DriveBrowserPage root />} />
             <Route path="transfers" element={<TransferCenterPage />} />
             <Route path="offline" element={<OfflineLibraryPage />} />
+            <Route path="library" element={<MediaLibraryPage />} />
             <Route path="channels" element={<ChannelBrowserPage />} />
             <Route path="recent" element={<RecentPage />} />
             <Route path="starred" element={<StarredPage />} />

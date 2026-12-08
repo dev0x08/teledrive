@@ -32,7 +32,9 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 import SearchBar from "./SearchBar";
 import { Button } from "@/components/ui/button";
 import { useTelegramProfile } from "@/lib/telegram/accountProfile";
-import { UserRound, Radio, ArrowDownUp, Download } from "lucide-react";
+import { UserRound, Radio, ArrowDownUp, Download, LibraryBig } from "lucide-react";
+import {recordMediaVisit} from "@/lib/smart/collections";
+import {clearPlaylist} from "@/lib/smart/playlist";
 import {isTauriRuntime} from "@/lib/runtime/bridge";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useAppLockStore } from "@/stores/appLockStore";
@@ -435,7 +437,9 @@ export default function DriveLayout() {
     const handlePreviewTrigger = (e: Event) => {
       const file = (e as CustomEvent).detail as TeleFile;
       if (file && !fileBlocked(file)) {
+        clearPlaylist();
         if(!file.offline && canStreamMedia(file) && playMedia(file)){setPreviewFile(null);return;}
+        if(file.mime.startsWith("image/"))recordMediaVisit(file.id);
         setPreviewInitialEditMode(false);
         setPreviewFile(file);
         window.history.pushState({ modal: "preview" }, "");
@@ -643,6 +647,7 @@ export default function DriveLayout() {
       { label: t("nav.myDrive"),  icon: HardDrive, path: "/drive/my-drive",  badge: totalCount, dropTarget: "nav:/drive/my-drive" },
       { label: t("nav.channels"), icon: Radio, path: "/drive/channels", badge: null, dropTarget: null },
       { label: t("smart.transfers"), icon: ArrowDownUp, path: "/drive/transfers", badge: null, dropTarget: null },
+      {label:vi?"Bộ sưu tập":"Collections",icon:LibraryBig,path:"/drive/library",badge:null,dropTarget:null},
       ...(isTauriRuntime()?[{label:vi?"Ngoại tuyến":"Offline",icon:Download,path:"/drive/offline",badge:null,dropTarget:null}]:[]),
       { label: t("nav.recent"),   icon: Clock,      path: "/drive/recent", dropTarget: null, badge: null },
       { label: t("nav.starred"),  icon: Star,       path: "/drive/starred",   badge: starredCount, dropTarget: "nav:/drive/starred" },

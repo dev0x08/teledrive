@@ -53,11 +53,11 @@ function lookupPlaybackKey(account:string,file:TeleFile):string|undefined{
   return typeof key==="string"&&/^[a-f0-9]{64}$/i.test(key)?key:undefined;
  }catch{return undefined;}
 }
-export function playMedia(file:TeleFile,verifiedCacheKey?:string,offlineOnly=false){
+export function playMedia(file:TeleFile,verifiedCacheKey?:string,offlineOnly=false,forceRestart=false){
  const mime=streamMime(file);
  if(!mime||!canStreamMedia(file)||useAppLockStore.getState().isLocked)return false;
  const previous=useMediaPlayback.getState();
- if(!offlineOnly&&active&&allowed(active)&&previous.file?.channelId===file.channelId&&previous.file.messageId===file.messageId&&!previous.error){useMediaPlayback.setState({toggleRequest:previous.toggleRequest+1});return true;}
+ if(!forceRestart&&!offlineOnly&&active&&allowed(active)&&previous.file?.channelId===file.channelId&&previous.file.messageId===file.messageId&&!previous.error){useMediaPlayback.setState({toggleRequest:previous.toggleRequest+1});return true;}
  closeMedia();
  const auth=useAuthStore.getState();
  if(!auth.phoneNumber||!auth.isAuthenticated)return false;
