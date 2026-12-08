@@ -35,6 +35,7 @@ const DriveLayout = lazy(() => import("./components/layout/DriveLayout"));
 const TransferCenterPage = lazy(() => import("./pages/TransferCenterPage"));
 const OfflineLibraryPage = lazy(() => import("./pages/OfflineLibraryPage"));
 const MediaLibraryPage = lazy(() => import("./pages/MediaLibraryPage"));
+const FileToolsPage = lazy(() => import("./pages/FileToolsPage"));
 const ChannelBrowserPage = lazy(() => import("./pages/ChannelBrowserPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const AuthPage = lazy(() => import("./pages/AuthPage"));
@@ -270,6 +271,7 @@ function App() {
             <Route path="transfers" element={<TransferCenterPage />} />
             <Route path="offline" element={<OfflineLibraryPage />} />
             <Route path="library" element={<MediaLibraryPage />} />
+            <Route path="file-tools" element={<FileToolsPage />} />
             <Route path="channels" element={<ChannelBrowserPage />} />
             <Route path="recent" element={<RecentPage />} />
             <Route path="starred" element={<StarredPage />} />

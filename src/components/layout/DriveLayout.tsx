@@ -32,7 +32,7 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 import SearchBar from "./SearchBar";
 import { Button } from "@/components/ui/button";
 import { useTelegramProfile } from "@/lib/telegram/accountProfile";
-import { UserRound, Radio, ArrowDownUp, Download, LibraryBig } from "lucide-react";
+import { UserRound, Radio, ArrowDownUp, Download, LibraryBig, Wrench } from "lucide-react";
 import {recordMediaVisit} from "@/lib/smart/collections";
 import {clearPlaylist} from "@/lib/smart/playlist";
 import {isTauriRuntime} from "@/lib/runtime/bridge";
@@ -648,6 +648,7 @@ export default function DriveLayout() {
       { label: t("nav.channels"), icon: Radio, path: "/drive/channels", badge: null, dropTarget: null },
       { label: t("smart.transfers"), icon: ArrowDownUp, path: "/drive/transfers", badge: null, dropTarget: null },
       {label:vi?"Bộ sưu tập":"Collections",icon:LibraryBig,path:"/drive/library",badge:null,dropTarget:null},
+      {label:vi?"Quản lý tệp":"File tools",icon:Wrench,path:"/drive/file-tools",badge:null,dropTarget:null},
       ...(isTauriRuntime()?[{label:vi?"Ngoại tuyến":"Offline",icon:Download,path:"/drive/offline",badge:null,dropTarget:null}]:[]),
       { label: t("nav.recent"),   icon: Clock,      path: "/drive/recent", dropTarget: null, badge: null },
       { label: t("nav.starred"),  icon: Star,       path: "/drive/starred",   badge: starredCount, dropTarget: "nav:/drive/starred" },

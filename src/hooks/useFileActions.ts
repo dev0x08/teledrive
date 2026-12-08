@@ -12,6 +12,9 @@ import { reserveFolderId } from "../lib/storage/folderIdentity";
 import { useFileStore } from "../stores/fileStore";
 import { useAuthStore } from "../stores/authStore";
 import { useAppLockStore } from "../stores/appLockStore";
+import { useFolderPrivacy } from "@/lib/secure/folderPrivacy";
+import {planRename,type RenameSpec,type RenameRow} from "@/lib/smart/fileManagement";
+import {canonicalChannelId} from "@/lib/telegram/peerId";
 import { TeleFile } from "../lib/types";
 import { toast } from "sonner";
 import { cacheFileOffline, removeOfflineCache } from "../lib/storage/offlineStorage";
@@ -272,6 +275,9 @@ async function applyDeletion(
   targets: TeleFile[],
   options: { eventType: string; eventPayload?: Record<string, unknown> },
 ): Promise<boolean> {
+  // Never tombstone or remove a Telegram message still referenced by a surviving file.
+  const remainingRefs=new Set(remainingFiles.flatMap(f=>getFileMessageIds(f).map(id=>canonicalChannelId(f.channelId)+":"+id)));
+  if(targets.some(f=>getFileMessageIds(f).some(id=>remainingRefs.has(canonicalChannelId(f.channelId)+":"+id))))throw Error("File content is still referenced by another entry");
   const messageIds = messageIdsFor(targets);
   recordDeletedMessages(channelId, messageIds);
   try {
@@ -478,7 +484,7 @@ export function useFileActions() {
 
       const updatedFiles = allFiles.map((f) => {
         if (f.id === file.id || (isFolder && (f.folderPath === folderPathPrefix || f.folderPath.startsWith(folderPathPrefix + "/")))) {
-          return { ...f, trashed: true };
+          return { ...f, trashed: true, trashedAt: f.trashed ? f.trashedAt : Date.now() };
         }
         return f;
       });
@@ -504,7 +510,7 @@ export function useFileActions() {
 
       const updatedFiles = allFiles.map((f) => {
         if (f.id === file.id || (isFolder && (f.folderPath === folderPathPrefix || f.folderPath.startsWith(folderPathPrefix + "/")))) {
-          return { ...f, trashed: false };
+          return { ...f, trashed: false, trashedAt: undefined };
         }
         return f;
       });
@@ -674,7 +680,7 @@ export function useFileActions() {
           (prefix) => f.folderPath === prefix || f.folderPath.startsWith(prefix + "/")
         );
         if (isInTarget || isInTrashedFolder) {
-          return { ...f, trashed: true };
+          return { ...f, trashed: true, trashedAt: f.trashed ? f.trashedAt : Date.now() };
         }
         return f;
       });
@@ -706,7 +712,7 @@ export function useFileActions() {
           (prefix) => f.folderPath === prefix || f.folderPath.startsWith(prefix + "/")
         );
         if (isInTarget || isInRestoredFolder) {
-          return { ...f, trashed: false };
+          return { ...f, trashed: false, trashedAt: undefined };
         }
         return f;
       });
@@ -719,10 +725,12 @@ export function useFileActions() {
     }
   }, [getChannelId, t]);
 
-  const deleteMultiplePermanently = useCallback(async (fileIds: string[]) => {
+  const deleteMultiplePermanently = useCallback(async (fileIds: string[],guard?:()=>boolean) => {
     if (fileIds.length === 0) return;
+    const auth=useAuthStore.getState();
     try {
       const channelId = await getChannelId();
+      const live=useAuthStore.getState();if(!live.isAuthenticated||live.phoneNumber!==auth.phoneNumber||live.sessionString!==auth.sessionString||document.hidden||useAppLockStore.getState().isLocked||guard&&!guard())throw Error("Deletion authorization changed");
       const files = useFileStore.getState().files;
       if(files.some(f=>fileIds.includes(f.id)&&folderMutationBlocked(f))) throw new Error(i18nPrivacy.t("settings:security.advanced.folderDenied"));
       const fileIdSet = new Set(fileIds);
@@ -1023,7 +1031,17 @@ export function useFileActions() {
     }
   }, [getChannelId, t]);
 
+  const renameBatch=useCallback(async (preview:RenameRow[],spec:RenameSpec)=>{
+    const auth=useAuthStore.getState(),channel=await getChannelId(),live=useAuthStore.getState(),privacy=useFolderPrivacy.getState();
+    if(!auth.isAuthenticated||!live.isAuthenticated||auth.phoneNumber!==live.phoneNumber||auth.sessionString!==live.sessionString||document.hidden||useAppLockStore.getState().isLocked||privacy.error||privacy.account!==live.phoneNumber)throw Error("Session changed");
+    const files=useFileStore.getState().files,plan=planRename(files,preview.map(p=>p.id),spec,privacy.roots);
+    if(JSON.stringify(plan)!==JSON.stringify(preview))throw Error("Rename preview changed");
+    const names=new Map(plan.map(p=>[p.id,p.name]));
+    await applyOptimistic(channel,files.map(f=>names.has(f.id)?{...f,name:names.get(f.id)!}:f),{eventType:"files.renamed",eventPayload:{count:plan.length}});
+  },[getChannelId]);
+
   return useMemo(() => ({
+    renameBatch,
     isOperating,
     createFolder,
     renameFile,
@@ -1043,6 +1061,7 @@ export function useFileActions() {
     toggleOffline,
     moveMultipleFilesOrFolders,
   }), [
+    renameBatch,
     isOperating,
     createFolder,
     renameFile,

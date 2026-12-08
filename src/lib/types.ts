@@ -50,6 +50,8 @@ export interface TeleFile {
   enc?: TeleFileEncryption;
   starred?: boolean;
   trashed?: boolean;
+  /** Time the entry moved into trash; legacy entries without it never expire. */
+  trashedAt?: number;
   archived?: boolean;
   lastOpenedAt?: number;
   thumbnailUrl?: string;
