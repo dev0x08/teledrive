@@ -76,6 +76,7 @@ function ChannelBrowserContent({account}:{account:string}) {
   const { t,i18n } = useTranslation("drive");
   const vi=i18n.language.startsWith("vi");
   const [smartPolicy,setSmartPolicy]=useState(()=>readSmartPolicy(account));
+  useEffect(()=>{const reload=()=>setSmartPolicy(readSmartPolicy(account));window.addEventListener("td-smart-policy",reload);return()=>window.removeEventListener("td-smart-policy",reload);},[account]);
   const navigate=useNavigate();
   const location=useLocation();
   const appLocked=useAppLockStore(s=>s.isLocked);
@@ -364,7 +365,7 @@ function ChannelBrowserContent({account}:{account:string}) {
   const selectedIds=useMemo(()=>scanTargets(channel,channels),[channel,channels]);
   useEffect(()=>{if(!hydrated||appLocked||!indexReady||privacy.error||privacy.account!==account)return;
     for(const peer of selectedIds){if(!smartPolicy.channels.includes(peer))continue;
-      const safe=entries.filter(e=>e.channelId===peer&&!blockedMessages.has(entryKey(e))&&(!e.managed||managedFiles.has(entryKey(e)))&&(!privacy.roots.length||(storageChannel&&(canonicalChannelId(storageChannel)!==peer||knownMessages.has(entryKey(e))))));
+      const safe=entries.filter(e=>e.channelId===peer&&!blockedMessages.has(entryKey(e))&&!e.managed&&!managedFiles.has(entryKey(e))&&(!privacy.roots.length||(storageChannel&&(canonicalChannelId(storageChannel)!==peer||knownMessages.has(entryKey(e))))));
       enqueueSmartMedia(account,peer,safe.map(entryFile));}
   },[hydrated,appLocked,indexReady,privacy,account,selectedIds,smartPolicy,entries,blockedMessages,managedFiles,storageChannel,knownMessages]);
   const allChannels=useMemo(()=>[{id:"me",title:t("channels.savedMessages")},...channels], [channels,t]);

@@ -1,5 +1,7 @@
 import { useTelegramProfileLifecycle } from "@/lib/telegram/accountProfile";
 import { useMediaPrefetchWorker } from "@/lib/telegram/mediaPrefetch";
+import {useChannelSmartSync} from "@/lib/smart/channelSmartSync";
+import {useSecurityMonitor} from "@/lib/smart/securityMonitor";
 import TelegramMediaPlayer from "@/components/preview/TelegramMediaPlayer";
 import StreamingWarningDialog from "@/components/preview/StreamingWarningDialog";
 import { getPlatform } from "@/lib/platform";
@@ -120,6 +122,8 @@ function App() {
   useHistoryRecorder();
   useTelegramProfileLifecycle();
   useMediaPrefetchWorker();
+  useChannelSmartSync();
+  useSecurityMonitor();
   useEffect(()=>{const stop=initializeFolderPrivacy();const unsub=useAppLockStore.subscribe((n,p)=>{if(n.isLocked&&!p.isLocked)useFolderPrivacy.setState(s=>({unlocked:[],revision:s.revision+1}));});return()=>{unsub();stop();};},[]);
   useTheme(); // Initialize theme logic
   useAppLockWatcher(); // Inactivity, blur, and Cmd+L hotkey watcher

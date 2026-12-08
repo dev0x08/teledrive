@@ -120,15 +120,15 @@ function update(account:string,q=read(account)){
 }
 function networkCap(network:NetworkKind,job:Job,limit=job.limit){
  const account=useAuthStore.getState().phoneNumber;
- if(job.autoSource){if(!account)return 0;const policy=readSmartPolicy(account);if(job.autoSource==="folder"?!inSmartFolder(job.file,policy):!policy.channels.includes(job.autoSource))return 0;}
+ if(job.autoSource){if(!account)return 0;const policy=readSmartPolicy(account);if(job.autoSource==="folder"){const latest=useFileStore.getState().files.find(f=>f.id===job.file.id&&id(f)===id(job.file));if(!latest||!isPrefetchMedia(latest)||!inSmartFolder(latest,policy))return 0;}else if(!policy.channels.includes(job.autoSource))return 0;}
  return job.requested&&network==="wifi"?cacheableBytes(Math.min(limit,job.file.size),job.file.size):0;
 }
 // Smart jobs are created only for explicitly subscribed sources. Existing manual
 // jobs, user pauses and explicit evictions are never overwritten by automation.
 export function enqueueSmartMedia(account:string,source:string,files:TeleFile[]){
- if(maintaining||document.hidden||useAppLockStore.getState().isLocked||useAuthStore.getState().phoneNumber!==account||!useAuthStore.getState().isAuthenticated)return;
+ if(maintaining||document.hidden||useAppLockStore.getState().isLocked||useAuthStore.getState().phoneNumber!==account||!useAuthStore.getState().isAuthenticated||useFileStore.getState().indexLoadState!=="ready")return;
  const policy=readSmartPolicy(account);if(source!=="folder"&&!policy.channels.includes(source))return;
- const q=read(account);let changed=false;let planned=Object.values(q.jobs).filter(j=>j.requested&&!j.evicted).reduce((n,j)=>n+j.file.size,0);
+ const q=read(account);let changed=false;let planned=Object.values(q.jobs).filter(j=>j.requested&&!j.evicted&&(!j.autoSource||networkCap("wifi",j)>0||j.next>0)).reduce((n,j)=>n+j.file.size,0);
  for(const file of files){if(q.jobs[id(file)]||!isPrefetchMedia(file)||file.versionOf||(source==="folder"&&!inSmartFolder(file,policy))||planned+file.size>mediaBudget(account))continue;
  q.jobs[id(file)]={file,limit:file.size,next:0,done:false,requested:true,autoSource:source,refill:true};planned+=file.size;changed=true;}
  if(changed){save(account,q);update(account,q);verifyRequested=true;}
@@ -267,7 +267,7 @@ async function runTick(){
   catch(error){verifyRequested=true;nextVerification=Date.now()+30000;logger.warn("[MediaPrefetch] Checkpoint verification deferred",error);}
  }
  if(maintaining||paused||(document.hidden&&!backgroundAllowed())||!lockAllowsActive()||useAuthStore.getState().phoneNumber!==account||useAuthStore.getState().sessionString!==session||useMediaPlayback.getState().loading)return;
- if(!document.hidden)enqueueSmartMedia(account,"folder",useFileStore.getState().files);
+ if(!document.hidden&&useFileStore.getState().indexLoadState==="ready")enqueueSmartMedia(account,"folder",useFileStore.getState().files);
  const q=reconcile(account,read(account));
  update(account,q);
  const cap=(j:Job)=>networkCap(useAutoDownload.getState().network,j,Math.min(j.limit,mediaBudget(account)));
