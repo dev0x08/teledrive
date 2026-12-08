@@ -1,5 +1,6 @@
 import { cacheAccount, diskCacheAllowed, mediaContentKey, isPrefetchMedia, mediaBudget, telegramMediaSize } from "@/lib/telegram/mediaDiskCache";
-import { enqueueMedia, channelCacheJobs, channelCacheJobId, setChannelCachePaused, removeChannelFileCache, useMediaPrefetch, resumeMediaPrefetch } from "@/lib/telegram/mediaPrefetch";
+import { readSmartPolicy,writeSmartPolicy } from "@/lib/smart/syncPolicy";
+import { enqueueSmartMedia,enqueueMedia, channelCacheJobs, channelCacheJobId, setChannelCachePaused, removeChannelFileCache, useMediaPrefetch, resumeMediaPrefetch } from "@/lib/telegram/mediaPrefetch";
 import { useAutoDownload } from "@/lib/telegram/autoDownloadPolicy";
 import { invoke } from "@tauri-apps/api/core";
 import { ChannelCacheBadge, cacheStatus, type CacheStatus } from "@/components/preview/ChannelCacheBadge";
@@ -72,7 +73,10 @@ export default function ChannelBrowserPage() {
   return account ? <ChannelBrowserContent key={account} account={account}/> : null;
 }
 function ChannelBrowserContent({account}:{account:string}) {
-  const { t } = useTranslation("drive");
+  const { t,i18n } = useTranslation("drive");
+  const vi=i18n.language.startsWith("vi");
+  const [smartPolicy,setSmartPolicy]=useState(()=>readSmartPolicy(account));
+  useEffect(()=>{const reload=()=>setSmartPolicy(readSmartPolicy(account));window.addEventListener("td-smart-policy",reload);return()=>window.removeEventListener("td-smart-policy",reload);},[account]);
   const navigate=useNavigate();
   const location=useLocation();
   const appLocked=useAppLockStore(s=>s.isLocked);
@@ -302,7 +306,7 @@ function ChannelBrowserContent({account}:{account:string}) {
     return()=>clearTimeout(timer);
   },[hydrated,channel,loadRequest,appLocked]);
   useEffect(()=>{if(appLocked){generation.current++;running.current=false;setBusy(false);setPickerOpen(false);setMenuEntry(null);setInfoEntry(null);setLoadRequest(0);setStatusByEntry({});flushBrowserCache(account);}},[appLocked,account]);
-  useEffect(()=>{if(!hydrated||appLocked||!channel)return;const resume=()=>{const saved=cache.current.scans[cache.current.selected];if(!document.hidden&&!running.current&&(!saved?.done||Date.now()-(saved.lastSync??0)>60000))setLoadRequest(n=>n+1);};document.addEventListener("visibilitychange",resume);window.addEventListener("online",resume);resume();return()=>{document.removeEventListener("visibilitychange",resume);window.removeEventListener("online",resume);};},[hydrated,appLocked,channel]);
+  useEffect(()=>{if(!hydrated||appLocked||!channel)return;const resume=()=>{const saved=cache.current.scans[cache.current.selected];if(!document.hidden&&!running.current&&(!saved?.done||Date.now()-(saved.lastSync??0)>60000))setLoadRequest(n=>n+1);};document.addEventListener("visibilitychange",resume);window.addEventListener("online",resume);const timer=setInterval(resume,60000);resume();return()=>{clearInterval(timer);document.removeEventListener("visibilitychange",resume);window.removeEventListener("online",resume);};},[hydrated,appLocked,channel]);
   const activate=(ids:string[])=>{
     if(!alive.current||useAppLockStore.getState().isLocked||useAuthStore.getState().phoneNumber!==account)return;
     const id=channelSource(ids);if(!id)return;
@@ -359,6 +363,11 @@ function ChannelBrowserContent({account}:{account:string}) {
   const titles=useMemo(()=>new Map(channels.map(c=>[c.id,c.title])),[channels]);
   const channelTitle=(id:string)=>id==="me"?t("channels.savedMessages"):titles.get(id)??id;
   const selectedIds=useMemo(()=>scanTargets(channel,channels),[channel,channels]);
+  useEffect(()=>{if(!hydrated||appLocked||!indexReady||privacy.error||privacy.account!==account)return;
+    for(const peer of selectedIds){if(!smartPolicy.channels.includes(peer))continue;
+      const safe=entries.filter(e=>e.channelId===peer&&!blockedMessages.has(entryKey(e))&&!e.managed&&!managedFiles.has(entryKey(e))&&(!privacy.roots.length||(storageChannel&&(canonicalChannelId(storageChannel)!==peer||knownMessages.has(entryKey(e))))));
+      enqueueSmartMedia(account,peer,safe.map(entryFile));}
+  },[hydrated,appLocked,indexReady,privacy,account,selectedIds,smartPolicy,entries,blockedMessages,managedFiles,storageChannel,knownMessages]);
   const allChannels=useMemo(()=>[{id:"me",title:t("channels.savedMessages")},...channels], [channels,t]);
   const filteredChannels=useMemo(()=>allChannels.filter(c=>c.title.toLowerCase().includes(channelSearch.trim().toLowerCase())),[allChannels,channelSearch]);
   const [channelPage,setChannelPage]=useState(1);
@@ -417,7 +426,7 @@ function ChannelBrowserContent({account}:{account:string}) {
   };
   if(!hydrated)return <div className="p-6 flex justify-center"><Loader2 className="animate-spin size-6"/></div>;
   const retry=()=>{if(channelError)void loadChannels();if(error)refreshSelected();};
-  return <section ref={sectionRef} className="px-3 py-3 sm:px-4 space-y-3 min-w-0">
+  return <section ref={sectionRef} className="td-page space-y-3 min-w-0">
     <div className="flex items-center gap-2 min-w-0">
       <h1 className="text-sm sm:text-base font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap"><Radio className="size-4 text-primary"/>{t("channels.title")}</h1>
       <Button type="button" variant="outline" disabled={appLocked} onClick={()=>{setDraft(selectedIds);setChannelSearch("");setChannelPage(1);setPickerOpen(true);}} className="flex-1 min-w-0 rounded-xl h-11 justify-between px-3">
@@ -425,11 +434,12 @@ function ChannelBrowserContent({account}:{account:string}) {
       </Button>
       <Button type="button" variant="outline" size="icon" disabled={appLocked||busy||loadingChannels} aria-label={t("channels.refreshFiles")} title={t("channels.refreshFiles")} onClick={refreshSelected} className="size-11 shrink-0 rounded-xl"><RefreshCw className={busy||loadingChannels?"size-4 animate-spin":"size-4"}/></Button>
     </div>
+    {selectedIds.length>0&&<Button type="button" variant="outline" className="w-full rounded-xl" disabled={appLocked} aria-pressed={selectedIds.every(id=>smartPolicy.channels.includes(id))} onClick={()=>{const enabled=selectedIds.every(id=>smartPolicy.channels.includes(id));const next={...smartPolicy,channels:enabled?smartPolicy.channels.filter(id=>!selectedIds.includes(id)):[...new Set([...smartPolicy.channels,...selectedIds])]};try{writeSmartPolicy(account,next);setSmartPolicy(next);}catch{toast.error(vi?"Không lưu được cấu hình":"Could not save settings");}}}>{selectedIds.every(id=>smartPolicy.channels.includes(id))?(vi?"Tắt Smart Sync cho kênh đã chọn":"Disable Smart Sync for selected channels"):(vi?"Bật Smart Sync (Wi-Fi)":"Enable Smart Sync (Wi-Fi)")}</Button>}
     <div className="space-y-2">
       {channel&&<div className="flex items-center gap-2 min-w-0">
-        <label className="flex flex-1 min-w-0 items-center gap-2 rounded-xl border border-border bg-background px-3 h-11"><Search className="size-4 shrink-0 text-muted-foreground"/><input className="w-full min-w-0 bg-transparent outline-none text-base" aria-label={t("channels.search")} placeholder={t("channels.search")} value={query} onChange={e=>{changePage(0);setQuery(e.target.value);}}/></label>
+        <label className="td-search flex flex-1 min-w-0 items-center gap-2 px-3 h-11"><Search className="size-4 shrink-0 text-muted-foreground"/><input className="w-full min-w-0 bg-transparent outline-none text-base" aria-label={t("channels.search")} placeholder={t("channels.search")} value={query} onChange={e=>{changePage(0);setQuery(e.target.value);}}/></label>
         <Button type="button" variant={favoritesOnly?"default":"outline"} size="icon" aria-label={t("channels.favoritesOnly")} aria-pressed={favoritesOnly} onClick={()=>{changePage(0);setFavoritesOnly(v=>!v);}} className="size-11 shrink-0 rounded-xl"><Star className={"size-4 "+(favoritesOnly?"fill-current":"")}/></Button>
-        <select aria-label={t("channels.filterLabel")} value={filter} onChange={e=>{changePage(0);setFilter(e.target.value as Filter);}} className="w-[34%] h-11 rounded-xl border border-border bg-background px-2 text-sm">{filters.map(f=><option key={f} value={f}>{t("channels.filters."+f)}</option>)}</select>
+        <OptionMenu label={t("channels.filterLabel")} value={filter} options={filters.map(f=>({value:f,label:t("channels.filters."+f)}))} onChange={value=>{changePage(0);setFilter(value as Filter);}} className="w-[34%] h-11"/>
       </div>}
     </div>
     {channel&&prefetch.files>prefetch.finished&&<div role="status" className="flex items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground"><span className="flex-1">{t(prefetch.paused?"channels.autoPaused":network!=="wifi"?"channels.offlineWaitWifi":prefetch.running?"channels.offlineDownloading":prefetch.blocked?"channels.autoRetrying":"channels.autoWaiting")}</span>{prefetch.paused&&<Button size="sm" variant="outline" onClick={()=>resumeMediaPrefetch()}>{t("channels.resume")}</Button>}</div>}

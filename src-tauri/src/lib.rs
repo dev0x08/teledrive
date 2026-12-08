@@ -15,6 +15,7 @@ mod network_status;
 mod background_prefetch;
 mod background_audio;
 mod ios_backup;
+mod smart_ocr;
 
 #[cfg(target_os = "ios")]
 extern "C" {
@@ -1298,6 +1299,7 @@ pub fn run() {
             stop_backup_scheduler,
             read_dir_recursive,
             ios_backup::ios_backup_action,
+             smart_ocr::recognize_image_text,
             cancel_backup_walk,
             get_app_data_dir,
             read_file_chunk,

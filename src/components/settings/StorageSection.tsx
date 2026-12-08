@@ -1,4 +1,7 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback,useMemo } from "react";
+import {useFolderPrivacy} from "@/lib/secure/folderPrivacy";
+import {useAppLockStore} from "@/stores/appLockStore";
+import {fileStats} from "@/lib/smart/fileManagement";
 import { logger } from "@/lib/logger";
 import { HardDrive, RefreshCw, Loader2, Files, Folder, Trash2, RotateCcw, Radio } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -32,6 +35,7 @@ function safeSize(raw: unknown): number {
 export default function StorageSection() {
   const { t,i18n } = useTranslation("settings");
   const files = useFileStore((state) => state.files);
+  const privacy=useFolderPrivacy(),locked=useAppLockStore(s=>s.isLocked);
   const indexQueueState = useFileStore((state) => state.indexQueueState);
   const indexQueueRetryInSec = useFileStore(
     (state) => state.indexQueueRetryInSec
@@ -47,6 +51,7 @@ export default function StorageSection() {
   const [isSyncingNow, setIsSyncingNow] = useState(false);
   const openRecovery = useRecoveryStore((s) => s.openFor);
 
+  const detail=useMemo(()=>fileStats(locked||privacy.error||privacy.account!==phoneNumber?[]:files,privacy.roots),[files,privacy,locked,phoneNumber]);
   const activeFiles = files.filter((f) => !f.trashed && f.mime !== "inode/directory");
   const activeFolders = files.filter((f) => !f.trashed && f.mime === "inode/directory");
   const trashedItems = files.filter((f) => f.trashed);
@@ -152,6 +157,14 @@ export default function StorageSection() {
   ];
   return (
     <div className="max-w-2xl space-y-3 select-none">
+      {!locked&&!privacy.error&&privacy.account===phoneNumber&&<section className="rounded-2xl border border-border bg-card p-3 space-y-3">
+        <h3 className="font-semibold text-sm">{i18n.language.startsWith("vi")?"Thống kê theo loại tệp":"Storage by type"}</h3>
+        {Object.entries(detail.categories).map(([kind,v],i)=><div key={kind} className="space-y-1"><div className="flex justify-between gap-2 text-xs"><span>{i18n.language.startsWith("vi")?["Ảnh","Nhạc","Video","Tệp nén","Tài liệu","Khác"][i]:kind} · {v.count}</span><span>{formatBytes(v.bytes,t("storage.units.bytes"))}</span></div><div className="h-1.5 rounded-full bg-muted overflow-hidden"><div className="h-full rounded-full bg-primary" style={{width:Math.min(100,100*v.bytes/Math.max(1,detail.active))+"%"}}/></div></div>)}
+        <div className="border-t pt-2 space-y-1 text-xs">{[["Thùng rác","Trash",detail.trash],["Phiên bản","Versions",detail.versions],["Sao lưu","Backups",detail.backups],["Mã hóa","Encrypted",detail.encrypted]].map(([vi,en,n])=><div key={String(en)} className="flex justify-between"><span>{i18n.language.startsWith("vi")?vi:en}</span><span>{formatBytes(Number(n),t("storage.units.bytes"))}</span></div>)}</div>
+        <h4 className="text-sm font-medium">{i18n.language.startsWith("vi")?"Thư mục cấp đầu":"Top-level folders"}</h4>{detail.folders.map(([name,n])=><div className="flex justify-between gap-2 text-xs" key={name}><span className="break-all">{name||"/"}</span><span className="shrink-0">{formatBytes(n,t("storage.units.bytes"))}</span></div>)}
+        <p className="text-xs text-muted-foreground">{i18n.language.startsWith("vi")?"Dung lượng logic từ index; không phải bộ nhớ iPhone. Các nhóm sao lưu, phiên bản và mã hóa có thể chồng lấp. Không gồm thư mục bảo vệ.":"Logical index bytes, not device disk usage. Backup, version and encryption groups can overlap. Protected folders excluded."}</p>
+      </section>}
+
       <p className="px-1 text-xs leading-relaxed text-muted-foreground">{t("storage.compact.cloudScope")}</p>
       <section className="rounded-2xl border border-border bg-card p-4 space-y-3">
         <div className="flex items-center gap-3">

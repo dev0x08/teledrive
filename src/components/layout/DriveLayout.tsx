@@ -32,7 +32,10 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 import SearchBar from "./SearchBar";
 import { Button } from "@/components/ui/button";
 import { useTelegramProfile } from "@/lib/telegram/accountProfile";
-import { UserRound, Radio, ArrowDownUp } from "lucide-react";
+import { UserRound, Radio, ArrowDownUp, Download, LibraryBig, Wrench, Search } from "lucide-react";
+import {recordMediaVisit} from "@/lib/smart/collections";
+import {clearPlaylist} from "@/lib/smart/playlist";
+import {isTauriRuntime} from "@/lib/runtime/bridge";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useAppLockStore } from "@/stores/appLockStore";
 
@@ -209,7 +212,8 @@ export default function DriveLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const isMobile = useIsMobile();
-  const { t } = useTranslation("drive");
+  const { t,i18n } = useTranslation("drive");
+  const vi=i18n.language.startsWith("vi");
   const appLockEnabled = useAppLockStore((s) => s.enabled);
   const lockNow = useAppLockStore((s) => s.lockNow);
   const phoneNumber = useAuthStore((state) => state.phoneNumber);
@@ -433,7 +437,9 @@ export default function DriveLayout() {
     const handlePreviewTrigger = (e: Event) => {
       const file = (e as CustomEvent).detail as TeleFile;
       if (file && !fileBlocked(file)) {
+        clearPlaylist();
         if(!file.offline && canStreamMedia(file) && playMedia(file)){setPreviewFile(null);return;}
+        if(file.mime.startsWith("image/"))recordMediaVisit(file.id);
         setPreviewInitialEditMode(false);
         setPreviewFile(file);
         window.history.pushState({ modal: "preview" }, "");
@@ -641,6 +647,9 @@ export default function DriveLayout() {
       { label: t("nav.myDrive"),  icon: HardDrive, path: "/drive/my-drive",  badge: totalCount, dropTarget: "nav:/drive/my-drive" },
       { label: t("nav.channels"), icon: Radio, path: "/drive/channels", badge: null, dropTarget: null },
       { label: t("smart.transfers"), icon: ArrowDownUp, path: "/drive/transfers", badge: null, dropTarget: null },
+      {label:vi?"Bộ sưu tập":"Collections",icon:LibraryBig,path:"/drive/library",badge:null,dropTarget:null},
+      {label:vi?"Quản lý tệp":"File tools",icon:Wrench,path:"/drive/file-tools",badge:null,dropTarget:null},
+      ...(isTauriRuntime()?[{label:vi?"Ngoại tuyến":"Offline",icon:Download,path:"/drive/offline",badge:null,dropTarget:null}]:[]),
       { label: t("nav.recent"),   icon: Clock,      path: "/drive/recent", dropTarget: null, badge: null },
       { label: t("nav.starred"),  icon: Star,       path: "/drive/starred",   badge: starredCount, dropTarget: "nav:/drive/starred" },
       { label: t("nav.archived"), icon: Archive,    path: "/drive/archived",  badge: archivedCount, dropTarget: "nav:/drive/archived" },
@@ -659,24 +668,29 @@ export default function DriveLayout() {
       items.push({ label: t("nav.backups"), icon: Shield, path: "/drive/backups", badge: backupCount, dropTarget: null });
     }
     return items;
-  }, [archivedCount, starredCount, totalCount, trashCount, backupCount, isPro, t]);
+  }, [archivedCount, starredCount, totalCount, trashCount, backupCount, isPro, t,vi]);
 
   const mobileNavTabs = useMemo(() => [
     { label: t("nav.myDrive"), icon: HardDrive, path: "/drive/my-drive" },
     { label: t("nav.channels"), icon: Radio, path: "/drive/channels" },
+    { label: vi?"Truyền tệp":"Transfers", icon: ArrowDownUp, path:"/drive/transfers" },
     { label: t("nav.settings"), icon: Settings, path: "/settings" },
-  ], [t]);
+  ], [t,vi]);
 
   // Derive the current page label for the mobile header title
   const currentPageTitle = useMemo(() => {
     const path = location.pathname;
     if (path.startsWith("/drive/folder/")) {
       const parts = path.split("/").filter(Boolean);
-      return decodeURIComponent(parts[parts.length - 1] || t("nav.myDrive"));
+      try{return decodeURIComponent(parts[parts.length - 1] || t("nav.myDrive"));}catch{return t("nav.myDrive");}
     }
     if (path === "/drive/my-drive") return t("nav.myDrive");
     if (path === "/drive/starred") return t("nav.starred");
     if (path === "/drive/transfers") return t("smart.transfers");
+    if(path==="/drive/library")return vi?"Bộ sưu tập":"Collections";
+    if(path==="/drive/file-tools")return vi?"Quản lý tệp":"File tools";
+    if(path==="/drive/offline")return vi?"Ngoại tuyến":"Offline";
+    if(path==="/drive/search")return vi?"Tìm kiếm":"Search";
     if (path === "/drive/channels") return t("nav.channels");
     if (path === "/drive/recent") return t("nav.recent");
     if (path === "/drive/archived") return t("nav.archived");
@@ -684,7 +698,7 @@ export default function DriveLayout() {
     if (path.startsWith("/drive/backups")) return t("nav.backups");
     if (path.startsWith("/settings")) return t("nav.settings");
     return "TeleDrive";
-  }, [location.pathname, t]);
+  }, [location.pathname, t,vi]);
 
 
   return (
@@ -693,7 +707,7 @@ export default function DriveLayout() {
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className="flex flex-col h-[100dvh] min-h-[100dvh] overflow-hidden bg-background text-foreground relative overscroll-none"
+      className="td-shell flex flex-col h-[100dvh] overflow-hidden relative overscroll-none"
     >
       {/* Drag & Drop full screen overlay: Google Drive styled */}
       {isDragging && (
@@ -710,7 +724,7 @@ export default function DriveLayout() {
       
       {/* Topbar: Mobile Google Drive Search Pill & Desktop Workspace App Bar */}
       {isMobile ? (
-        <header className="relative z-40 flex items-center px-2.5 sm:px-3 h-[calc(3.5rem+var(--safe-area-top,0px))] pt-[var(--safe-area-top,0px)] pb-1.5 shrink-0 bg-background select-none">
+        <header className="td-topbar relative z-40 flex items-center px-3 sm:px-4 h-[calc(4rem+var(--safe-area-top,0px))] pt-[var(--safe-area-top,0px)] pb-1.5 shrink-0 bg-background select-none">
           {mobileSearchOpen ? (
             <div className="flex-1 flex items-center gap-2 animate-in fade-in duration-150">
               <Button
@@ -728,12 +742,12 @@ export default function DriveLayout() {
           ) : (
             <div className="w-full flex items-center gap-1.5 sm:gap-2">
               {/* Google Drive Mobile Floating Search Bar */}
-              <div className="flex-1 min-w-0 flex items-center gap-1.5 sm:gap-2 h-11 sm:h-12 px-2 sm:px-2.5 rounded-full bg-accent dark:bg-card border border-slate-200/80 dark:border-white/[0.04] shadow-xs">
+              <div className="flex-1 min-w-0 flex items-center gap-1.5 sm:gap-2 h-12 px-2.5 td-search">
                 <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
                   <SheetTrigger asChild>
                     <button
                       type="button"
-                      aria-label={t("nav.myDrive") ?? "Menu"}
+                      aria-label={vi?"Mở menu":"Open menu"}
                       className="h-8.5 w-8.5 sm:h-9 sm:w-9 rounded-full flex items-center justify-center text-[#444746] dark:text-[#c4c7c5] hover:bg-black/5 dark:hover:bg-white/5 active:scale-95 transition-all cursor-pointer shrink-0"
                     >
                       <Menu className="h-5 w-5" />
@@ -779,13 +793,12 @@ export default function DriveLayout() {
                   onClick={() => setMobileSearchOpen(true)}
                   className="flex-1 min-w-0 flex items-center text-left text-xs sm:text-sm text-[#444746] dark:text-[#8e918f] font-normal truncate cursor-pointer select-none"
                 >
-                  <span className="truncate">
-                    {location.pathname.startsWith("/drive/folder/")
-                      ? currentPageTitle
-                      : t("search.placeholder", "Search in Drive")}
+                  <Search className="size-4 shrink-0 mr-2 text-muted-foreground"/><span className="truncate">
+                    {currentPageTitle}
                   </span>
                 </button>
 
+                {appLockEnabled&&<Button variant="ghost" size="icon" className="size-9 shrink-0" onClick={()=>lockNow("manual")} aria-label={t("header.lock")}><Lock className="size-4"/></Button>}
                 {/* Index Queue state pill */}
                 <IndexQueuePill />
 
@@ -799,7 +812,7 @@ export default function DriveLayout() {
         </header>
       ) : (
         /* Desktop Topbar */
-        <header className="relative z-40 flex items-center justify-between px-4 h-16 shrink-0 bg-background border-b md:border-b-0 border-slate-200/60 dark:border-white/[0.04] select-none">
+        <header className="td-topbar relative z-40 flex items-center justify-between px-4 h-16 shrink-0 bg-background border-b md:border-b-0 border-slate-200/60 dark:border-white/[0.04] select-none">
           <div className="flex items-center gap-2 shrink-0 min-w-0">
             <Link to="/drive/my-drive" className="flex items-center gap-2.5 group ml-1">
               <img
@@ -887,11 +900,11 @@ export default function DriveLayout() {
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
-          className="flex-1 overflow-y-auto bg-surface dark:bg-surface md:mr-4 md:mb-4 md:rounded-3xl md:border md:border-slate-200/60 md:dark:border-white/[0.03] md:shadow-xs border-0 pb-[calc(var(--mobile-nav-height)+var(--safe-area-bottom,0px)+4.75rem)] md:pb-6 relative z-10"
+          className="td-surface flex-1 overflow-y-auto md:mr-3 md:mb-3 md:rounded-2xl md:border border-border pb-[calc(var(--mobile-nav-height)+var(--safe-area-bottom,0px)+4.5rem)] md:pb-6 relative z-10"
         >
           <IndexLoadBanner />
           {/* Mobile FAB */}
-          {isMobile && location.pathname !== "/drive/transfers" && <NewActionButton isFab />}
+          {isMobile && (location.pathname==="/drive/my-drive"||location.pathname.startsWith("/drive/folder/")) && <NewActionButton isFab />}
           {/* Pull to refresh spinner */}
           {(pullProgress > 0 || isRefreshing) && (
             <div
@@ -907,7 +920,7 @@ export default function DriveLayout() {
               <Loader2 className={cn("h-4.5 w-4.5 text-brand-500", isRefreshing && "animate-spin")} />
             </div>
           )}
-          <div className="animate-slide-up-fade min-h-full w-full">
+          <div className="min-h-full w-full">
             <Outlet />
           </div>
         </main>
@@ -915,7 +928,7 @@ export default function DriveLayout() {
 
       {/* Bottom Nav (Mobile): Material You 3 Google Drive pattern */}
       {isMobile && (
-        <nav className="fixed bottom-0 left-0 right-0 h-[calc(var(--mobile-nav-height)+var(--safe-area-bottom,0px))] border-t border-slate-200/80 dark:border-white/[0.06] bg-background/95 backdrop-blur-md flex items-center justify-around z-40 pb-[var(--safe-area-bottom,0px)] pt-0.5 sm:pt-1 select-none">
+        <nav aria-label={vi?"Điều hướng chính":"Main navigation"} className="td-bottom-nav fixed bottom-0 left-0 right-0 h-[calc(var(--mobile-nav-height)+var(--safe-area-bottom,0px))] border-t border-slate-200/80 dark:border-white/[0.06] bg-background/95 backdrop-blur-md flex items-center justify-around z-40 pb-[var(--safe-area-bottom,0px)] pt-0.5 sm:pt-1 select-none">
           {mobileNavTabs.map((item) => {
             const Icon = item.icon;
             const isActive =
@@ -923,8 +936,9 @@ export default function DriveLayout() {
               (item.path === "/drive/my-drive" && location.pathname.startsWith("/drive/folder/"));
             return (
               <Link
-                key={item.label}
+                key={item.path}
                 to={item.path}
+                aria-current={isActive?"page":undefined}
                 className={cn(
                   "flex flex-col items-center justify-center flex-1 max-w-[80px] h-full transition-colors cursor-pointer",
                   isActive

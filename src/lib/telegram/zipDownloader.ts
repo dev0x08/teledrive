@@ -1,6 +1,10 @@
 import { createDownloadWriteId } from "../storage/downloadDestination";
 import { folderMutationBlocked } from "@/lib/secure/folderPrivacy";
-import { Zip, ZipPassThrough } from "fflate";
+import { Zip, ZipPassThrough, ZipDeflate } from "fflate";
+import {useAuthStore} from "@/stores/authStore";
+import {useAppLockStore} from "@/stores/appLockStore";
+import {useFileStore} from "@/stores/fileStore";
+import {mutationIdentity} from "@/lib/smart/fileManagement";
 import { logger } from "@/lib/logger";
 import { save as tauriSaveDialog } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
@@ -164,10 +168,15 @@ function sleep(ms: number): Promise<void> {
  */
 export async function downloadSelectionAsZip(
   allFiles: TeleFile[],
-  selectedItems: TeleFile[]
+  selectedItems: TeleFile[],
+  compress=false
 ): Promise<void> {
   if(selectedItems.some(f=>folderMutationBlocked(f))) { toast.error(i18n.t("settings:security.advanced.folderDenied")); return; }
   const entries = collectFilesForZipExport(allFiles, selectedItems);
+  const auth=useAuthStore.getState();
+  const valid=()=>{const live=useAuthStore.getState();return auth.isAuthenticated&&live.isAuthenticated&&live.phoneNumber===auth.phoneNumber&&live.sessionString===auth.sessionString&&!useAppLockStore.getState().isLocked&&!document.hidden;};
+  const allowed=(file:TeleFile)=>valid()&&!folderMutationBlocked(file)&&useFileStore.getState().files.some(f=>mutationIdentity(f)===mutationIdentity(file)&&!f.trashed);
+  if(entries.some(e=>!allowed(e.file)))throw Error("ZIP selection changed");
   if (entries.length === 0) {
     toast.info(
       i18n.t("messages:download.zipEmpty", {
@@ -198,6 +207,7 @@ export async function downloadSelectionAsZip(
       defaultPath: archiveName,
       filters: [{ name: "ZIP Archive", extensions: ["zip"] }],
     });
+    if (!valid())return;
     if (!targetPath) {
       toast.info(i18n.t("messages:download.cancelled"));
       return;
@@ -209,6 +219,7 @@ export async function downloadSelectionAsZip(
     (sum, e) => sum + Math.max(0, Number(e.file.enc?.plainSize ?? e.file.size) || 0),
     0
   );
+  if(totalBytes>3.5*1024**3||entries.length>60000||(!inTauri&&totalBytes>64*1024**2)){toast.error("ZIP size limit");return;}
   const jobId = `zip:${Date.now()}:${Math.random().toString(36).slice(2, 7)}`;
 
   useTransferStore.getState().addDownload({
@@ -319,6 +330,7 @@ export async function downloadSelectionAsZip(
     for (const entry of entries) {
       if ((state as string) === "cancelling") break;
       const { file, archivePath } = entry;
+      if(!allowed(file))throw Error("ZIP access changed");
 
       const { peer, segments } = await resolveDownloadSegments(
         file.channelId,
@@ -330,7 +342,8 @@ export async function downloadSelectionAsZip(
         }
       );
 
-      const zipEntry = new ZipPassThrough(archivePath);
+      if(!allowed(file))throw Error("ZIP access changed");
+      const zipEntry = compress?new ZipDeflate(archivePath,{level:3}):new ZipPassThrough(archivePath);
       if (file.uploadedAt && Number.isFinite(file.uploadedAt)) {
         zipEntry.mtime = new Date(file.uploadedAt);
       }
@@ -343,10 +356,12 @@ export async function downloadSelectionAsZip(
         encryptionKey: file.enc?.v === 1 ? (keyBySalt.get(file.enc.s) ?? null) : null,
       })) {
         while ((state as string) === "paused") {
+          if(!allowed(file))throw Error("ZIP access changed");
           await sleep(PAUSE_POLL_MS);
         }
         if ((state as string) === "cancelling") break;
 
+        if(!allowed(file))throw Error("ZIP access changed");
         zipEntry.push(chunk, false);
         receivedBytes += chunk.length;
 
@@ -388,6 +403,7 @@ export async function downloadSelectionAsZip(
       return;
     }
 
+    if(entries.some(e=>!allowed(e.file)))throw Error("ZIP access changed");
     zip.end();
     enqueueOutWrite(new Uint8Array(0), true);
     await writeChain;
@@ -402,6 +418,7 @@ export async function downloadSelectionAsZip(
       eta: undefined,
     });
 
+    if(entries.some(e=>!allowed(e.file)))throw Error("ZIP access changed");
     if (writeId && targetPath) {
       await finalizeDownloadFile(targetPath, writeId);
     } else if (typeof document !== "undefined") {

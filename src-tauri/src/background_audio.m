@@ -4,7 +4,7 @@
 #import <math.h>
 #include <stdbool.h>
 
-typedef struct { double time; double duration; double rate; double volume; double buffered; bool playing; bool loading; bool error; } TDStatus;
+typedef struct { double time; double duration; double rate; double volume; double buffered; bool playing; bool loading; bool error; bool ended; } TDStatus;
 static AVPlayer *player;
 static NSString *currentToken;
 static NSString *trackTitle;
@@ -13,6 +13,7 @@ static id endObserver;
 static id routeObserver;
 static id interruptionObserver;
 static BOOL wantsPlay;
+static BOOL trackEnded;
 static BOOL buffering;
 static BOOL localComplete;
 static NSTimer *bufferTimer;
@@ -77,7 +78,7 @@ static BOOL resumeAudio(void) {
     if(!player)return NO;
     NSError *error=nil;
     if(![[AVAudioSession sharedInstance] setActive:YES error:&error])return NO;
-    wantsPlay=YES;bufferFailed=NO;
+    trackEnded=NO;wantsPlay=YES;bufferFailed=NO;
     if(seeking)return YES;
     if(!localComplete&&bufferedAhead()+0.05<requiredBuffer())beginBuffer();
     else {buffering=NO;[player playImmediatelyAtRate:desiredRate];}
@@ -90,7 +91,7 @@ static void seekAudio(double time) {
     if(duration<=0)return;
     double target=fmax(0,fmin(time,duration));
     AVPlayer *seekingPlayer=player;
-    seeking=YES;buffering=NO;[player cancelPendingPrerolls];[player pause];
+    trackEnded=NO;seeking=YES;buffering=NO;[player cancelPendingPrerolls];[player pause];
     [seekingPlayer.currentItem cancelPendingSeeks];
     [seekingPlayer seekToTime:CMTimeMakeWithSeconds(target,600) completionHandler:^(BOOL finished){
         dispatch_async(dispatch_get_main_queue(),^{
@@ -100,7 +101,7 @@ static void seekAudio(double time) {
     }];
 }
 static void stopAudio(void) {
-    wantsPlay=NO;buffering=NO;seeking=NO;bufferFailed=NO;localComplete=NO;
+    trackEnded=NO;wantsPlay=NO;buffering=NO;seeking=NO;bufferFailed=NO;localComplete=NO;
     [bufferTimer invalidate];bufferTimer=nil;[player cancelPendingPrerolls];
     if(timeObserver&&player)[player removeTimeObserver:timeObserver];
     if(endObserver)[[NSNotificationCenter defaultCenter] removeObserver:endObserver];
@@ -168,7 +169,7 @@ bool teledrive_audio_command(const char *tokenUTF8,const char *actionUTF8,const 
                 bufferTimer=[NSTimer timerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *timer){(void)timer;if(player==observedPlayer)checkBuffer();}];
                 [[NSRunLoop mainRunLoop] addTimer:bufferTimer forMode:NSRunLoopCommonModes];
                 timeObserver=[player addPeriodicTimeObserverForInterval:CMTimeMake(1,1) queue:dispatch_get_main_queue() usingBlock:^(CMTime time){if(player&&player==observedPlayer)publish();}];
-                endObserver=[[NSNotificationCenter defaultCenter] addObserverForName:AVPlayerItemDidPlayToEndTimeNotification object:item queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n){if(player==startedPlayer)pauseAudio();}];
+                endObserver=[[NSNotificationCenter defaultCenter] addObserverForName:AVPlayerItemDidPlayToEndTimeNotification object:item queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n){if(player==startedPlayer){trackEnded=YES;pauseAudio();}}];
                 routeObserver=[[NSNotificationCenter defaultCenter] addObserverForName:AVAudioSessionRouteChangeNotification object:session queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n){
                     if(player==startedPlayer&&[n.userInfo[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue]==AVAudioSessionRouteChangeReasonOldDeviceUnavailable)pauseAudio();
                 }];
@@ -190,6 +191,7 @@ bool teledrive_audio_command(const char *tokenUTF8,const char *actionUTF8,const 
                 out->rate=desiredRate;out->volume=player.volume;out->buffered=bufferedAhead();out->playing=wantsPlay;
                 out->loading=buffering||seeking||(wantsPlay&&(player.currentItem.status==AVPlayerItemStatusUnknown||player.timeControlStatus==AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate));
                 out->error=bufferFailed||player.status==AVPlayerStatusFailed||player.currentItem.status==AVPlayerItemStatusFailed;
+                out->ended=trackEnded&&!out->error;
                 if(out->error){wantsPlay=NO;buffering=NO;out->playing=false;out->loading=false;}
             }
         };

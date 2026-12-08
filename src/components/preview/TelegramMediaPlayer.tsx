@@ -4,14 +4,18 @@ import { useAppLockStore } from "@/stores/appLockStore";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { Play, Pause, X, Loader2, Music, ChevronUp, ChevronDown, RotateCcw, Maximize, Volume2, VolumeX, RotateCw, Minimize } from "lucide-react";
+import { Play, Pause, X, Loader2, Music, ChevronUp, ChevronDown, RotateCcw, Maximize, Volume2, VolumeX, RotateCw, Minimize, SkipBack, SkipForward, Repeat, Shuffle, ListMusic, Trash2 } from "lucide-react";
+import {resolveLibraryFile} from "@/lib/smart/collections";
+import {usePlaylist,stepPlaylist,setPlaylistRepeat,clearPlaylist,togglePlaylistShuffle,jumpPlaylist,removeQueuedTrack} from "@/lib/smart/playlist";
 import { Button } from "@/components/ui/button";
 import { bufferedAhead,bufferRequired,enoughBuffer,BUFFER_TIMEOUT_MS } from "@/lib/telegram/playbackBuffer";
 import { useMediaPlayback, closeMedia, playMedia, watchMediaPrivacy, nativeAudioAction } from "@/lib/telegram/mediaPlayback";
 type FullscreenVideo=HTMLVideoElement&{webkitEnterFullscreen?:()=>void;webkitExitFullscreen?:()=>void;webkitDisplayingFullscreen?:boolean};
 function stamp(n:number){const s=Math.max(0,Math.floor(Number.isFinite(n)?n:0));return (s>=3600?Math.floor(s/3600)+":":"")+String(Math.floor(s/60)%60).padStart(2,"0")+":"+String(s%60).padStart(2,"0");}
 export default function TelegramMediaPlayer(){
- const {t}=useTranslation("drive");const state=useMediaPlayback();const el=useRef<HTMLMediaElement|null>(null);
+ const {t,i18n}=useTranslation("drive");const state=useMediaPlayback();
+ const playlist=usePlaylist(),vi=i18n.language.startsWith("vi");const el=useRef<HTMLMediaElement|null>(null);
+ const [queueOpen,setQueueOpen]=useState(false);
  const [muted,setMuted]=useState(false);const [fullscreen,setFullscreen]=useState(false);
  const [volumeOpen,setVolumeOpen]=useState(false);const volumeArea=useRef<HTMLDivElement>(null);const previousVolume=useRef(1);const ios=getPlatform()==="ios"&&isTauriRuntime();
  const locked=useAppLockStore(s=>s.isLocked);
@@ -66,7 +70,7 @@ export default function TelegramMediaPlayer(){
   sync();
   return()=>{document.removeEventListener("fullscreenchange",sync);v.removeEventListener("webkitbeginfullscreen",enter);v.removeEventListener("webkitendfullscreen",exit);};
  },[state.file?.id,state.kind,locked]);
- useEffect(()=>{setVolumeOpen(false);},[locked,state.expanded]);
+ useEffect(()=>{setVolumeOpen(false);setQueueOpen(false);},[locked,state.expanded,playlist.playlist]);
  useEffect(()=>{if(!volumeOpen)return;const dismiss=(event:PointerEvent)=>{if(event.target instanceof Node&&!volumeArea.current?.contains(event.target))setVolumeOpen(false);};const escape=(event:KeyboardEvent)=>{if(event.key==="Escape"){event.stopPropagation();setVolumeOpen(false);}};const hide=()=>{if(document.hidden)setVolumeOpen(false);};document.addEventListener("pointerdown",dismiss);document.addEventListener("keydown",escape);document.addEventListener("visibilitychange",hide);return()=>{document.removeEventListener("pointerdown",dismiss);document.removeEventListener("keydown",escape);document.removeEventListener("visibilitychange",hide);};},[volumeOpen]);
  if(!state.file||locked)return null;
  const toggle=()=>{if(state.nativeToken){void nativeAudioAction(state.nativeToken,"toggle");return;}toggleWeb();};
@@ -76,7 +80,7 @@ export default function TelegramMediaPlayer(){
  const props={src:state.url??undefined,preload:"auto" as const,muted,onVolumeChange:()=>{if(el.current)useMediaPlayback.setState({volume:el.current.volume});},
   onPlay:()=>{const m=el.current;if(!m)return;if(!wantsPlay.current){m.pause();return;}if(starting.current&&!useMediaPlayback.getState().localComplete&&!enoughBuffer(m.buffered,m.duration,m.currentTime,m.playbackRate)){internalPause.current=true;m.pause();return;}useMediaPlayback.setState({playing:true});},
   onPause:()=>{if(internalPause.current){internalPause.current=false;return;}if(!starting.current){wantsPlay.current=false;useMediaPlayback.setState({playing:false,loading:false});}},
-  onEnded:()=>{wantsPlay.current=false;starting.current=false;useMediaPlayback.setState({playing:false,loading:false});},
+  onEnded:()=>{wantsPlay.current=false;starting.current=false;useMediaPlayback.setState({playing:false,loading:false});if(!document.hidden&&!useAppLockStore.getState().isLocked)stepPlaylist(1);},
   onWaiting:()=>{if(wantsPlay.current&&!starting.current)beginBuffer();},
   onSeeking:()=>{if(wantsPlay.current)beginBuffer();},onSeeked:checkBuffer,onProgress:checkBuffer,onCanPlay:checkBuffer,
   onTimeUpdate:()=>{if(el.current)useMediaPlayback.setState({time:el.current.currentTime,buffered:bufferedAhead(el.current.buffered,el.current.currentTime)});},
@@ -94,8 +98,8 @@ export default function TelegramMediaPlayer(){
  };
  const header=<div className="flex items-center gap-1 min-w-0"><div className="flex-1 min-w-0"><p className="truncate font-medium text-sm">{state.file.name}</p></div>{state.kind==="video"&&<>
   <Button type="button" variant="ghost" size="icon" className="size-11 text-white hover:bg-white/10 hover:text-white" aria-label={t(fullscreen?"media.exitFullscreen":"media.fullscreen")} title={t(fullscreen?"media.exitFullscreen":"media.fullscreen")} aria-pressed={fullscreen} disabled={!state.url||state.error} onClick={()=>void toggleFullscreen()}>{fullscreen?<Minimize className="size-5"/>:<Maximize className="size-5"/>}</Button>
- </>}<Button type="button" variant="ghost" size="icon" className={state.kind==="video"?"size-11 text-white hover:bg-white/10 hover:text-white":undefined} aria-label={t("media.close")} onClick={closeMedia}><X className="size-5"/></Button></div>;
- const progress=<input aria-label={t("media.seek")} type="range" min={0} max={state.duration||1} step={0.25} value={Math.min(state.time,state.duration||1)} disabled={!state.duration} onChange={e=>seek(Number(e.target.value))} className="w-full h-1 accent-blue-500"/>;
+ </>}<Button type="button" variant="ghost" size="icon" className={state.kind==="video"?"size-11 text-white hover:bg-white/10 hover:text-white":undefined} aria-label={t("media.close")} onClick={()=>{clearPlaylist();closeMedia();}}><X className="size-5"/></Button></div>;
+ const progress=<input aria-label={t("media.seek")} type="range" min={0} max={state.duration||1} step={0.25} value={Math.min(state.time,state.duration||1)} disabled={!state.duration} onChange={e=>seek(Number(e.target.value))} className="w-full h-1 accent-[var(--primary)]"/>;
  const adjustableVolume=Boolean(state.nativeToken)||!ios;
  const silent=muted||state.volume===0;
  const mute=()=>{if(state.nativeToken){if(state.volume>0){previousVolume.current=state.volume;volume(0);}else volume(previousVolume.current||1);}else setMuted(v=>!v);};
@@ -111,11 +115,11 @@ export default function TelegramMediaPlayer(){
   </div>}
  </div>;
  const timeline=<div className="space-y-1">{progress}<div className="flex justify-between text-[11px] opacity-70 tabular-nums"><span>{stamp(state.time)}</span>{state.loading&&!state.localComplete?<span role="status" className="text-[10px]">{t("media.buffering",{seconds:Math.floor(state.buffered),target:Math.ceil(bufferRequired(state.duration,state.time,state.rate))})}</span>:null}<span>{stamp(state.duration)}</span></div></div>;
- const error=state.error?<div className="flex items-center gap-2 text-xs text-red-500"><span className="flex-1">{state.errorMessage||t("media.error")}</span><Button size="sm" variant="outline" onClick={()=>state.file&&playMedia(state.file)}><RotateCcw className="size-4"/>{t("media.retry")}</Button></div>:null;
+ const error=state.error?<div className="flex items-center gap-2 text-xs text-red-500"><span className="flex-1">{state.errorMessage||t("media.error")}</span><Button size="sm" variant="outline" onClick={()=>state.file&&playMedia(state.file,state.offlineKey,state.offlineOnly,true)}><RotateCcw className="size-4"/>{t("media.retry")}</Button></div>:null;
  return createPortal(state.kind==="video"?<div className="fixed inset-0 z-[90] bg-black text-white flex flex-col pt-[var(--safe-area-top,24px)] pb-[var(--safe-area-bottom,16px)]">
- <div className="p-3">{header}</div><div className="flex-1 min-h-0 flex items-center justify-center"><video key={state.file.id} ref={node=>{el.current=node;}} {...props} playsInline className="max-w-full max-h-full w-full object-contain"/></div><div className="p-4 space-y-2">{timeline}{transport}{error}</div></div>:<div className="fixed z-[60] left-3 right-3 md:left-auto md:right-6 md:w-96 bottom-[calc(var(--mobile-nav-height,64px)+var(--safe-area-bottom,0px)+8px)] md:bottom-6 bg-card/95 backdrop-blur-xl border border-border shadow-lg rounded-2xl p-2 space-y-1">
+ <div className="p-3">{header}</div><div className="flex-1 min-h-0 flex items-center justify-center"><video key={state.file.id} ref={node=>{el.current=node;}} {...props} playsInline className="max-w-full max-h-full w-full object-contain"/></div><div className="p-4 space-y-2">{timeline}{transport}{error}</div></div>:<div className="fixed z-[60] left-3 right-3 md:left-auto md:right-6 md:w-96 bottom-[calc(var(--mobile-nav-height,64px)+var(--safe-area-bottom,0px)+8px)] md:bottom-6 td-panel bg-card/95 backdrop-blur-xl p-3 space-y-2">
  {!state.nativeToken&&<audio key={state.file.id} ref={node=>{el.current=node;}} {...props}/> }
- {state.expanded&&<div className="py-3 flex justify-center"><div className="size-16 rounded-2xl bg-blue-500/10 text-blue-500 flex items-center justify-center"><Music className="size-8"/></div></div>}
+ {state.expanded&&<div className="py-3 flex justify-center"><div className="size-20 rounded-2xl bg-accent text-accent-foreground flex items-center justify-center"><Music className="size-8"/></div></div>}
  <div className="flex items-center"><div className="flex-1 min-w-0">{header}</div><Button type="button" size="icon" variant="ghost" aria-label={t("media.expand")} aria-expanded={state.expanded} onClick={()=>useMediaPlayback.setState({expanded:!state.expanded})}>{state.expanded?<ChevronDown className="size-4"/>:<ChevronUp className="size-4"/>}</Button></div>
- {timeline}{transport}{error}</div>,document.body);
+ {timeline}{transport}{playlist.playlist&&state.kind==="audio"&&state.file.id===playlist.ids[playlist.index]&&<div className="flex items-center justify-center gap-2"><Button size="icon" variant="ghost" disabled={playlist.index===0&&!playlist.repeat} aria-label={vi?"Bài trước":"Previous track"} onClick={()=>stepPlaylist(-1)}><SkipBack className="size-4"/></Button><span className="text-xs tabular-nums">{playlist.index+1}/{playlist.ids.length}</span><Button size="icon" variant="ghost" disabled={playlist.index===playlist.ids.length-1&&!playlist.repeat} aria-label={vi?"Bài tiếp":"Next track"} onClick={()=>stepPlaylist(1)}><SkipForward className="size-4"/></Button><Button size="icon" variant={playlist.repeat?"default":"ghost"} aria-pressed={playlist.repeat} aria-label={vi?"Lặp playlist":"Repeat playlist"} onClick={()=>setPlaylistRepeat(!playlist.repeat)}><Repeat className="size-4"/></Button><Button size="icon" variant={playlist.shuffle?"default":"ghost"} aria-label={vi?"Trộn bài":"Shuffle"} aria-pressed={playlist.shuffle} onClick={togglePlaylistShuffle}><Shuffle className="size-4"/></Button><Button size="icon" variant="ghost" aria-label={vi?"Hàng đợi":"Queue"} onClick={()=>setQueueOpen(v=>!v)}><ListMusic className="size-4"/></Button></div>}{queueOpen&&playlist.account&&<div className="max-h-52 overflow-y-auto border-t">{playlist.ids.map((id,i)=>{const file=resolveLibraryFile(playlist.account!,id);return file?<div key={id} className="flex items-center gap-1 py-1"><Button variant="ghost" className="flex-1 justify-start min-w-0 text-xs" onClick={()=>jumpPlaylist(id)}><span className="truncate">{i===playlist.index?"▶ ":""}{file.name}</span></Button><Button variant="ghost" size="icon" disabled={i===playlist.index} onClick={()=>removeQueuedTrack(id)} aria-label={vi?"Bỏ khỏi hàng đợi":"Remove from queue"}><Trash2 className="size-4"/></Button></div>:null;})}</div>}{error}</div>,document.body);
 }

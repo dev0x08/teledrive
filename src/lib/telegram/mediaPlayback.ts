@@ -18,8 +18,8 @@ import type { TeleFile } from "@/lib/types";
 
 const BLOCK=512*1024;
 type Request={requestId:string;offset:number;length:number};
-type State={file:TeleFile|null;kind:"audio"|"video";url:string|null;loading:boolean;error:boolean;errorMessage?:string;expanded:boolean;playing:boolean;time:number;duration:number;rate:number;volume:number;buffered:number;localComplete:boolean;toggleRequest:number;nativeToken:string|null};
-const initial:State={file:null,kind:"audio",url:null,loading:false,error:false,errorMessage:undefined,expanded:false,playing:false,time:0,duration:0,rate:1,volume:1,buffered:0,localComplete:false,toggleRequest:0,nativeToken:null};
+type State={file:TeleFile|null;kind:"audio"|"video";url:string|null;loading:boolean;error:boolean;errorMessage?:string;expanded:boolean;playing:boolean;time:number;duration:number;rate:number;volume:number;buffered:number;localComplete:boolean;toggleRequest:number;nativeToken:string|null;ended:boolean;offlineOnly:boolean;offlineKey?:string};
+const initial:State={file:null,kind:"audio",url:null,loading:false,error:false,errorMessage:undefined,expanded:false,playing:false,time:0,duration:0,rate:1,volume:1,buffered:0,localComplete:false,toggleRequest:0,nativeToken:null,ended:false,offlineOnly:false};
 export const useMediaPlayback=create<State>(()=>initial);
 let generation=0;
 let active:{token:string;abort:AbortController;account:string;session:string|null;file:TeleFile;native:boolean;diskEnabled:boolean}|null=null;
@@ -53,11 +53,11 @@ function lookupPlaybackKey(account:string,file:TeleFile):string|undefined{
   return typeof key==="string"&&/^[a-f0-9]{64}$/i.test(key)?key:undefined;
  }catch{return undefined;}
 }
-export function playMedia(file:TeleFile,verifiedCacheKey?:string){
+export function playMedia(file:TeleFile,verifiedCacheKey?:string,offlineOnly=false,forceRestart=false){
  const mime=streamMime(file);
  if(!mime||!canStreamMedia(file)||useAppLockStore.getState().isLocked)return false;
  const previous=useMediaPlayback.getState();
- if(active&&allowed(active)&&previous.file?.channelId===file.channelId&&previous.file.messageId===file.messageId&&!previous.error){useMediaPlayback.setState({toggleRequest:previous.toggleRequest+1});return true;}
+ if(!forceRestart&&!offlineOnly&&active&&allowed(active)&&previous.file?.channelId===file.channelId&&previous.file.messageId===file.messageId&&!previous.error){useMediaPlayback.setState({toggleRequest:previous.toggleRequest+1});return true;}
  closeMedia();
  const auth=useAuthStore.getState();
  if(!auth.phoneNumber||!auth.isAuthenticated)return false;
@@ -65,7 +65,7 @@ export function playMedia(file:TeleFile,verifiedCacheKey?:string){
  const state={token,abort:new AbortController(),account:auth.phoneNumber,session:auth.sessionString,file,native:getPlatform()==="ios"&&mime.startsWith("audio/"),diskEnabled:diskCacheAllowed(file)};
  if(!allowed(state))return false;
  active=state;const version=++generation;
- useMediaPlayback.setState({...initial,file,kind:mime.startsWith("video/")?"video":"audio",loading:true,expanded:mime.startsWith("video/")});
+ useMediaPlayback.setState({...initial,file,offlineOnly,offlineKey:verifiedCacheKey,kind:mime.startsWith("video/")?"video":"audio",loading:true,expanded:mime.startsWith("video/")});
  queue=queue.catch(()=>{}).then(async()=>{
   const valid=()=>active===state&&version===generation&&!state.abort.signal.aborted&&allowed(state);
   if(!valid())return;
@@ -79,6 +79,7 @@ export function playMedia(file:TeleFile,verifiedCacheKey?:string){
     if(verified[candidate]===file.size){localKey=candidate;try{localStorage.setItem(playbackKeyStorage(state.account,file),candidate);}catch{}}
    }
    if(!valid())return;
+   if(!localKey&&offlineOnly)throw Error("Offline cache is incomplete");
    if(!localKey){await networkGate();if(!valid())return;}
    const resolved=localKey?null:await resolveDownloadSegments(file.channelId,file.messageId,{segments:file.segments,beforeMediaRequest:networkGate});
    const total=resolved?resolved.segments.reduce((n,s)=>n+s.size,0):file.size;
@@ -169,7 +170,7 @@ export function playMedia(file:TeleFile,verifiedCacheKey?:string){
  });
  return true;
 }
-type NativeAudioStatus=Pick<State,"time"|"duration"|"rate"|"volume"|"buffered"|"playing"|"loading"|"error">;
+type NativeAudioStatus=Pick<State,"time"|"duration"|"rate"|"volume"|"buffered"|"playing"|"loading"|"error"|"ended">;
 export async function nativeAudioAction(token:string,action:"toggle"|"seek"|"rate"|"volume"|"status",value?:number){
  if(active?.token!==token||!allowed(active))return;
  try{

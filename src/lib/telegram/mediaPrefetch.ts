@@ -16,8 +16,9 @@ import { useMediaPlayback } from "./mediaPlayback";
 import { cacheAccount, mediaCacheKind, mediaCacheSource, isPrefetchMedia, diskCacheAllowed, mediaBudget, mediaContentKey, MEDIA_BLOCK, readMediaBlock, writeMediaBlock } from "./mediaDiskCache";
 import { assertMessageAllowed, useFolderPrivacy } from "@/lib/secure/folderPrivacy";
 import type { TeleFile } from "@/lib/types";
+import {readSmartPolicy,inSmartFolder} from "@/lib/smart/syncPolicy";
 
-type Job={file:TeleFile;limit:number;next:number;done:boolean;key?:string;manualFull?:boolean;requested?:boolean;evicted?:boolean;refill?:boolean;paused?:boolean};
+type Job={autoSource?:string;file:TeleFile;limit:number;next:number;done:boolean;key?:string;manualFull?:boolean;requested?:boolean;evicted?:boolean;refill?:boolean;paused?:boolean};
 type Queue={jobs:Record<string,Job>;fullSources:string[]};
 const empty=():Queue=>({jobs:{},fullSources:[]});
 const storage=(account:string)=>"td-prefetch-v1:"+cacheAccount(account);
@@ -118,10 +119,21 @@ function update(account:string,q=read(account)){
  useMediaPrefetch.setState({networkEligible,files:jobs.length,finished:jobs.filter(j=>j.done).length,cached:jobs.reduce((n,j)=>n+Math.min(j.next,j.limit),0),planned:jobs.reduce((n,j)=>n+j.limit,0)});
 }
 function networkCap(network:NetworkKind,job:Job,limit=job.limit){
+ const account=useAuthStore.getState().phoneNumber;
+ if(job.autoSource){if(!account)return 0;const policy=readSmartPolicy(account);if(job.autoSource==="folder"){const latest=useFileStore.getState().files.find(f=>f.id===job.file.id&&id(f)===id(job.file));if(!latest||!isPrefetchMedia(latest)||!inSmartFolder(latest,policy))return 0;}else if(!policy.channels.includes(job.autoSource))return 0;}
  return job.requested&&network==="wifi"?cacheableBytes(Math.min(limit,job.file.size),job.file.size):0;
 }
-// Only a deliberate per-file download can create a new offline job.
-// Old automatic jobs retain their cache keys/checkpoints but never resume themselves.
+// Smart jobs are created only for explicitly subscribed sources. Existing manual
+// jobs, user pauses and explicit evictions are never overwritten by automation.
+export function enqueueSmartMedia(account:string,source:string,files:TeleFile[]){
+ if(maintaining||document.hidden||useAppLockStore.getState().isLocked||useAuthStore.getState().phoneNumber!==account||!useAuthStore.getState().isAuthenticated||useFileStore.getState().indexLoadState!=="ready")return;
+ const policy=readSmartPolicy(account);if(source!=="folder"&&!policy.channels.includes(source))return;
+ const q=read(account);let changed=false;let planned=Object.values(q.jobs).filter(j=>j.requested&&!j.evicted&&(!j.autoSource||networkCap("wifi",j)>0||j.next>0)).reduce((n,j)=>n+j.file.size,0);
+ for(const file of files){if(q.jobs[id(file)]||!isPrefetchMedia(file)||file.versionOf||(source==="folder"&&!inSmartFolder(file,policy))||planned+file.size>mediaBudget(account))continue;
+ q.jobs[id(file)]={file,limit:file.size,next:0,done:false,requested:true,autoSource:source,refill:true};planned+=file.size;changed=true;}
+ if(changed){save(account,q);update(account,q);verifyRequested=true;}
+}
+// Explicit per-file downloads can refill an evicted file.
 export function enqueueMedia(account:string,_source:string,files:TeleFile[],full=false){
  if(!full||maintaining||useAuthStore.getState().phoneNumber!==account)return;
  restorePause(account);
@@ -130,7 +142,7 @@ export function enqueueMedia(account:string,_source:string,files:TeleFile[],full
  if(!eligible.length){update(account,q);return;}
  for(const file of eligible){
   const k=id(file),old=q.jobs[k];
-  q.jobs[k]={...old,file,limit:file.size,next:old?.requested?Math.min(old.next,Math.max(0,file.size-1)):0,done:false,key:old?.key,requested:true,evicted:false,refill:true,paused:false};
+  q.jobs[k]={...old,autoSource:undefined,file,limit:file.size,next:old?.requested?Math.min(old.next,Math.max(0,file.size-1)):0,done:false,key:old?.key,requested:true,evicted:false,refill:true,paused:false};
  }
  q.fullSources=[];save(account,q);clearRetries();setPaused(false);update(account,q);verifyRequested=true;
  if(useAutoDownload.getState().network==="wifi"&&eligible.length)beginLong(account,eligible);
@@ -255,6 +267,7 @@ async function runTick(){
   catch(error){verifyRequested=true;nextVerification=Date.now()+30000;logger.warn("[MediaPrefetch] Checkpoint verification deferred",error);}
  }
  if(maintaining||paused||(document.hidden&&!backgroundAllowed())||!lockAllowsActive()||useAuthStore.getState().phoneNumber!==account||useAuthStore.getState().sessionString!==session||useMediaPlayback.getState().loading)return;
+ if(!document.hidden&&useFileStore.getState().indexLoadState==="ready"&&readSmartPolicy(account).folders.length)enqueueSmartMedia(account,"folder",useFileStore.getState().files);
  const q=reconcile(account,read(account));
  update(account,q);
  const cap=(j:Job)=>networkCap(useAutoDownload.getState().network,j,Math.min(j.limit,mediaBudget(account)));

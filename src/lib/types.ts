@@ -50,10 +50,15 @@ export interface TeleFile {
   enc?: TeleFileEncryption;
   starred?: boolean;
   trashed?: boolean;
+  /** Time the entry moved into trash; legacy entries without it never expire. */
+  trashedAt?: number;
   archived?: boolean;
   lastOpenedAt?: number;
   thumbnailUrl?: string;
   offline?: boolean;
+  /** Historical editor snapshot stored as its own Telegram index entry. */
+  versionOf?: string;
+  versionCreatedAt?: number;
 }
 
 export interface SelectedFile {

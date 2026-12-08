@@ -1,4 +1,8 @@
 import { useState } from "react";
+import {useAppLockStore} from "@/stores/appLockStore";
+import {useNavigate} from "react-router-dom";
+import {isTauriRuntime} from "@/lib/runtime/bridge";
+import {pauseMediaPrefetch,resumeMediaPrefetch,useMediaPrefetch} from "@/lib/telegram/mediaPrefetch";
 import { ArrowDownToLine, ArrowUpFromLine, ArrowDownUp, History, CheckCircle2, XCircle, Pause, Play, X, RefreshCw, Clock, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -28,6 +32,10 @@ type Action={label:string;icon:typeof Pause;run:()=>void};
 type Row={id:string;name:string;mime?:string;kind:"upload"|"download";size:number;received:number;progress:number;status:string;speed?:number;eta?:number;error?:string;actions:Action[]};
 export default function TransferCenterPage(){
  const {t,i18n}=useTranslation("drive");
+ const vi=i18n.language.startsWith("vi"),l=(a:string,b:string)=>vi?a:b;
+ const navigate=useNavigate();
+ const prefetch=useMediaPrefetch();
+ const session=useAuthStore(s=>s.sessionString),locked=useAppLockStore(s=>s.isLocked);
  const account=useAuthStore(s=>s.phoneNumber);
  const uploads=useFileStore(s=>s.uploadQueue);
  const downloads=useTransferStore(s=>s.downloads);
@@ -54,6 +62,11 @@ export default function TransferCenterPage(){
  }))
  ];
  const active=rows.filter(r=>r.status!=="error");
+ const safe=()=>!document.hidden&&!useAppLockStore.getState().isLocked&&useAuthStore.getState().isAuthenticated&&useAuthStore.getState().phoneNumber===account&&useAuthStore.getState().sessionString===session;
+ const bulk=(paused:boolean)=>{if(!safe())return;const a=useFileStore.getState().uploadQueue,b=useTransferStore.getState().downloads;if(direction!=="download")for(const x of a)if((x.status==="pending"||x.status==="uploading")&&Boolean(x.paused)!==paused)setUploadPaused(x.id,paused);if(direction!=="upload")for(const x of b){if(paused&&x.status==="downloading")pauseDownload(x.id);if(!paused&&x.status==="paused")resumeDownload(x.id);}};
+ const canPause=active.some(r=>(direction==="all"||r.kind===direction)&&(r.status==="downloading"||r.status==="uploading"||r.status==="pending"));
+ const canResume=active.some(r=>(direction==="all"||r.kind===direction)&&r.status==="paused");
+ const total=active.reduce((n,r)=>n+Math.max(0,r.size),0),received=active.reduce((n,r)=>n+Math.max(0,Math.min(r.received,r.size)),0),speed=active.reduce((n,r)=>n+Math.max(0,r.speed??0),0);
  const completed=history.filter(r=>r.status==="done").length;
  const filtered=rows.filter(r=>direction==="all"||r.kind===direction);
  const records=history.filter(r=>direction==="all"||r.kind===direction);
@@ -65,20 +78,22 @@ export default function TransferCenterPage(){
  };
  const directionLabel=(kind:string)=>t(kind==="upload"?"transfers.uploads":"transfers.downloads");
  const empty=(isHistory:boolean)=><div className="rounded-2xl border border-border bg-card px-4 py-12 flex flex-col items-center gap-3 text-center"><div className="size-14 rounded-2xl bg-muted flex items-center justify-center text-muted-foreground">{isHistory?<History className="size-7"/>:<ArrowDownUp className="size-7"/>}</div><p className="text-sm font-medium">{t(isHistory?"transferCenter.emptyHistory":"transferCenter.emptyCurrent")}</p></div>;
- return <section className="p-4 sm:p-6 space-y-4 max-w-3xl mx-auto">
-  <header className="flex items-center justify-between"><h1 className="text-xl font-semibold">{t("smart.transfers")}</h1>{view==="history"&&<Button size="icon" variant="ghost" disabled={!history.length} aria-label={t("settings:security.advanced.clearHistory")} type="button" onClick={()=>{if(account)confirmation.request({title:t("settings:security.advanced.clearHistory"),description:t("settings:security.advanced.clearConfirm"),label:t("settings:security.advanced.clearHistory"),run:()=>{try{clearHistory(account,"transfer");}catch{toast.error(t("transferCenter.clearFailed"));}}});}}><Trash2 className="size-5"/></Button>}</header>
+ if(locked)return null;
+ return <section className="td-page space-y-4">
+  <header className="flex items-center justify-between"><h1 className="td-page-title">{t("smart.transfers")}</h1>{view==="history"&&<Button size="icon" variant="ghost" disabled={!history.length} aria-label={t("settings:security.advanced.clearHistory")} type="button" onClick={()=>{if(account)confirmation.request({title:t("settings:security.advanced.clearHistory"),description:t("settings:security.advanced.clearConfirm"),label:t("settings:security.advanced.clearHistory"),run:()=>{try{clearHistory(account,"transfer");}catch{toast.error(t("transferCenter.clearFailed"));}}});}}><Trash2 className="size-5"/></Button>}</header>
   <div className="grid grid-cols-2 gap-3">
-   <div className="rounded-2xl border border-border bg-card p-3 flex items-center gap-3"><div className="size-10 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-300 flex items-center justify-center"><ArrowDownUp className="size-5"/></div><div><p className="text-xs text-muted-foreground">{t("transferCenter.inProgress")}</p><p className="text-xl font-semibold tabular-nums">{active.length}</p></div></div>
-   <div className="rounded-2xl border border-border bg-card p-3 flex items-center gap-3"><div className="size-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 flex items-center justify-center"><CheckCircle2 className="size-5"/></div><div><p className="text-xs text-muted-foreground">{t("transferCenter.completed")}</p><p className="text-xl font-semibold tabular-nums">{completed}</p></div></div>
+   <div className="td-panel p-4 flex items-center gap-3"><div className="size-10 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-300 flex items-center justify-center"><ArrowDownUp className="size-5"/></div><div><p className="text-xs text-muted-foreground">{t("transferCenter.inProgress")}</p><p className="text-xl font-semibold tabular-nums">{active.length}</p></div></div>
+   <div className="td-panel p-4 flex items-center gap-3"><div className="size-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 flex items-center justify-center"><CheckCircle2 className="size-5"/></div><div><p className="text-xs text-muted-foreground">{t("transferCenter.completed")}</p><p className="text-xl font-semibold tabular-nums">{completed}</p></div></div>
   </div>
-  <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1" role="group" aria-label={t("smart.transfers")}>{(["current","history"] as const).map(v=><button key={v} type="button" aria-pressed={view===v} onClick={()=>setView(v)} className={cn("min-h-10 rounded-lg flex items-center justify-center gap-2 text-sm font-medium transition-colors",view===v?"bg-background shadow-sm text-foreground":"text-muted-foreground")}>{v==="current"?<Clock className="size-4"/>:<History className="size-4"/>}{t("transferCenter."+v)}</button>)}</div>
+  <div className="td-panel grid grid-cols-2 gap-1 p-1" role="group" aria-label={t("smart.transfers")}>{(["current","history"] as const).map(v=><button key={v} type="button" aria-pressed={view===v} onClick={()=>setView(v)} className={cn("min-h-10 rounded-lg flex items-center justify-center gap-2 text-sm font-medium transition-colors",view===v?"bg-background shadow-sm text-foreground":"text-muted-foreground")}>{v==="current"?<Clock className="size-4"/>:<History className="size-4"/>}{t("transferCenter."+v)}</button>)}</div>
   <div className="flex gap-2 flex-wrap" role="group" aria-label={t("transferCenter.filter")}>{(["all","upload","download"] as const).map(d=><Button key={d} size="sm" variant={direction===d?"default":"outline"} className="rounded-full min-h-9" aria-pressed={direction===d} onClick={()=>setDirection(d)}>{t(d==="all"?"transferCenter.all":d==="upload"?"transfers.uploads":"transfers.downloads")}</Button>)}</div>
-  {view==="current"?(filtered.length?<div className="space-y-3">{filtered.map(r=><article key={r.id} className="rounded-2xl border border-border bg-card p-3 space-y-3">
+  {view==="current"&&<div className="td-panel p-4 space-y-2"><div className="flex justify-between gap-2 text-xs"><span>{l("Tổng tiến trình","Total progress")}</span><span>{bytes(received)} / {bytes(total)} · {bytes(speed)}/s</span></div><Progress value={total?100*received/total:0} className="h-1.5"/><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={!canPause} onClick={()=>bulk(true)}><Pause className="size-4"/>{l("Dừng tất cả theo bộ lọc","Pause filtered transfers")}</Button><Button size="sm" variant="outline" disabled={!canResume} onClick={()=>bulk(false)}><Play className="size-4"/>{l("Tiếp tục tất cả","Resume all")}</Button></div>{isTauriRuntime()&&<div className="border-t pt-2 flex flex-wrap items-center gap-2"><span className="text-xs flex-1">{l("Tải ngoại tuyến","Offline downloads")}: {prefetch.finished}/{prefetch.files}</span><Button size="sm" variant="outline" onClick={()=>{if(safe())prefetch.paused?resumeMediaPrefetch():pauseMediaPrefetch();}}>{prefetch.paused?l("Tiếp tục","Resume"):l("Tạm dừng","Pause")}</Button><Button size="sm" variant="outline" onClick={()=>navigate("/drive/offline")}>{l("Thư viện","Library")}</Button></div>}</div>}
+  {view==="current"?(filtered.length?<div className="space-y-3">{filtered.map(r=><article key={r.id} className="td-panel p-4 space-y-3">
    <div className="flex items-start gap-3"><div className="size-10 shrink-0 rounded-xl bg-muted flex items-center justify-center">{r.kind==="upload"?<ArrowUpFromLine className="size-5"/>:<ArrowDownToLine className="size-5"/>}</div><div className="min-w-0 flex-1"><p className="text-sm font-semibold [overflow-wrap:anywhere]">{r.name}</p><p className="text-xs mt-1 text-muted-foreground [overflow-wrap:anywhere]">{directionLabel(r.kind)} · {fileType(r.name,r.mime)}</p><p className={cn("text-xs mt-1",r.status==="error"?"text-red-600 dark:text-red-400":"text-muted-foreground")}>{status(r.status)}</p></div><span className="text-sm font-semibold tabular-nums">{Math.round(r.progress)}%</span></div>
    <Progress value={r.progress} className="h-1.5"/>
    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"><span>{bytes(r.received)} / {bytes(r.size)}</span><span>{r.speed!==undefined&&bytes(r.speed)+"/s"}{r.eta!==undefined&&" · "+t("smart.remaining",{time:time(r.eta)})}</span></div>
    {r.error&&r.status==="error"&&<p className="text-xs text-red-600 dark:text-red-400 break-words">{r.error}</p>}
-   <div className="flex flex-wrap justify-end gap-2">{r.actions.map((a,i)=><Button key={i} variant="outline" size="sm" className="rounded-lg h-auto min-h-10 min-w-0 max-w-full whitespace-normal break-words px-3 py-2 text-center gap-1.5" onClick={a.run}><a.icon className="size-4"/>{a.label}</Button>)}</div>
+   <div className="flex flex-wrap justify-end gap-2">{r.actions.map((a,i)=><Button key={i} variant="outline" size="sm" className="rounded-lg h-auto min-h-10 min-w-0 max-w-full whitespace-normal break-words px-3 py-2 text-center gap-1.5" onClick={()=>{if(safe())a.run();}}><a.icon className="size-4"/>{a.label}</Button>)}</div>
   </article>)}</div>:empty(false)):(records.length?<div className="divide-y divide-border rounded-2xl border border-border bg-card">{records.map(r=><article key={r.id+":"+r.status} className="p-3 flex items-start gap-3 min-w-0">
     <div className={cn("size-10 rounded-xl flex items-center justify-center shrink-0",r.kind==="upload"?"bg-blue-500/10 text-blue-600 dark:text-blue-300":"bg-violet-500/10 text-violet-600 dark:text-violet-300")}>{r.kind==="upload"?<ArrowUpFromLine className="size-5"/>:<ArrowDownToLine className="size-5"/>}</div>
     <div className="flex-1 min-w-0 space-y-1">
