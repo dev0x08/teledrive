@@ -49,13 +49,14 @@ export function usePlaylistLifecycle(){
  window.addEventListener(LIBRARY_EVENT,changed);
  const playback=useMediaPlayback.subscribe((n,p)=>{
   if(!n.file){lastVisit="";lastEnd="";return;}
+  if(n.nativeToken&&!n.ended&&p.ended)lastEnd="";
   const q=usePlaylist.getState();
   if(q.playlist&&n.file.id!==q.ids[q.index])clearPlaylist();
   if(n.playing&&lastVisit!==n.file.id){lastVisit=n.file.id;recordMediaVisit(n.file.id);}
-  // Native status is polled only in foreground. Advance only on a real
-  // playing -> stopped transition near the end, not on close, error or lock.
-  const ended=n.nativeToken&&n.nativeToken===p.nativeToken&&p.playing&&!n.playing&&!n.loading&&!n.error&&n.duration>0&&n.time>=n.duration-0.35;
-  if(ended&&lastEnd!==n.nativeToken){lastEnd=n.nativeToken;queueMicrotask(()=>{if(!document.hidden&&!useAppLockStore.getState().isLocked&&useMediaPlayback.getState().nativeToken===n.nativeToken)stepPlaylist(1);});}
+  // The native AVPlayer end notification is authoritative; a manual pause
+  // near the end is not a completed track. Foreground only.
+  const ended=n.nativeToken&&n.nativeToken===p.nativeToken&&n.ended&&!p.ended&&!n.error;
+  if(ended&&lastEnd!==n.nativeToken){lastEnd=n.nativeToken??"";queueMicrotask(()=>{if(!document.hidden&&!useAppLockStore.getState().isLocked&&useMediaPlayback.getState().nativeToken===n.nativeToken)stepPlaylist(1);});}
  });
  return()=>{auth();lock();privacy();playback();window.removeEventListener(LIBRARY_EVENT,changed);clearPlaylist();};
  },[]);

@@ -12,7 +12,7 @@ export type LibraryState={collections:Collection[];pins:string[];tags:Record<str
 export const LIBRARY_EVENT="td-media-library";
 const empty=():LibraryState=>({collections:[],pins:[],tags:{},history:[],historyEnabled:true});
 const key=(account:string)=>"td-library-v1:"+cacheAccount(account);
-const validId=(v:unknown):v is string=>typeof v==="string"&&v.length>0&&v.length<=256;
+const validId=(v:unknown):v is string=>typeof v==="string"&&v.length>0&&v.length<=256&&!["__proto__","constructor","prototype"].includes(v);
 const label=(v:unknown):v is string=>typeof v==="string"&&v.trim().length>0&&v.length<=60;
 const ids=(v:unknown,max:number)=>Array.isArray(v)?[...new Set(v.filter(validId))].slice(0,max):[];
 export function parseLibrary(raw:unknown):LibraryState{
@@ -42,8 +42,8 @@ export function mutateLibrary(account:string,change:(s:LibraryState)=>LibrarySta
  const next=parseLibrary(change(readLibrary(account)));localStorage.setItem(key(account),JSON.stringify(next));window.dispatchEvent(new Event(LIBRARY_EVENT));return next;
 }
 export function useLibrary(account:string|null){
- const [state,setState]=useState(()=>account?readLibrary(account):empty());
- useEffect(()=>{const update=()=>setState(account?readLibrary(account):empty());update();window.addEventListener(LIBRARY_EVENT,update);return()=>window.removeEventListener(LIBRARY_EVENT,update);},[account]);return state;
+ const [state,setState]=useState(()=>({account,value:account?readLibrary(account):empty()}));
+ useEffect(()=>{const update=()=>setState({account,value:account?readLibrary(account):empty()});update();window.addEventListener(LIBRARY_EVENT,update);return()=>window.removeEventListener(LIBRARY_EVENT,update);},[account]);return state.account===account?state.value:empty();
 }
 export function collectionKindMatches(file:TeleFile,kind:Collection["kind"]){return !isFolderEntry(file)&&file.mime.toLowerCase().startsWith(kind==="album"?"image/":"audio/");}
 export function appendVisit(state:LibraryState,id:string,at:number):LibraryState{return !state.historyEnabled?state:{...state,history:[{id,at},...state.history.filter(x=>x.id!==id)].slice(0,200)};}
