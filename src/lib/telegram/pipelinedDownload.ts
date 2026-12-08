@@ -165,30 +165,30 @@ export async function* iteratePipelinedDownloadParts(
   // are unavailable (e.g. non-document/legacy inline inputs).
   if (!activeLocation || activeDcId === undefined || resolvedSize <= 0) {
     const startAlignedPart = Math.floor(rangeStart / requestSize);
-    const iterator = client.iterDownload({
+    const source = client.iterDownload({
       file: opts.media,
       offset: bigInt(startAlignedPart * requestSize),
       requestSize,
       msgData: peer && messageId ? [peer, messageId] : undefined,
-    });
+    })[Symbol.asyncIterator]();
     let offset = startAlignedPart * requestSize;
-    for await (const raw of iterator) {
-      if (signal?.aborted) {
-        throw new DOMException("Download aborted", "AbortError");
+    try {
+      while (true) {
+        checkAbort(signal);
+        // FIX: Check pause and network policy before GramJS fetches the next part.
+        if (waitWhilePaused && !(await waitWhilePaused())) return;
+        checkAbort(signal);
+        const { done, value: raw } = await source.next();
+        if (done) break;
+        checkAbort(signal);
+        const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
+        const sliced = slicePartToRequestedRange(bytes, offset, rangeStart, effectiveEnd);
+        offset += bytes.length;
+        if (sliced.length > 0) yield sliced;
+        if (effectiveEnd !== undefined && offset > effectiveEnd) break;
       }
-      if (waitWhilePaused && !(await waitWhilePaused())) {
-        return;
-      }
-      const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
-      const sliced = slicePartToRequestedRange(
-        bytes,
-        offset,
-        rangeStart,
-        effectiveEnd
-      );
-      offset += bytes.length;
-      if (sliced.length > 0) yield sliced;
-      if (effectiveEnd !== undefined && offset > effectiveEnd) break;
+    } finally {
+      await source.return?.();
     }
     if (resolvedSize > 0 && effectiveEnd !== undefined && offset <= effectiveEnd) {
       throw new Error("Incomplete Telegram download");

@@ -75,27 +75,27 @@ export function BackupVersionList({ file, formatBytes, formatDateTime }: BackupV
 
   return (
     <div className="space-y-2 pt-1">
-      <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#747775] dark:text-[#8e918f]">
+      <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
         <History className="h-3.5 w-3.5" />
         {t("info.versions.title", "Previous versions")}
       </span>
       {versions.length === 0 ? (
-        <p className="text-xs text-[#747775] dark:text-[#8e918f]">
+        <p className="text-xs text-muted-foreground">
           {t("info.versions.none", "No earlier versions kept for this file.")}
         </p>
       ) : (
-        <ul className="divide-y divide-slate-100 dark:divide-white/[0.06] rounded-xl border border-slate-200/70 dark:border-white/[0.06] bg-[#f8fafc] dark:bg-[#0c0d0f] text-xs">
+        <ul className="divide-y divide-slate-100 dark:divide-white/[0.06] rounded-xl border border-slate-200/70 dark:border-white/[0.06] bg-[#f8fafc] dark:bg-background text-xs">
           {versions.map((version) => (
             <li key={version.messageId} className="flex items-center justify-between gap-3 px-3.5 py-2">
-              <span className="text-[#444746] dark:text-[#c4c7c5]">
+              <span className="text-muted-foreground">
                 {formatDateTime(Date.parse(version.uploadedAt))}
-                <span className="ml-2 text-[#747775] dark:text-[#8e918f]">{formatBytes(version.size)}</span>
+                <span className="ml-2 text-muted-foreground">{formatBytes(version.size)}</span>
               </span>
               <button
                 type="button"
                 onClick={() => download(version)}
                 aria-label={`${t("info.versions.download", "Download")} ${versionFileName(file.name, version.uploadedAt)}`}
-                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-medium cursor-pointer text-[#0B57D0] dark:text-[#8ab4f8] hover:bg-[#e8f0fe] dark:hover:bg-[#1f2124]"
+                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-medium cursor-pointer text-primary hover:bg-accent dark:hover:bg-muted"
               >
                 <Download className="h-3.5 w-3.5" />
                 {t("info.versions.download", "Download")}

@@ -33,6 +33,7 @@ import {
   stopBackupSchedule,
 } from "@/lib/backup/scheduler";
 import { getStorageChannelId } from "@/lib/telegram/channelManager";
+import { useAutoDownload } from "@/lib/telegram/autoDownloadPolicy";
 
 export default function RemoteSyncOrchestrator(): null {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
@@ -141,7 +142,7 @@ export default function RemoteSyncOrchestrator(): null {
     if (!isAuthenticated || indexLoadState !== "ready") return;
 
     const check = () => {
-      void checkDueBackup();
+      void checkDueBackup().catch((error) => logger.warn("[RemoteSyncOrchestrator] backup check failed:", error));
     };
     check();
 
@@ -149,10 +150,22 @@ export default function RemoteSyncOrchestrator(): null {
       if (document.visibilityState === "visible") check();
     };
     const timer = setInterval(check, 5 * 60 * 1000);
+    let wifiRetry: ReturnType<typeof setTimeout> | undefined;
+    const watchNetwork = useAutoDownload.subscribe((next, previous) => {
+      if (next.network === previous.network) return;
+      clearTimeout(wifiRetry);
+      if (next.network === "wifi") {
+        check();
+        // FIX: Revisit pending backups once their short backoff has elapsed.
+        wifiRetry = setTimeout(check, 30_000);
+      }
+    });
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("focus", check);
     return () => {
       clearInterval(timer);
+      clearTimeout(wifiRetry);
+      watchNetwork();
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("focus", check);
     };

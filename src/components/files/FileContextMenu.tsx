@@ -71,50 +71,50 @@ export const FileContextMenu = React.memo(function FileContextMenu({
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
-      <ContextMenuContent className="w-52 rounded-2xl p-1.5 bg-white dark:bg-[#141518] border border-slate-200/80 dark:border-white/[0.06] shadow-xl z-50">
+      <ContextMenuContent className="w-52 rounded-2xl p-1.5 bg-popover border border-slate-200/80 dark:border-white/[0.06] shadow-xl z-50">
         {!isDirectory && !file.trashed && !file.archived && (
           <ContextMenuItem
             onClick={() => onPreview(file)}
-            className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124]"
+            className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-foreground hover:bg-muted dark:hover:bg-muted"
           >
-            <Eye className="h-4 w-4 text-[#444746] dark:text-[#c4c7c5] shrink-0" strokeWidth={1.75} />
+            <Eye className="h-4 w-4 text-muted-foreground shrink-0" strokeWidth={1.75} />
             <span>{t("menu.preview")}</span>
           </ContextMenuItem>
         )}
         {!isDirectory && !file.trashed && !file.archived && onOpenInSystemApp && (
           <ContextMenuItem
             onClick={() => onOpenInSystemApp(file)}
-            className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124]"
+            className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-foreground hover:bg-muted dark:hover:bg-muted"
           >
-            <ExternalLink className="h-4 w-4 text-[#444746] dark:text-[#c4c7c5] shrink-0" strokeWidth={1.75} />
+            <ExternalLink className="h-4 w-4 text-muted-foreground shrink-0" strokeWidth={1.75} />
             <span>{t("menu.openInSystemApp")}</span>
           </ContextMenuItem>
         )}
         {!isDirectory && !file.trashed && !file.archived && onEdit && isEditableFile(file) && (
           <ContextMenuItem
             onClick={() => onEdit(file)}
-            className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124]"
+            className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-foreground hover:bg-muted dark:hover:bg-muted"
           >
-            <Pencil className="h-4 w-4 text-[#444746] dark:text-[#c4c7c5] shrink-0" strokeWidth={1.75} />
+            <Pencil className="h-4 w-4 text-muted-foreground shrink-0" strokeWidth={1.75} />
             <span>{t("menu.edit")}</span>
           </ContextMenuItem>
         )}
         {!file.trashed && !file.archived && (
           <ContextMenuItem
             onClick={() => onDownload(file)}
-            className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124]"
+            className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-foreground hover:bg-muted dark:hover:bg-muted"
           >
-            <Download className="h-4 w-4 text-[#444746] dark:text-[#c4c7c5] shrink-0" strokeWidth={1.75} />
+            <Download className="h-4 w-4 text-muted-foreground shrink-0" strokeWidth={1.75} />
             <span>{isDirectory ? t("menu.downloadAsZip", "Download as ZIP") : t("menu.download")}</span>
           </ContextMenuItem>
         )}
         {!isDirectory && !file.trashed && !file.archived && onOfflineToggle && (
           <ContextMenuItem
             onClick={() => onOfflineToggle(file)}
-            className="flex items-center justify-between px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124]"
+            className="flex items-center justify-between px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-foreground hover:bg-muted dark:hover:bg-muted"
           >
             <div className="flex items-center gap-2.5">
-              <CheckCircle className={`h-4 w-4 shrink-0 ${file.offline ? "text-emerald-500 fill-emerald-500/20" : "text-[#444746] dark:text-[#c4c7c5]"}`} strokeWidth={1.75} />
+              <CheckCircle className={`h-4 w-4 shrink-0 ${file.offline ? "text-emerald-500 fill-emerald-500/20" : "text-muted-foreground"}`} strokeWidth={1.75} />
               <span>{t("menu.availableOffline")}</span>
             </div>
             {file.offline && <Check className="h-3.5 w-3.5 text-emerald-500 shrink-0" />}
@@ -124,9 +124,9 @@ export const FileContextMenu = React.memo(function FileContextMenu({
         {!file.trashed && !file.archived && (
           <ContextMenuItem
             onClick={() => onRename(file)}
-            className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124]"
+            className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-foreground hover:bg-muted dark:hover:bg-muted"
           >
-            <Edit2 className="h-4 w-4 text-[#444746] dark:text-[#c4c7c5] shrink-0" strokeWidth={1.75} />
+            <Edit2 className="h-4 w-4 text-muted-foreground shrink-0" strokeWidth={1.75} />
             <span>{t("menu.rename")}</span>
           </ContextMenuItem>
         )}
@@ -134,9 +134,9 @@ export const FileContextMenu = React.memo(function FileContextMenu({
         {onMoveTo && !file.trashed && !file.archived && (
           <ContextMenuItem
             onClick={() => onMoveTo(file)}
-            className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124]"
+            className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-foreground hover:bg-muted dark:hover:bg-muted"
           >
-            <FolderInput className="h-4 w-4 text-[#444746] dark:text-[#c4c7c5] shrink-0" strokeWidth={1.75} />
+            <FolderInput className="h-4 w-4 text-muted-foreground shrink-0" strokeWidth={1.75} />
             <span>{t("menu.moveTo")}</span>
           </ContextMenuItem>
         )}
@@ -144,9 +144,9 @@ export const FileContextMenu = React.memo(function FileContextMenu({
         {!file.trashed && !file.archived && (
           <ContextMenuItem
             onClick={() => onStarToggle(file)}
-            className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124]"
+            className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-foreground hover:bg-muted dark:hover:bg-muted"
           >
-            <Star className={`h-4 w-4 shrink-0 ${file.starred ? "fill-amber-400 text-amber-400" : "text-[#444746] dark:text-[#c4c7c5]"}`} strokeWidth={1.75} />
+            <Star className={`h-4 w-4 shrink-0 ${file.starred ? "fill-amber-400 text-amber-400" : "text-muted-foreground"}`} strokeWidth={1.75} />
             <span>{file.starred ? t("menu.removeStar") : t("menu.addStar")}</span>
           </ContextMenuItem>
         )}
@@ -154,9 +154,9 @@ export const FileContextMenu = React.memo(function FileContextMenu({
         {onGetInfo && (
           <ContextMenuItem
             onClick={() => onGetInfo(file)}
-            className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124]"
+            className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-foreground hover:bg-muted dark:hover:bg-muted"
           >
-            <Info className="h-4 w-4 text-[#444746] dark:text-[#c4c7c5] shrink-0" strokeWidth={1.75} />
+            <Info className="h-4 w-4 text-muted-foreground shrink-0" strokeWidth={1.75} />
             <span>{t("menu.getInfo", "Get Info")}</span>
           </ContextMenuItem>
         )}
@@ -167,9 +167,9 @@ export const FileContextMenu = React.memo(function FileContextMenu({
             <ContextMenuSeparator className="-mx-1.5 my-1 bg-slate-200/70 dark:bg-white/[0.06]" />
             <ContextMenuItem
               onClick={() => onArchive(file)}
-              className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124]"
+              className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-foreground hover:bg-muted dark:hover:bg-muted"
             >
-              <Archive className="h-4 w-4 text-[#444746] dark:text-[#c4c7c5] shrink-0" strokeWidth={1.75} />
+              <Archive className="h-4 w-4 text-muted-foreground shrink-0" strokeWidth={1.75} />
               <span>{t("menu.archive")}</span>
             </ContextMenuItem>
           </>
@@ -177,9 +177,9 @@ export const FileContextMenu = React.memo(function FileContextMenu({
         {file.archived && onUnarchive && (
           <ContextMenuItem
             onClick={() => onUnarchive(file)}
-            className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124]"
+            className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-foreground hover:bg-muted dark:hover:bg-muted"
           >
-            <ArchiveRestore className="h-4 w-4 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" strokeWidth={1.75} />
+            <ArchiveRestore className="h-4 w-4 text-primary shrink-0" strokeWidth={1.75} />
             <span>{t("menu.unarchive")}</span>
           </ContextMenuItem>
         )}
@@ -190,9 +190,9 @@ export const FileContextMenu = React.memo(function FileContextMenu({
             <ContextMenuSeparator className="-mx-1.5 my-1 bg-slate-200/70 dark:bg-white/[0.06]" />
             <ContextMenuItem
               onClick={() => onTrash(file)}
-              className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124]"
+              className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-foreground hover:bg-muted dark:hover:bg-muted"
             >
-              <RotateCcw className="h-4 w-4 text-[#444746] dark:text-[#c4c7c5] shrink-0" strokeWidth={1.75} />
+              <RotateCcw className="h-4 w-4 text-muted-foreground shrink-0" strokeWidth={1.75} />
               <span>{t("menu.restore")}</span>
             </ContextMenuItem>
             {onDeletePermanently && (

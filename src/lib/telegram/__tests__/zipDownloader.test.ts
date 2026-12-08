@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { unzipSync, strFromU8 } from "fflate";
 
 const {
@@ -47,6 +47,11 @@ import {
 } from "../zipDownloader";
 import type { TeleFile } from "../../types";
 import { useTransferStore } from "../../../stores/transferStore";
+import { useAuthStore } from "../../../stores/authStore";
+import { useFileStore } from "../../../stores/fileStore";
+import { useAppLockStore } from "../../../stores/appLockStore";
+
+afterEach(() => vi.unstubAllGlobals());
 
 const makeFolder = (id: string, name: string, folderPath: string): TeleFile => ({
   id,
@@ -125,11 +130,15 @@ describe("collectFilesForZipExport", () => {
 
 describe("downloadSelectionAsZip", () => {
   it("streams multiple Telegram files into a valid ZIP written via writeDownloadChunk", async () => {
-    (globalThis as any).window = { __TAURI_INTERNALS__: {} };
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    vi.stubGlobal("document", { hidden: false });
 
     const folder = makeFolder("f1", "Bundle", "/");
     const f1 = makeFile("1", "hello.txt", "/Bundle", 101, 5);
     const f2 = makeFile("2", "world.txt", "/Bundle/Sub", 102, 5);
+    useAuthStore.setState({ isAuthenticated: true, phoneNumber: "+1001", sessionString: "zip-test" });
+    useAppLockStore.setState({ isLocked: false });
+    useFileStore.setState({ files: [folder, f1, f2] });
 
     const writtenChunks: Uint8Array[] = [];
     writeDownloadChunkMock.mockImplementation(async (_path: string, data: Uint8Array) => {

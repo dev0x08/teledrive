@@ -1,3 +1,4 @@
+import { TerminalMark } from "@/components/layout/TerminalMark";
 import { canStreamMedia, playMedia } from "@/lib/telegram/mediaPlayback";
 import { useFolderPrivacy, fileBlocked, folderMutationBlocked } from "@/lib/secure/folderPrivacy";
 import { Outlet, Link, useNavigate, useLocation } from "react-router-dom";
@@ -28,15 +29,15 @@ import { useAuthStore } from "@/stores/authStore";
 import { useUIStore } from "@/stores/uiStore";
 import { useFileStore } from "@/stores/fileStore";
 import { useFileActions } from "@/hooks/useFileActions";
-import { useIsMobile } from "@/hooks/useIsMobile";
 import SearchBar from "./SearchBar";
 import { Button } from "@/components/ui/button";
 import { useTelegramProfile } from "@/lib/telegram/accountProfile";
-import { UserRound, Radio, ArrowDownUp, Download, LibraryBig, Wrench, Search } from "lucide-react";
+import { UserRound, Radio, ArrowDownUp, Download, LibraryBig, Wrench, Terminal } from "lucide-react";
 import {recordMediaVisit} from "@/lib/smart/collections";
 import {clearPlaylist} from "@/lib/smart/playlist";
 import {isTauriRuntime} from "@/lib/runtime/bridge";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
+import { useTransferStore } from "@/stores/transferStore";
 import { useAppLockStore } from "@/stores/appLockStore";
 
 import { cn } from "@/lib/utils";
@@ -160,7 +161,7 @@ const IndexQueuePill = React.memo(function IndexQueuePill() {
           ? "bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700/50 text-amber-800 dark:text-amber-200"
           : indexQueueState === "syncing-remote" || indexQueueState === "backup-running"
           ? "bg-emerald-50 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800/50 text-emerald-800 dark:text-emerald-200"
-          : "bg-accent dark:bg-card border-transparent text-[#444746] dark:text-[#c4c7c5]"
+          : "bg-accent dark:bg-card border-transparent text-muted-foreground"
       )}
     >
       {indexQueueState === "failed" ? (
@@ -170,7 +171,7 @@ const IndexQueuePill = React.memo(function IndexQueuePill() {
       ) : indexQueueState === "backup-running" ? (
         <Shield className="h-3.5 w-3.5 shrink-0" />
       ) : (
-        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0b57d0] shrink-0" />
+        <Loader2 className="h-3.5 w-3.5 animate-spin text-primary shrink-0" />
       )}
       <span className="text-[11px] font-semibold hidden sm:inline">
         {indexQueueState === "failed"
@@ -211,9 +212,16 @@ const IndexQueuePill = React.memo(function IndexQueuePill() {
 export default function DriveLayout() {
   const navigate = useNavigate();
   const location = useLocation();
-  const isMobile = useIsMobile();
   const { t,i18n } = useTranslation("drive");
   const vi=i18n.language.startsWith("vi");
+  const isLocked = useAppLockStore((state) => state.isLocked);
+  const activeUploads = useFileStore((state) => state.uploadQueue.filter(
+    (item) => item.status === "uploading" && !item.paused,
+  ).length);
+  const activeDownloads = useTransferStore((state) => state.downloads.filter(
+    (item) => item.status === "downloading" || item.status === "saving",
+  ).length);
+  const runningTransfers = isLocked ? 0 : activeUploads + activeDownloads;
   const appLockEnabled = useAppLockStore((s) => s.enabled);
   const lockNow = useAppLockStore((s) => s.lockNow);
   const phoneNumber = useAuthStore((state) => state.phoneNumber);
@@ -235,6 +243,7 @@ export default function DriveLayout() {
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  useEffect(() => { if (isLocked) setMobileSearchOpen(false); }, [isLocked]);
   
   const [isDragging, setIsDragging] = useState(false);
   const [sidebarDragOverPath, setSidebarDragOverPath] = useState<string | null>(null);
@@ -711,157 +720,102 @@ export default function DriveLayout() {
     >
       {/* Drag & Drop full screen overlay: Google Drive styled */}
       {isDragging && (
-      <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-accent/90 dark:bg-surface/90 backdrop-blur-sm border-2 border-dashed border-[#0b57d0] m-4 rounded-3xl animate-in fade-in zoom-in-95 duration-200 select-none pointer-events-none">
-          <div className="flex flex-col items-center gap-4 text-[#0b57d0] dark:text-[#a8c7fa]">
+      <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-accent/90 dark:bg-surface/90 backdrop-blur-sm border-2 border-dashed border-[var(--td-action)] m-4 rounded-3xl animate-in fade-in zoom-in-95 duration-200 select-none pointer-events-none">
+          <div className="flex flex-col items-center gap-4 text-primary">
             <div className="p-5 rounded-full bg-white dark:bg-card shadow-lg border border-slate-200/80 dark:border-white/[0.04] transition-transform duration-300 scale-105">
-              <Upload className="h-10 w-10 text-[#0b57d0] dark:text-[#a8c7fa]" />
+              <Upload className="h-10 w-10 text-primary" />
             </div>
-            <h2 className="text-2xl font-bold tracking-tight text-[#1f1f1f] dark:text-[#e3e3e3]">{t("dropOverlay.title")}</h2>
-            <p className="text-sm font-medium text-[#444746] dark:text-[#c4c7c5]">{t("dropOverlay.description")}</p>
+            <h2 className="text-2xl font-bold tracking-tight text-foreground">{t("dropOverlay.title")}</h2>
+            <p className="text-sm font-medium text-muted-foreground">{t("dropOverlay.description")}</p>
           </div>
         </div>
       )}
       
-      {/* Topbar: Mobile Google Drive Search Pill & Desktop Workspace App Bar */}
-      {isMobile ? (
-        <header className="td-topbar relative z-40 flex items-center px-3 sm:px-4 h-[calc(4rem+var(--safe-area-top,0px))] pt-[var(--safe-area-top,0px)] pb-1.5 shrink-0 bg-background select-none">
-          {mobileSearchOpen ? (
-            <div className="flex-1 flex items-center gap-2 animate-in fade-in duration-150">
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => setMobileSearchOpen(false)}
-                className="h-9 w-9 sm:h-10 sm:w-10 shrink-0 rounded-full hover:bg-muted text-muted-foreground cursor-pointer"
-              >
-                <ChevronLeft className="h-5 w-5" />
-              </Button>
-              <div className="flex-1">
-                <SearchBar autoFocus onBlur={() => {}} />
-              </div>
-            </div>
-          ) : (
-            <div className="w-full flex items-center gap-1.5 sm:gap-2">
-              {/* Google Drive Mobile Floating Search Bar */}
-              <div className="flex-1 min-w-0 flex items-center gap-1.5 sm:gap-2 h-12 px-2.5 td-search">
-                <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
-                  <SheetTrigger asChild>
-                    <button
-                      type="button"
-                      aria-label={vi?"Mở menu":"Open menu"}
-                      className="h-8.5 w-8.5 sm:h-9 sm:w-9 rounded-full flex items-center justify-center text-[#444746] dark:text-[#c4c7c5] hover:bg-black/5 dark:hover:bg-white/5 active:scale-95 transition-all cursor-pointer shrink-0"
-                    >
-                      <Menu className="h-5 w-5" />
-                    </button>
-                  </SheetTrigger>
-                  <SheetContent
-                    side="left"
-                    showCloseButton={false}
-                    className="w-[280px] max-w-[82vw] p-0 pt-[var(--safe-area-top,0px)] bg-background flex flex-col border-r border-slate-200/60 dark:border-white/[0.04]"
-                  >
-                    <div className="px-5 py-3.5 flex items-center justify-between border-b border-slate-200/50 dark:border-white/[0.04]">
-                      <div className="flex items-center gap-2.5">
-                        <img
-                          src="/teledrive.png"
-                          alt={t("logoAlt")}
-                          className="h-8 w-8 object-contain rounded-xl shadow-xs"
-                        />
-                        <span className="text-xl font-bold tracking-tight text-foreground">
-                          TeleDrive
-                        </span>
-                      </div>
-                    </div>
-                    <DriveSidebar
-                      navItems={navItems}
-                      formattedUsedSize={formattedUsedSize}
-                      isMobile={isMobile}
-                      setSidebarOpen={setSidebarOpen}
-                      draggedItemIds={draggedItemIds}
-                      actionableSidebarPaths={actionableSidebarPaths}
-                      sidebarDragOverPath={sidebarDragOverPath}
-                      setSidebarDragOverPath={setSidebarDragOverPath}
-                      handleSidebarDragOver={handleSidebarDragOver}
-                      handleSidebarDragEnter={handleSidebarDragEnter}
-                      handleSidebarDragLeave={handleSidebarDragLeave}
-                      handleSidebarDrop={handleSidebarDrop}
-                    />
-                  </SheetContent>
-                </Sheet>
-
-                {/* Search / Page Title Trigger */}
-                <button
-                  type="button"
-                  onClick={() => setMobileSearchOpen(true)}
-                  className="flex-1 min-w-0 flex items-center text-left text-xs sm:text-sm text-[#444746] dark:text-[#8e918f] font-normal truncate cursor-pointer select-none"
-                >
-                  <Search className="size-4 shrink-0 mr-2 text-muted-foreground"/><span className="truncate">
-                    {currentPageTitle}
-                  </span>
-                </button>
-
-                {appLockEnabled&&<Button variant="ghost" size="icon" className="size-9 shrink-0" onClick={()=>lockNow("manual")} aria-label={t("header.lock")}><Lock className="size-4"/></Button>}
-                {/* Index Queue state pill */}
-                <IndexQueuePill />
-
-                {/* User avatar */}
-                <button type="button" aria-label={t("nav.settings")} title={t("nav.settings")} onClick={() => navigate("/settings?section=account")} className="h-10 w-10 overflow-hidden rounded-full border border-border bg-primary text-primary-foreground flex items-center justify-center shrink-0 transition-colors hover:bg-primary/85 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#0b57d0]">
-                  {telegramProfile?.avatar?<img src={telegramProfile.avatar} alt="" className="size-full object-cover"/>:telegramProfile?.name?<span className="font-semibold">{Array.from(telegramProfile.name)[0]?.toUpperCase()}</span>:<UserRound className="h-5 w-5" aria-hidden="true" />}
-                </button>
-              </div>
-            </div>
-          )}
-        </header>
-      ) : (
-        /* Desktop Topbar */
-        <header className="td-topbar relative z-40 flex items-center justify-between px-4 h-16 shrink-0 bg-background border-b md:border-b-0 border-slate-200/60 dark:border-white/[0.04] select-none">
-          <div className="flex items-center gap-2 shrink-0 min-w-0">
-            <Link to="/drive/my-drive" className="flex items-center gap-2.5 group ml-1">
-              <img
-                src="/teledrive.png"
-                alt={t("logoAlt")}
-                className="h-8 w-8 object-contain rounded-lg shadow-xs shrink-0 transition-transform duration-200 group-hover:scale-105"
-              />
-              <span className="hidden sm:inline-block text-xl font-semibold tracking-tight text-foreground">
-                TeleDrive
-              </span>
-            </Link>
-          </div>
-
-          <div className="flex-1 min-w-0 max-w-2xl mx-8">
-            <SearchBar />
-          </div>
-
-          <div className="flex items-center gap-2.5 shrink-0">
-            <IndexQueuePill />
-
-            {appLockEnabled && (
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={()=>lockNow("manual")}
-                className="h-10 w-10 rounded-full hover:bg-muted text-muted-foreground flex cursor-pointer outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B57D0]/50 dark:focus-visible:ring-[#8ab4f8]/50 focus-visible:ring-offset-1 focus-visible:ring-offset-background"
-                title={`${t("header.lock", "Lock TeleDrive")} (${modKey}+L)`}
-                aria-label={`${t("header.lock", "Lock TeleDrive")} (${modKey}+L)`}
-              >
-                <Lock className="h-5 w-5" />
-              </Button>
-            )}
-
+      {/* Touch navigation and search */}
+      <header className="td-topbar relative z-40 flex items-center px-3 sm:px-4 h-[calc(4rem+var(--safe-area-top,0px))] pt-[var(--safe-area-top,0px)] pb-1.5 shrink-0 bg-background select-none">
+        {mobileSearchOpen ? (
+          <div className="flex-1 flex items-center gap-2 animate-in fade-in duration-150">
             <Button
               variant="ghost"
               size="icon"
-              onClick={() => navigate("/settings")}
-              className="h-10 w-10 rounded-full hover:bg-muted text-muted-foreground flex cursor-pointer outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B57D0]/50 dark:focus-visible:ring-[#8ab4f8]/50 focus-visible:ring-offset-1 focus-visible:ring-offset-background"
-              title={t("header.settings")}
+              onClick={() => setMobileSearchOpen(false)}
+              aria-label={t("search.close")}
+              className="h-9 w-9 sm:h-10 sm:w-10 shrink-0 rounded-full hover:bg-muted text-muted-foreground cursor-pointer"
             >
-              <Settings className="h-5 w-5" />
+              <ChevronLeft className="h-5 w-5" />
             </Button>
-
-            <button type="button" aria-label={t("nav.settings")} title={t("nav.settings")} onClick={() => navigate("/settings?section=account")} className="h-10 w-10 overflow-hidden rounded-full border border-border bg-primary text-primary-foreground flex items-center justify-center shrink-0 transition-colors hover:bg-primary/85 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#0b57d0]">
-                  {telegramProfile?.avatar?<img src={telegramProfile.avatar} alt="" className="size-full object-cover"/>:telegramProfile?.name?<span className="font-semibold">{Array.from(telegramProfile.name)[0]?.toUpperCase()}</span>:<UserRound className="h-5 w-5" aria-hidden="true" />}
-                </button>
+            <div className="flex-1 min-w-0">
+              <SearchBar onClose={() => setMobileSearchOpen(false)} />
+            </div>
           </div>
-        </header>
-      )}
+        ) : (
+          <div className="w-full flex items-center gap-1.5 sm:gap-2">
+            {/* Touch search bar */}
+            <div className="flex-1 min-w-0 flex items-center gap-1.5 sm:gap-2 h-12 px-2.5 td-search">
+              <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
+                <SheetTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label={vi?"Mở menu":"Open menu"}
+                    className="h-8.5 w-8.5 sm:h-9 sm:w-9 rounded-full flex items-center justify-center text-muted-foreground hover:bg-black/5 dark:hover:bg-white/5 active:scale-95 transition-all cursor-pointer shrink-0"
+                  >
+                    <Menu className="h-5 w-5" />
+                  </button>
+                </SheetTrigger>
+                <SheetContent
+                  side="left"
+                  showCloseButton={false}
+                  className="w-[280px] max-w-[82vw] p-0 pt-[var(--safe-area-top,0px)] bg-background flex flex-col border-r border-slate-200/60 dark:border-white/[0.04]"
+                >
+                  <div className="px-5 py-3.5 flex items-center justify-between border-b border-slate-200/50 dark:border-white/[0.04]">
+                    <div className="flex items-center gap-2.5">
+                      <TerminalMark className="size-8" />
+                      <span className="td-brand-name text-xl font-bold text-foreground">
+                        TeleDrive
+                      </span>
+                    </div>
+                  </div>
+                  <DriveSidebar
+                    navItems={navItems}
+                    formattedUsedSize={formattedUsedSize}
+                    isMobile
+                    setSidebarOpen={setSidebarOpen}
+                    draggedItemIds={draggedItemIds}
+                    actionableSidebarPaths={actionableSidebarPaths}
+                    sidebarDragOverPath={sidebarDragOverPath}
+                    setSidebarDragOverPath={setSidebarDragOverPath}
+                    handleSidebarDragOver={handleSidebarDragOver}
+                    handleSidebarDragEnter={handleSidebarDragEnter}
+                    handleSidebarDragLeave={handleSidebarDragLeave}
+                    handleSidebarDrop={handleSidebarDrop}
+                  />
+                </SheetContent>
+              </Sheet>
+
+              {/* Search / Page Title Trigger */}
+              <button
+                type="button"
+                onClick={() => setMobileSearchOpen(true)}
+                aria-label={t("search.placeholder")}
+                className="flex-1 min-w-0 flex items-center text-left text-xs sm:text-sm text-muted-foreground font-normal truncate cursor-pointer select-none"
+              >
+                <Terminal aria-hidden="true" className="size-5 shrink-0 mr-2 text-primary"/><span className="truncate">
+                  {currentPageTitle}
+                </span>
+              </button>
+
+              {appLockEnabled&&<Button variant="ghost" size="icon" className="size-9 shrink-0" onClick={()=>lockNow("manual")} aria-label={t("header.lock")}><Lock className="size-4"/></Button>}
+              {/* Index Queue state pill */}
+              <IndexQueuePill />
+
+              {/* User avatar */}
+              <button type="button" aria-label={t("nav.settings")} title={t("nav.settings")} onClick={() => navigate("/settings?section=account")} className="h-10 w-10 overflow-hidden rounded-full border border-border bg-primary text-primary-foreground flex items-center justify-center shrink-0 transition-colors hover:bg-primary/85 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-ring">
+                {telegramProfile?.avatar?<img src={telegramProfile.avatar} alt="" className="size-full object-cover"/>:telegramProfile?.name?<span className="font-semibold">{Array.from(telegramProfile.name)[0]?.toUpperCase()}</span>:<UserRound className="h-5 w-5" aria-hidden="true" />}
+              </button>
+            </div>
+          </div>
+        )}
+      </header>
 
       {/* Offline banner */}
       {!isOnline && (
@@ -873,42 +827,21 @@ export default function DriveLayout() {
         </div>
       )}
 
-      {/* Main shell: Google Drive Canvas + Surface sheet */}
+      {/* Drive workspace and navigation */}
       <div className="flex flex-1 overflow-hidden bg-background">
-        {/* Sidebar (Desktop) */}
-        {!isMobile && (
-          <aside className="w-[var(--sidebar-width)] bg-background shrink-0 z-10 flex flex-col">
-            <DriveSidebar
-              navItems={navItems}
-              formattedUsedSize={formattedUsedSize}
-              isMobile={isMobile}
-              setSidebarOpen={setSidebarOpen}
-              draggedItemIds={draggedItemIds}
-              actionableSidebarPaths={actionableSidebarPaths}
-              sidebarDragOverPath={sidebarDragOverPath}
-              setSidebarDragOverPath={setSidebarDragOverPath}
-              handleSidebarDragOver={handleSidebarDragOver}
-              handleSidebarDragEnter={handleSidebarDragEnter}
-              handleSidebarDragLeave={handleSidebarDragLeave}
-              handleSidebarDrop={handleSidebarDrop}
-            />
-          </aside>
-        )}
-
-        {/* Main Content Area: Google Drive Rounded Surface Sheet Container */}
         <main
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
-          className="td-surface flex-1 overflow-y-auto md:mr-3 md:mb-3 md:rounded-2xl md:border border-border pb-[calc(var(--mobile-nav-height)+var(--safe-area-bottom,0px)+4.5rem)] md:pb-6 relative z-10"
+          className="td-surface flex-1 overflow-y-auto pb-[calc(var(--mobile-nav-height)+var(--safe-area-bottom,0px)+4.5rem)] relative z-10"
         >
           <IndexLoadBanner />
           {/* Mobile FAB */}
-          {isMobile && (location.pathname==="/drive/my-drive"||location.pathname.startsWith("/drive/folder/")) && <NewActionButton isFab />}
+          {(location.pathname==="/drive/my-drive"||location.pathname.startsWith("/drive/folder/")) && <NewActionButton isFab />}
           {/* Pull to refresh spinner */}
           {(pullProgress > 0 || isRefreshing) && (
             <div
-              className="absolute left-1/2 -translate-x-1/2 z-50 flex items-center justify-center bg-white dark:bg-[#141518] border border-slate-200 dark:border-white/[0.06] shadow-md rounded-full transition-all"
+              className="absolute left-1/2 -translate-x-1/2 z-50 flex items-center justify-center bg-popover border border-slate-200 dark:border-white/[0.06] shadow-md rounded-full transition-all"
               style={{
                 top: `${12 + (pullProgress / 100) * 32}px`,
                 width: "36px",
@@ -926,42 +859,42 @@ export default function DriveLayout() {
         </main>
       </div>
 
-      {/* Bottom Nav (Mobile): Material You 3 Google Drive pattern */}
-      {isMobile && (
-        <nav aria-label={vi?"Điều hướng chính":"Main navigation"} className="td-bottom-nav fixed bottom-0 left-0 right-0 h-[calc(var(--mobile-nav-height)+var(--safe-area-bottom,0px))] border-t border-slate-200/80 dark:border-white/[0.06] bg-background/95 backdrop-blur-md flex items-center justify-around z-40 pb-[var(--safe-area-bottom,0px)] pt-0.5 sm:pt-1 select-none">
-          {mobileNavTabs.map((item) => {
-            const Icon = item.icon;
-            const isActive =
-              location.pathname === item.path ||
-              (item.path === "/drive/my-drive" && location.pathname.startsWith("/drive/folder/"));
-            return (
-              <Link
-                key={item.path}
-                to={item.path}
-                aria-current={isActive?"page":undefined}
+      <nav aria-label={vi?"Điều hướng chính":"Main navigation"} className="td-bottom-nav fixed bottom-0 left-0 right-0 h-[calc(var(--mobile-nav-height)+var(--safe-area-bottom,0px))] border-t border-slate-200/80 dark:border-white/[0.06] bg-background/95 backdrop-blur-md flex items-center justify-around z-40 pb-[var(--safe-area-bottom,0px)] pt-0.5 sm:pt-1 select-none">
+        {mobileNavTabs.map((item) => {
+          const Icon = item.icon;
+          const badge = item.path === "/drive/transfers" ? runningTransfers : 0;
+          const isActive =
+            location.pathname === item.path ||
+            (item.path === "/drive/my-drive" && location.pathname.startsWith("/drive/folder/"));
+          return (
+            <Link
+              key={item.path}
+              to={item.path}
+              aria-current={isActive?"page":undefined}
+              aria-label={badge ? `${item.label}, ${t("search.runningTransfers", { count: badge })}` : undefined}
+              className={cn(
+                "flex flex-col items-center justify-center flex-1 max-w-[96px] h-full transition-colors cursor-pointer",
+                isActive
+                  ? "text-primary font-semibold"
+                  : "text-muted-foreground"
+              )}
+            >
+              <div
                 className={cn(
-                  "flex flex-col items-center justify-center flex-1 max-w-[80px] h-full transition-colors cursor-pointer",
-                  isActive
-                    ? "text-[#0b57d0] dark:text-[#a8c7fa] font-semibold"
-                    : "text-[#444746] dark:text-[#c4c7c5]"
+                  "px-3.5 sm:px-4.5 py-0.5 sm:py-1 rounded-md mb-0.5 transition-all duration-200 relative flex items-center justify-center",
+                  isActive && "bg-accent dark:bg-accent"
                 )}
               >
-                <div
-                  className={cn(
-                    "px-3.5 sm:px-4.5 py-0.5 sm:py-1 rounded-full mb-0.5 transition-all duration-200 relative flex items-center justify-center",
-                    isActive && "bg-accent dark:bg-accent"
-                  )}
-                >
-                  <Icon className="h-4.5 w-4.5 sm:h-5 sm:w-5" />
-                </div>
-                <span className="text-[10px] sm:text-[11px] font-medium tracking-tight truncate max-w-[72px] text-center">
-                  {item.label}
-                </span>
-              </Link>
-            );
-          })}
-        </nav>
-      )}
+                <Icon className="h-4.5 w-4.5 sm:h-5 sm:w-5" />
+                {badge > 0 && <span aria-hidden="true" className="td-transfer-badge">{badge > 99 ? "99+" : badge}</span>}
+              </div>
+              <span className="text-[10px] sm:text-[11px] font-medium tracking-tight truncate max-w-[72px] text-center">
+                {item.label}
+              </span>
+            </Link>
+          );
+        })}
+      </nav>
       <FilePreviewModal
         file={previewFile}
         initialEditMode={previewInitialEditMode}
@@ -984,7 +917,7 @@ export default function DriveLayout() {
           window.history.back();
         }
       }}>
-        <DialogContent className="w-[calc(100%-2rem)] sm:w-full max-w-lg p-6 rounded-2xl sm:rounded-3xl bg-white dark:bg-[#0e1015] border border-slate-200/90 dark:border-white/[0.08] shadow-2xl shadow-black/20 dark:shadow-[0_25px_70px_-15px_rgba(0,0,0,0.7)]">
+        <DialogContent className="w-[calc(100%-2rem)] sm:w-full max-w-lg p-6 rounded-2xl sm:rounded-3xl bg-popover border border-slate-200/90 dark:border-white/[0.08] shadow-2xl shadow-black/20 dark:shadow-[0_25px_70px_-15px_rgba(0,0,0,0.7)]">
           <DialogHeader>
             <DialogTitle className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
               {t("shortcuts.title")}

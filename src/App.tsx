@@ -135,6 +135,7 @@ function App() {
   const [isRestoring, setIsRestoring] = useState(true);
   const [splashProgress, setSplashProgress] = useState(20);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const isLocked = useAppLockStore((state) => state.isLocked);
   const { t } = useTranslation("drive");
   const [status, setStatus] = useState(() => t("splash.connecting"));
 
@@ -304,7 +305,7 @@ function App() {
         <RemoteSyncOrchestrator />
       </Suspense>
       {/* Support & update dialogs */}
-      {isAuthenticated && (
+      {isAuthenticated && !isLocked && (
         <Suspense fallback={null}>
           <StarPromptDialog />
           <WhatsNewDialog />

@@ -89,15 +89,15 @@ export const DriveSidebar = React.memo(function DriveSidebar({
                   ? "bg-accent text-accent-foreground font-semibold dark:bg-accent dark:text-accent-foreground"
                   : sidebarDragOverPath === item.path
                   ? "bg-accent/70 text-accent-foreground dark:bg-accent/70 dark:text-accent-foreground"
-                  : "text-[#444746] dark:text-[#c4c7c5] hover:bg-accent dark:hover:bg-card hover:text-[#1f1f1f] dark:hover:text-[#e3e3e3]"
+                  : "text-muted-foreground hover:bg-accent dark:hover:bg-card hover:text-foreground dark:hover:text-foreground"
               )}
             >
               <Icon
                 className={cn(
                   "h-5 w-5 sm:h-4.5 sm:w-4.5 shrink-0",
                   isActive
-                    ? "text-accent-foreground dark:text-accent-foreground"
-                    : "text-[#444746] dark:text-[#c4c7c5]"
+                    ? "text-accent-foreground"
+                    : "text-muted-foreground"
                 )}
               />
               <span className="flex-1 truncate">{item.label}</span>
@@ -120,10 +120,10 @@ export const DriveSidebar = React.memo(function DriveSidebar({
                 "flex items-center gap-3.5 px-4 h-11 rounded-full text-sm font-medium transition-colors select-none cursor-pointer",
                 location.pathname === "/settings"
                   ? "bg-accent text-accent-foreground font-semibold dark:bg-accent dark:text-accent-foreground"
-                  : "text-[#444746] dark:text-[#c4c7c5] hover:bg-accent dark:hover:bg-card"
+                  : "text-muted-foreground hover:bg-accent dark:hover:bg-card"
               )}
             >
-              <Settings className="h-5 w-5 shrink-0 text-[#444746] dark:text-[#c4c7c5]" />
+              <Settings className="h-5 w-5 shrink-0 text-muted-foreground" />
               <span className="flex-1 truncate">{t("nav.settings") ?? "Settings"}</span>
             </Link>
           </div>
@@ -132,23 +132,23 @@ export const DriveSidebar = React.memo(function DriveSidebar({
 
       {/* Storage panel: Google Drive Cloud Storage meter */}
       <div className="px-5 pb-[max(var(--safe-area-bottom,0px),24px)] pt-3.5 space-y-2.5 select-none border-t border-slate-200/50 dark:border-white/[0.04]">
-        <div className="flex items-center gap-2 text-xs font-semibold text-[#444746] dark:text-[#c4c7c5]">
-          <Cloud className="h-4.5 w-4.5 text-[#0b57d0] dark:text-[#a8c7fa]" />
+        <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+          <Cloud className="h-4.5 w-4.5 text-primary" />
           <span>{t("sidebar.storage")}</span>
         </div>
 
         {/* Telegram cloud has no known quota denominator; avoid fake progress. */}
 
         <div className="flex flex-col gap-0.5">
-          <span className="text-xs text-[#444746] dark:text-[#c4c7c5]">
+          <span className="text-xs text-muted-foreground">
             <Trans
               t={t}
               i18nKey="sidebar.usedOfUnlimited"
               values={{ size: formattedUsedSize }}
-              components={{ strong: <strong className="font-semibold text-[#1f1f1f] dark:text-[#e3e3e3]" /> }}
+              components={{ strong: <strong className="font-semibold text-foreground" /> }}
             />
           </span>
-          <span className="text-[11px] text-[#0b57d0] dark:text-[#a8c7fa] font-medium">
+          <span className="text-[11px] text-primary font-medium">
             {t("sidebar.telegramCloudStorage")}
           </span>
         </div>

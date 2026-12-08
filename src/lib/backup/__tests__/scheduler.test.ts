@@ -4,9 +4,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { useAuthStore } from "@/stores/authStore";
 import { useFileStore } from "@/stores/fileStore";
 import { useLicenseStore } from "@/stores/licenseStore";
+import { useAppLockStore } from "@/stores/appLockStore";
+import { useEncryptionStore } from "@/lib/secure/e2ee";
+import { refreshNetwork } from "@/lib/telegram/autoDownloadPolicy";
 import { applyIntervalChange, checkDueBackup, ensureTickListenerStarted, stopBackupSchedule } from "../scheduler";
 import { startBackup } from "../controller";
 import { loadDueState } from "../schedule";
+import { isIOSBackup } from "../iosSources";
 
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
 vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
@@ -18,6 +22,13 @@ vi.mock("../../runtime/bridge", async (importOriginal) => ({
   isWebRuntime: () => false,
 }));
 vi.mock("../controller", () => ({ isBackupRunning: () => false, startBackup: vi.fn() }));
+vi.mock("../iosSources", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../iosSources")>()), isIOSBackup: vi.fn(() => false),
+}));
+vi.mock("@/lib/telegram/autoDownloadPolicy", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/telegram/autoDownloadPolicy")>()),
+  refreshNetwork: vi.fn(async () => "wifi"),
+}));
 vi.mock("../schedule", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../schedule")>()), loadDueState: vi.fn(),
 }));
@@ -30,6 +41,8 @@ vi.mock("@/stores/licenseStore", async (importOriginal) => ({
 
 afterEach(async () => {
   await stopBackupSchedule();
+  vi.mocked(isIOSBackup).mockReturnValue(false);
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
@@ -73,7 +86,7 @@ it("restarts the same interval after an overlapping stop", async () => {
   expect(invoke).toHaveBeenNthCalledWith(2, "start_backup_scheduler", { intervalMinutes: 60 });
 });
 
-it.each(["none", "account", "schedule"])("checks the current settings after loading the backup state (%s)", async (change) => {
+it.each(["none", "account", "schedule", "network"])("checks the current settings after loading the backup state (%s)", async (change) => {
   useAuthStore.setState({ phoneNumber: "+1001", sessionString: "first", isAuthenticated: true });
   useFileStore.setState({ indexLoadState: "ready" });
   useLicenseStore.setState({
@@ -82,6 +95,14 @@ it.each(["none", "account", "schedule"])("checks the current settings after load
   });
   let finishRead!: (value: Awaited<ReturnType<typeof loadDueState>>) => void;
   vi.mocked(loadDueState).mockReturnValueOnce(new Promise((resolve) => { finishRead = resolve; }));
+  if (change === "network") {
+    vi.stubGlobal("document", { hidden: false });
+    vi.mocked(isIOSBackup).mockReturnValue(true);
+    vi.mocked(refreshNetwork).mockResolvedValueOnce("wifi").mockResolvedValueOnce("cellular");
+    useAppLockStore.setState({ isLocked: false });
+    const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    useEncryptionStore.setState({ masterKey: key });
+  }
 
   const check = checkDueBackup();
   await vi.waitFor(() => expect(loadDueState).toHaveBeenCalledWith("-1001"));

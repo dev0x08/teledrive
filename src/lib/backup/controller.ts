@@ -41,6 +41,7 @@ export function startBackup(
   const settlePending=(status:string,error:string|null)=>{if(phone&&sameSession())try{if(controller.signal.aborted||status==="success"||(status!=="cancelled"&&!shouldRetryIOSBackup(error)))clearPendingIOSBackup(phone);else setPendingIOSBackup(phone,config);}catch{/* Local storage unavailable. */}};
   const relayAbort = () => controller.abort();
   opts.signal?.addEventListener("abort", relayAbort, { once: true });
+  if (opts.signal?.aborted) relayAbort();
 
   const progress = useBackupProgressStore.getState();
   useFileStore.getState().setIndexQueueState("backup-running");

@@ -63,7 +63,7 @@ export function formatInline(text: string): React.ReactNode {
             e.preventDefault();
             runtimeOpenUrl(href).catch(() => {});
           }}
-          className="text-[#0B57D0] dark:text-[#8ab4f8] underline underline-offset-2 hover:opacity-80 inline-flex items-center gap-0.5 cursor-pointer font-medium"
+          className="text-primary underline underline-offset-2 hover:opacity-80 inline-flex items-center gap-0.5 cursor-pointer font-medium"
           title={href}
         >
           <span>{label}</span>
@@ -103,7 +103,7 @@ export function formatInline(text: string): React.ReactNode {
             e.preventDefault();
             runtimeOpenUrl(part).catch(() => {});
           }}
-          className="text-[#0B57D0] dark:text-[#8ab4f8] underline underline-offset-2 hover:opacity-80 inline-flex items-center gap-0.5 cursor-pointer"
+          className="text-primary underline underline-offset-2 hover:opacity-80 inline-flex items-center gap-0.5 cursor-pointer"
         >
           <span className="truncate max-w-[220px] inline-block align-bottom">{part}</span>
           <ExternalLink className="h-2.5 w-2.5 inline ml-0.5 opacity-60" />
@@ -123,7 +123,7 @@ export function formatInline(text: string): React.ReactNode {
             e.preventDefault();
             runtimeOpenUrl(userUrl).catch(() => {});
           }}
-          className="font-medium text-slate-700 dark:text-slate-300 hover:text-[#0B57D0] dark:hover:text-[#8ab4f8] cursor-pointer"
+          className="font-medium text-slate-700 dark:text-slate-300 hover:text-primary dark:hover:text-primary cursor-pointer"
         >
           {part}
         </a>
@@ -192,9 +192,9 @@ export function renderReleaseNotes(notes: string) {
       parsedNodes.push(
         <h4
           key={idx}
-          className="text-xs font-bold uppercase tracking-wider text-[#0B57D0] dark:text-[#8ab4f8] mt-3.5 mb-2 flex items-center gap-2"
+          className="text-xs font-bold uppercase tracking-wider text-primary mt-3.5 mb-2 flex items-center gap-2"
         >
-          <span className="h-1.5 w-1.5 rounded-full bg-[#0B57D0] dark:bg-[#8ab4f8]" />
+          <span className="h-1.5 w-1.5 rounded-full bg-[var(--td-action)] dark:bg-[#8ab4f8]" />
           <span>{trimmed.replace(/^###\s+/, "")}</span>
         </h4>
       );
@@ -220,7 +220,7 @@ export function renderReleaseNotes(notes: string) {
       const text = trimmed.replace(/^[-*•+]\s+/, "");
       listItems.push(
         <li key={idx} className="flex items-start gap-2.5 text-xs text-slate-600 dark:text-slate-300">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#0B57D0] dark:bg-[#8ab4f8] shrink-0 mt-1.5 shadow-xs" />
+          <span className="h-1.5 w-1.5 rounded-full bg-[var(--td-action)] dark:bg-[#8ab4f8] shrink-0 mt-1.5 shadow-xs" />
           <span className="flex-1 leading-relaxed">{formatInline(text)}</span>
         </li>
       );
@@ -344,14 +344,14 @@ export function UpdateAvailableDialog({
                     className="h-full w-full object-contain rounded-xl"
                   />
                 </div>
-                <div className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full bg-[#0B57D0] dark:bg-blue-600 flex items-center justify-center ring-2 ring-white dark:ring-[#0c0d12] shadow-xs">
+                <div className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full bg-[var(--td-action)] dark:bg-blue-600 flex items-center justify-center ring-2 ring-white dark:ring-[#0c0d12] shadow-xs">
                   <ArrowUpCircle className="h-3.5 w-3.5 text-white stroke-[2.2]" />
                 </div>
               </div>
 
               <div className="space-y-1 min-w-0 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="inline-flex items-center gap-1.5 bg-blue-500/10 dark:bg-blue-400/15 text-[#0B57D0] dark:text-[#8ab4f8] border border-blue-500/20 dark:border-blue-400/25 font-mono text-[11px] px-2.5 py-0.5 rounded-full font-semibold tracking-wide shrink-0">
+                  <span className="inline-flex items-center gap-1.5 bg-blue-500/10 dark:bg-blue-400/15 text-primary border border-blue-500/20 dark:border-blue-400/25 font-mono text-[11px] px-2.5 py-0.5 rounded-full font-semibold tracking-wide shrink-0">
                     <span className="h-1.5 w-1.5 rounded-full bg-blue-500 dark:bg-blue-400 animate-pulse" />
                     <span>v{updateInfo.currentVersion} → v{updateInfo.latestVersion}</span>
                   </span>
@@ -393,7 +393,7 @@ export function UpdateAvailableDialog({
         {/* ── Formatted Release Notes ── */}
         <div className="px-5 py-4 sm:px-6 sm:py-4.5 flex-1 overflow-hidden flex flex-col select-text">
           <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-2 flex items-center gap-1.5 shrink-0">
-            <Sparkles className="h-3.5 w-3.5 text-[#0B57D0] dark:text-[#8ab4f8]" />
+            <Sparkles className="h-3.5 w-3.5 text-primary" />
             <span>{t("about.updateDialog.releaseNotesTitle", "What's in this version")}</span>
           </div>
 
@@ -438,7 +438,7 @@ export function UpdateAvailableDialog({
             <Button
               type="button"
               onClick={handleDownload}
-              className="h-9 px-4.5 rounded-xl text-xs sm:text-[13px] font-semibold gap-2 bg-[#0B57D0] hover:bg-[#0842a0] dark:bg-blue-600 dark:hover:bg-blue-500 text-white shadow-sm hover:shadow-md transition-all active:scale-98 cursor-pointer border border-blue-400/20"
+              className="h-9 px-4.5 rounded-xl text-xs sm:text-[13px] font-semibold gap-2 bg-[var(--td-action)] hover:bg-[var(--td-action)] dark:bg-blue-600 dark:hover:bg-blue-500 text-white shadow-sm hover:shadow-md transition-all active:scale-98 cursor-pointer border border-blue-400/20"
             >
               <Download className="h-4 w-4" />
               <span>{t("about.updateDialog.downloadPlatform", { platform: updateInfo.platformName, defaultValue: `Download ${updateInfo.platformName}` })}</span>

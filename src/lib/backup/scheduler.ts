@@ -177,13 +177,16 @@ export async function checkDueBackup(): Promise<boolean> {
   if (isBackupRunning()) return false;
   const auth = useAuthStore.getState();
   if (!auth.isAuthenticated) return false;
-  if(isIOSBackup()&&(document.hidden||useAppLockStore.getState().isLocked||!useEncryptionStore.getState().masterKey||await refreshNetwork()!=="wifi"))return false;
+  const ios = isIOSBackup();
+  const canRunOnIOS = () => !document.hidden && !useAppLockStore.getState().isLocked && Boolean(useEncryptionStore.getState().masterKey);
+  if (ios && (!canRunOnIOS() || await refreshNetwork() !== "wifi" || !canRunOnIOS())) return false;
   const interval =
     useLicenseStore.getState().license?.scheduledBackupIntervalMinutes ?? null;
   const folders = useLicenseStore.getState().backupFolders;
   if(!folders.paths?.length||!isIndexReady())return false;
-  if(isIOSBackup()&&auth.phoneNumber&&hasPendingIOSBackup(auth.phoneNumber,folders)){
-    if(useAuthStore.getState().sessionString!==auth.sessionString||isBackupRunning())return false;
+  if(ios&&auth.phoneNumber&&hasPendingIOSBackup(auth.phoneNumber,folders)){
+    const current = useAuthStore.getState();
+    if(!current.isAuthenticated || current.phoneNumber!==auth.phoneNumber || current.sessionString!==auth.sessionString || isBackupRunning())return false;
     await startBackup({triggeredBy:"auto",reason:"catch-up"});return true;
   }
   if (!interval || interval <= 0) return false;
@@ -200,6 +203,8 @@ export async function checkDueBackup(): Promise<boolean> {
     return false;
   }
 
+  // FIX: Recheck Wi-Fi and app state after the asynchronous manifest read.
+  if (ios && (!canRunOnIOS() || await refreshNetwork() !== "wifi" || !canRunOnIOS())) return false;
   // FIX: A manifest read must not start a backup for a changed session or schedule.
   const currentAuth = useAuthStore.getState();
   const currentLicense = useLicenseStore.getState();

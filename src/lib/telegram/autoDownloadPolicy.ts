@@ -27,6 +27,11 @@ export function resolveNetworkKind(raw:unknown,browserOnline:boolean|undefined):
  if(raw==="wifi"||raw==="cellular"||raw==="offline"||raw==="constrained")return raw;
  return browserOnline===false?"offline":"unknown";
 }
+
+/** Manual downloads may use any connected interface, including Low Data Mode. */
+export function canTransferManually(network: NetworkKind, browserOnline?: boolean): boolean {
+  return network === "unknown" ? browserOnline !== false : network !== "offline";
+}
 let networkRequest:Promise<NetworkKind>|null=null;
 export function refreshNetwork():Promise<NetworkKind>{
  if(networkRequest)return networkRequest;

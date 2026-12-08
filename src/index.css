@@ -11,9 +11,9 @@ html.teledrive-privacy-shield #root {
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-  --font-heading: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-heading: var(--font-mono);
+  --font-sans: 'Geist Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -54,60 +54,53 @@ html.teledrive-privacy-shield #root {
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
 
-  --color-brand-50: #e8f0fe;
-  --color-brand-100: #d2e3fc;
-  --color-brand-200: #a8c7fa;
-  --color-brand-300: #7cacf8;
-  --color-brand-400: #4c8df6;
-  --color-brand-500: #0b57d0; /* Google Drive blue (#0B57D0 / #1A73E8) */
-  --color-brand-600: #0842a0;
-  --color-brand-700: #063177;
-  --color-brand-800: #042150;
-  --color-brand-900: #031535;
-  --color-brand-950: #010a1b;
+  --color-brand-200: var(--border);
+  --color-brand-500: var(--primary);
   --sidebar-width: var(--sidebar-width);
 }
 
 :root {
-  /* TeleDrive website-inspired neutral design tokens */
-  --background: #fafafa;            /* Google Drive ambient canvas */
-  --foreground: #111111;            /* Google Material on-surface */
-  --surface: #ffffff;               /* File list container sheet */
-  --card: #ffffff;
-  --card-foreground: #111111;
-  --popover: #ffffff;
-  --popover-foreground: #111111;
-  --primary: #111111;               /* Signature Google Drive blue */
-  --primary-foreground: #ffffff;
-  --secondary: #f5f5f5;             /* Google Drive light pill / search */
-  --secondary-foreground: #222222;
-  --muted: #f4f4f5;                 /* Soft neutral container */
-  --muted-foreground: #525252;      /* Material 3 on-surface-variant */
-  --accent: #eaeaea;                /* Active navigation pill light blue */
-  --accent-foreground: #171717;      /* Deep navy ink on active pill */
-  --destructive: #b3261e;
-  --border: #dedede;
-  --input: #f5f5f5;
-  --ring: #2563eb;
-  --chart-1: #111111;
-  --chart-2: #1e8e3e;
-  --chart-3: #f9ab00;
-  --chart-4: #d93025;
-  --chart-5: #a142f4;
-  --radius: 1rem;
-
-  --sidebar: #fafafa;
-  --sidebar-foreground: #111111;
-  --sidebar-primary: #111111;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #eaeaea;
-  --sidebar-accent-foreground: #171717;
-  --sidebar-border: transparent;
-  --sidebar-ring: #2563eb;
-
-  --sidebar-width: 256px;
+  color-scheme: light;
+  --background: #eaf2e9;
+  --foreground: #14281d;
+  --surface: #f3f8f2;
+  --card: #fcfffb;
+  --popover: #fcfffb;
+  --primary: #075a37;
+  --primary-foreground: #f5fff7;
+  --secondary: #e3eee4;
+  --secondary-foreground: #213b2b;
+  --muted: #e4eee4;
+  --muted-foreground: #4b6254;
+  --accent: #d7ecd9;
+  --accent-foreground: #104731;
+  --destructive: #a82443;
+  --border: #b8cdbd;
+  --input: #c5d8c9;
+  --ring: #126d43;
+  --chart-1: #126d43;
+  --chart-2: #10686c;
+  --chart-3: #805015;
+  --chart-4: #a82443;
+  --chart-5: #613fc0;
+  --radius: 0.375rem;
+  --sidebar: #e6f0e7;
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  --card-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+  --td-action: #075a37;
+  --td-grid: #1b653613;
+  --td-glow: #43a96a26;
+  --td-shadow: 0 8px 24px #19372514;
+  --sidebar-width: 244px;
   --topbar-height: 64px;
-  --mobile-nav-height: 56px;
+  --mobile-nav-height: 62px;
   --safe-area-top: env(safe-area-inset-top, 0px);
   --safe-area-bottom: env(safe-area-inset-bottom, 0px);
   --safe-area-left: env(safe-area-inset-left, 0px);
@@ -126,40 +119,34 @@ html.teledrive-privacy-shield #root {
 }
 
 .dark {
-  /* AMOLED Black Dark Theme — true pitch black canvas with elevated dark shades */
-  --background: #000000;            /* True AMOLED black canvas */
-  --foreground: #e3e3e3;            /* Google Dark on-surface */
-  --surface: #0a0a0a;               /* File list container — barely elevated */
-  --card: #111214;                  /* Card surface */
-  --card-foreground: #e3e3e3;
-  --popover: #141518;               /* Popover / dropdown */
-  --popover-foreground: #e3e3e3;
-  --primary: #f5f5f5;               /* Google Blue Dark variant */
-  --primary-foreground: #151515;
-  --secondary: #141414;             /* Secondary surface (search pills, tags) */
-  --secondary-foreground: #c4c7c5;
-  --muted: #141414;                 /* Muted containers */
-  --muted-foreground: #8e918f;
-  --accent: #292929;                /* Google active dark blue pill */
-  --accent-foreground: #f5f5f5;
-  --destructive: #f2b8b5;
-  --border: rgba(255, 255, 255, 0.14);  /* Almost vanishing borders */
-  --input: #161719;
-  --ring: #60a5fa;
-  --chart-1: #f5f5f5;
-  --chart-2: #81c995;
-  --chart-3: #fdd663;
-  --chart-4: #f28b82;
-  --chart-5: #d7aefb;
-
-  --sidebar: #000000;               /* Sidebar matches true black canvas */
-  --sidebar-foreground: #e3e3e3;
-  --sidebar-primary: #f5f5f5;
-  --sidebar-primary-foreground: #151515;
-  --sidebar-accent: #292929;
-  --sidebar-accent-foreground: #f5f5f5;
-  --sidebar-border: transparent;
-  --sidebar-ring: #f5f5f5;
+  color-scheme: dark;
+  --background: #080f0d;
+  --foreground: #e0f1e7;
+  --surface: #0c1612;
+  --card: #111e18;
+  --popover: #15251d;
+  --primary: #8cf6ad;
+  --primary-foreground: #0a2415;
+  --secondary: #1a2b22;
+  --secondary-foreground: #d6eadd;
+  --muted: #192b22;
+  --muted-foreground: #9ab5a6;
+  --accent: #1a3526;
+  --accent-foreground: #bbffd0;
+  --destructive: #ff9dad;
+  --border: #305140;
+  --input: #355745;
+  --ring: #8cf6ad;
+  --chart-1: #8cf6ad;
+  --chart-2: #6ee8e0;
+  --chart-3: #ffc977;
+  --chart-4: #ff9dad;
+  --chart-5: #c5afff;
+  --sidebar: #0b1511;
+  --td-action: #17623d;
+  --td-grid: #8cf6ad0d;
+  --td-glow: #59f5891c;
+  --td-shadow: 0 12px 36px #0005;
 }
 
 @layer base {
@@ -173,7 +160,7 @@ html.teledrive-privacy-shield #root {
     @apply font-sans;
   }
 
-  /* Google Drive subtle custom scrollbars */
+  /* Keep scrollbars visible against both palettes. */
   ::-webkit-scrollbar {
     width: 8px;
     height: 8px;
@@ -182,26 +169,26 @@ html.teledrive-privacy-shield #root {
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: #dadce0;
+    background: var(--border);
     border-radius: 9999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #bdc1c6;
+    background: var(--muted-foreground);
   }
   .dark ::-webkit-scrollbar-thumb {
-    background: #25272a;
+    background: var(--border);
   }
   .dark ::-webkit-scrollbar-thumb:hover {
-    background: #333539;
+    background: var(--muted-foreground);
   }
 
   ::selection {
-    background: #c2e7ff;
-    color: #001d35;
+    background: var(--primary);
+    color: var(--primary-foreground);
   }
   .dark ::selection {
-    background: #004a77;
-    color: #c2e7ff;
+    background: var(--primary);
+    color: var(--primary-foreground);
   }
 
   :focus-visible {
@@ -473,7 +460,7 @@ img, svg {
 
 [data-sonner-toast].teledrive-toast {
   padding: 12px 16px !important;
-  border-radius: 18px !important;
+  border-radius: var(--radius-xl) !important;
   display: flex !important;
   align-items: center !important;
   gap: 12px !important;
@@ -481,27 +468,13 @@ img, svg {
   max-width: 440px !important;
   font-family: var(--font-sans) !important;
   
-  /* Light mode: crisp porcelain card with glassmorphism and subtle elevation */
-  background: rgba(255, 255, 255, 0.98) !important;
-  border: 1px solid rgba(226, 232, 240, 0.95) !important;
-  box-shadow: 0 10px 25px -4px rgba(15, 23, 42, 0.1),
-              0 4px 8px -2px rgba(15, 23, 42, 0.04),
-              0 0 0 1px rgba(0, 0, 0, 0.02) !important;
-  color: #1f1f1f !important;
+  background: var(--popover) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: var(--td-shadow) !important;
+  color: var(--foreground) !important;
   backdrop-filter: blur(16px) !important;
   -webkit-backdrop-filter: blur(16px) !important;
   transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
-}
-
-/* Dark mode toast styling */
-:is(.dark) [data-sonner-toast].teledrive-toast,
-[data-sonner-toaster][data-sonner-theme="dark"] [data-sonner-toast].teledrive-toast {
-  background: rgba(30, 31, 32, 0.96) !important;
-  border: 1px solid rgba(60, 64, 67, 0.8) !important;
-  box-shadow: 0 14px 36px -4px rgba(0, 0, 0, 0.55),
-              0 6px 14px -2px rgba(0, 0, 0, 0.3),
-              0 0 0 1px rgba(255, 255, 255, 0.06) !important;
-  color: #f1f3f4 !important;
 }
 
 /* Icon container reset so custom icon badge isn't crushed to 16px */
@@ -834,7 +807,7 @@ img, svg {
 
 /* Website-inspired visual language. Keep document previews and privacy overlays intact. */
 @layer base {
-  h1, h2, h3 { font-family: var(--font-heading); letter-spacing: -0.035em; }
+  h1, h2, h3 { font-family: var(--font-mono); letter-spacing: -0.035em; }
   code, kbd, .font-mono { font-family: var(--font-mono); }
 }
 .td-dot-canvas {
@@ -872,46 +845,48 @@ img, svg {
 }
 
 
-/* TeleDrive 2 — shared design system. Safe-area and preview geometry remain
- * owned by their original components. No network fonts or new dependencies. */
-:root {
- --background:#f1f4f9; --foreground:#172339; --surface:#f7f9fc;
- --card:#ffffff; --card-foreground:#172339; --popover:#ffffff; --popover-foreground:#172339;
- --primary:#245cdb; --primary-foreground:#ffffff; --secondary:#e8edf6; --secondary-foreground:#273852;
- --muted:#edf1f7; --muted-foreground:#586981; --accent:#e1eaff; --accent-foreground:#1849b4;
- --border:#dce3ef; --input:#e2e8f2; --ring:#2c66e9; --destructive:#b42337;
- --sidebar:#f1f4f9; --sidebar-foreground:#172339; --sidebar-accent:#e1eaff; --sidebar-accent-foreground:#1849b4;
- --sidebar-primary:#245cdb; --sidebar-primary-foreground:#fff; --sidebar-border:#dce3ef;
- --radius:0.875rem; --sidebar-width:244px; --mobile-nav-height:62px;
- --td-shadow:0 6px 24px rgba(27,49,83,.06);
+/* Terminal surfaces share layout tokens across Drive, settings and authentication. */
+.td-shell,.td-settings,.td-auth,.td-lock { background-color:var(--background); color:var(--foreground); }
+.td-topbar { background:var(--background); border-bottom:1px solid var(--border); }
+.td-sidebar { background:var(--sidebar); border-inline-end:1px solid var(--border); }
+.td-surface { background-color:var(--surface); min-width:0; }
+.td-surface,.td-auth,.td-lock,.td-dot-canvas {
+  background-image: linear-gradient(var(--td-grid) 1px, transparent 1px), linear-gradient(90deg,var(--td-grid) 1px,transparent 1px);
+  background-size: 28px 28px;
 }
-.dark {
- --background:#10151e; --foreground:#eef3fc; --surface:#151d29;
- --card:#1c2634; --card-foreground:#eef3fc; --popover:#202c3c; --popover-foreground:#eef3fc;
- --primary:#8ab4ff; --primary-foreground:#102348; --secondary:#233043; --secondary-foreground:#d7e2f4;
- --muted:#233043; --muted-foreground:#aab9ce; --accent:#263e64; --accent-foreground:#c4daff;
- --border:#344258; --input:#344258; --ring:#8ab4ff; --destructive:#ffa4ad;
- --sidebar:#10151e; --sidebar-foreground:#eef3fc; --sidebar-accent:#263e64; --sidebar-accent-foreground:#c4daff;
- --sidebar-primary:#8ab4ff; --sidebar-primary-foreground:#102348; --sidebar-border:#344258;
- --td-shadow:0 6px 24px rgba(0,0,0,.18);
+.td-auth,.td-lock {
+  background-image: radial-gradient(ellipse at 50% 10%,var(--td-glow),transparent 55%),linear-gradient(var(--td-grid) 1px,transparent 1px),linear-gradient(90deg,var(--td-grid) 1px,transparent 1px);
+  background-size: auto,28px 28px,28px 28px;
 }
-html { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
-.td-shell,.td-settings,.td-auth,.td-lock { background:var(--background);color:var(--foreground); }
-.td-topbar { background:var(--background);border-bottom:1px solid var(--border); }
-.td-surface { background:var(--surface);min-width:0; }
-.td-page { width:100%;max-width:1120px;margin-inline:auto;padding:16px; }
-.td-page-title { font-size:clamp(1.25rem,2.5vw,1.7rem);font-weight:700;letter-spacing:-.035em;line-height:1.22; }
-.td-panel { background:var(--card);border:1px solid var(--border);border-radius:18px;box-shadow:var(--td-shadow); }
-.td-search { background:var(--card);border:1px solid var(--border);border-radius:14px; }
-.td-search:focus-within { border-color:var(--ring);box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 15%,transparent); }
-.td-nav-item { border-radius:13px;color:var(--muted-foreground); }
-.td-nav-item[aria-current="page"] { background:var(--accent);color:var(--accent-foreground);font-weight:650; }
-.td-nav-item:hover { background:var(--muted);color:var(--foreground); }
-.td-bottom-nav { background:var(--card);border-top:1px solid var(--border); }
-.td-file-card { background:var(--card);border:1px solid var(--border);border-radius:16px; }
+.td-brand-mark {
+  display:grid; place-items:center; flex-shrink:0; aspect-ratio:1;
+  background:var(--accent); color:var(--primary); border:1px solid var(--ring);
+  border-radius:var(--radius-lg); box-shadow:0 0 20px var(--td-glow);
+}
+.td-brand-mark svg { width:58%; height:58%; }
+.td-brand-name,.td-nav-item,.td-bottom-nav a,.td-page-title { font-family:var(--font-mono); }
+.td-brand-name { letter-spacing:-.045em; }
+.td-page { width:100%; max-width:1120px; margin-inline:auto; padding:16px; }
+.td-page-title { font-size:clamp(1.25rem,2.5vw,1.7rem); font-weight:700; letter-spacing:-.035em; line-height:1.22; }
+.td-panel,.td-auth-card,.td-menu {
+  background:var(--card); border:1px solid var(--border); border-radius:var(--radius-xl); box-shadow:var(--td-shadow);
+}
+.td-auth-card { border-block-start:2px solid var(--ring); }
+.td-menu { background:var(--popover); }
+.td-search { background:var(--card); border:1px solid var(--border); border-radius:var(--radius-lg); }
+.td-search:focus-within { border-color:var(--ring); box-shadow:0 0 0 3px var(--td-glow); }
+.td-nav-item { border-radius:var(--radius-lg); color:var(--muted-foreground); }
+.td-nav-item[aria-current="page"] {
+  background:var(--accent); color:var(--accent-foreground); font-weight:650;
+  box-shadow:inset 2px 0 var(--ring);
+}
+.td-nav-item:hover { background:var(--muted); color:var(--foreground); }
+.td-bottom-nav { background:var(--card); border-top:1px solid var(--border); }
+.td-file-card { background:var(--card); border:1px solid var(--border); border-radius:var(--radius-xl); }
 .td-file-card:hover { border-color:var(--ring); }
-.td-auth-card { background:var(--card);border:1px solid var(--border);border-radius:24px;box-shadow:var(--td-shadow); }
-.td-menu { background:var(--popover);border:1px solid var(--border);border-radius:16px;box-shadow:var(--td-shadow); }
+[data-slot="dialog-content"],[data-slot="dropdown-menu-content"],[data-slot="context-menu-content"] {
+  border-color:var(--border); box-shadow:var(--td-shadow);
+}
 [data-slot="dialog-content"] { overscroll-behavior:contain;max-height:calc(100dvh - max(24px,var(--safe-area-top)) - max(24px,var(--safe-area-bottom))); }
 @media(max-width:767px) {
  .td-page { padding:12px; }
@@ -925,4 +900,130 @@ html { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
 @media(prefers-reduced-motion:reduce) {
  .td-shell .animate-slide-up-fade,.td-settings .animate-fade-in,.td-auth .animate-in { animation:none!important; }
  .td-nav-item,.td-file-card { transition:none!important; }
+}
+
+/* iOS touch surfaces and the masked terminal passcode entry. */
+.td-shell,.td-settings {
+  padding-inline:var(--safe-area-left) var(--safe-area-right);
+}
+.td-bottom-nav {
+  padding-inline:var(--safe-area-left) var(--safe-area-right);
+}
+.td-bottom-nav a[aria-current="page"] > div {
+  box-shadow:inset 0 -2px var(--ring);
+}
+.td-passcode-panel,.td-passcode-dialog {
+  border-block-start:2px solid var(--ring);
+  background:var(--card);
+  box-shadow:var(--td-shadow);
+}
+.td-passcode-panel {
+  display:grid;
+  gap:0.75rem;
+  width:100%;
+  border:1px solid var(--border);
+  border-block-start-width:2px;
+  border-block-start-color:var(--ring);
+  border-radius:var(--radius-xl);
+  padding:clamp(0.625rem,3vw,1rem);
+}
+.td-pin-readout {
+  display:flex;
+  align-items:center;
+  gap:0.5rem;
+  min-height:3rem;
+  min-width:0;
+  padding:0.375rem 0.625rem;
+  border:1px solid var(--border);
+  border-radius:var(--radius-lg);
+  background:var(--background);
+  font:600 1rem/1 var(--font-mono);
+}
+.td-pin-prompt { color:var(--primary); }
+.td-pin-cells {
+  display:grid;
+  flex:1;
+  gap:clamp(0.125rem,1vw,0.375rem);
+  min-width:0;
+}
+.td-pin-cells > span {
+  display:grid;
+  place-items:center;
+  height:1.75rem;
+  min-width:0;
+  color:var(--muted-foreground);
+  background:var(--muted);
+  border:1px solid transparent;
+  border-radius:var(--radius-sm);
+}
+.td-pin-cells > span[data-filled="true"] { color:var(--primary); background:var(--accent); }
+.td-passcode-panel .td-pin-cells > span[data-next="true"],
+.td-pin-input:focus-within .td-pin-cells > span[data-next="true"] {
+  border-color:var(--ring);
+}
+.td-pin-input { position:relative; }
+.td-pin-input:focus-within .td-pin-readout { border-color:var(--ring); }
+.td-pin-input > input {
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  font-size:16px;
+  opacity:0;
+}
+.td-pin-keypad {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:0.5rem;
+  touch-action:manipulation;
+}
+.td-pin-key {
+  display:grid;
+  place-items:center;
+  min-height:clamp(44px,7dvh,60px);
+  border:1px solid var(--border);
+  border-radius:var(--radius-lg);
+  background:var(--surface);
+  color:var(--foreground);
+  font:600 1.4rem/1 var(--font-mono);
+}
+.td-pin-key-action { color:var(--muted-foreground); }
+.td-pin-key-enter { background:var(--accent); color:var(--primary); }
+.td-pin-key:active:not(:disabled) { color:var(--primary); background:var(--accent); border-color:var(--ring); }
+.td-pin-key:disabled { opacity:0.55; }
+.td-passphrase[data-slot="input"] {
+  background:var(--background);
+  border-color:var(--border);
+  font-family:var(--font-mono);
+  font-size:16px;
+}
+
+.td-command-results { max-height:min(45dvh,20rem); overscroll-behavior:contain; }
+.td-command-link {
+  display:flex;
+  align-items:center;
+  gap:.625rem;
+  min-height:44px;
+  padding:.5rem .625rem;
+  border-radius:var(--radius-md);
+  color:var(--foreground);
+  font-size:.8125rem;
+  line-height:1.35;
+  text-align:start;
+}
+.td-command-link:active,.td-command-link:focus-visible { background:var(--accent); }
+.td-transfer-badge {
+  position:absolute;
+  inset-block-start:-.25rem;
+  inset-inline-end:-.375rem;
+  display:grid;
+  place-items:center;
+  min-width:1.125rem;
+  height:1.125rem;
+  padding-inline:.2rem;
+  border-radius:var(--radius-md);
+  background:var(--primary);
+  color:var(--primary-foreground);
+  font:700 .625rem/1 var(--font-mono);
+  font-variant-numeric:tabular-nums;
 }

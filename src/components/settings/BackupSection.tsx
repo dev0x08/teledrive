@@ -252,23 +252,23 @@ export default function BackupSection() {
           </div>
           <div className="flex-1 min-w-0 space-y-2">
             <div className="flex items-center gap-2 flex-wrap">
-              <h4 className="text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+              <h4 className="text-sm font-semibold text-foreground">
                 {t("backup.folders.title")}
               </h4>
-              <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#060709] border border-transparent dark:border-white/[0.06] text-[#444746] dark:text-[#C4C7C5]">
+              <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 dark:bg-background border border-transparent dark:border-white/[0.06] text-muted-foreground">
                 {folderPaths.length}/{MAX_FOLDERS}
               </span>
               {isSaving && (
-                <span className="text-[11px] text-[#747775] italic">
+                <span className="text-[11px] text-muted-foreground italic">
                   {t("backup.folders.saving")}
                 </span>
               )}
             </div>
-            <p className="text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
+            <p className="text-xs text-muted-foreground leading-relaxed">
               {t("backup.compact.foldersHint")}
             </p>
             {folderPaths.length === 0 ? (
-              <p className="text-xs text-[#747775] italic py-1">
+              <p className="text-xs text-muted-foreground italic py-1">
                 {t("backup.compact.emptyFolders")}
               </p>
             ) : (
@@ -276,11 +276,11 @@ export default function BackupSection() {
                 {folderPaths.map((p) => (
                   <li
                     key={p}
-                    className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#060709] border border-slate-200/70 dark:border-white/[0.06] text-xs"
+                    className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-background border border-slate-200/70 dark:border-white/[0.06] text-xs"
                   >
-                    <Folder className="h-4 w-4 text-[#0B57D0] dark:text-[#8ab4f8] shrink-0" />
+                    <Folder className="h-4 w-4 text-primary shrink-0" />
                     <span
-                      className="flex-1 truncate font-mono text-[11px] text-[#1F1F1F] dark:text-[#E3E3E3]"
+                      className="flex-1 truncate font-mono text-[11px] text-foreground"
                       title={p}
                     >
                       {p}
@@ -288,7 +288,7 @@ export default function BackupSection() {
                     <button
                       type="button"
                       disabled={isRunning||sourceBusy} onClick={() => void removeSource(p)}
-                      className="h-6 w-6 rounded-full hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center text-[#747775] hover:text-rose-600 transition-colors"
+                      className="h-6 w-6 rounded-full hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center text-muted-foreground hover:text-rose-600 transition-colors"
                       aria-label={t("backup.remove", { item: p })}
                     >
                       <X className="h-3.5 w-3.5" />
@@ -311,23 +311,23 @@ export default function BackupSection() {
           <div className="flex-1 min-w-0 space-y-2">
             <button type="button" aria-expanded={excludesOpen} onClick={() => setExcludesOpen(v => !v)} className="flex w-full min-h-9 items-center gap-2 text-left">
               <span className="flex-1 text-sm font-semibold text-foreground">{t("backup.compact.excludes")}</span>
-              <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#060709] border border-transparent dark:border-white/[0.06] text-[#444746] dark:text-[#C4C7C5]">
+              <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 dark:bg-background border border-transparent dark:border-white/[0.06] text-muted-foreground">
                 {excludes.length}/{MAX_EXCLUDES}
               </span>
               <ChevronDown className={cn("size-4 text-muted-foreground transition-transform shrink-0", excludesOpen && "rotate-180")}/>
             </button>
             {excludesOpen && <div className="space-y-2">
-            <p className="text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
+            <p className="text-xs text-muted-foreground leading-relaxed">
               <Trans
                 t={t}
                 i18nKey="backup.excludes.description"
                 components={{
-                  code: <code className="text-[11px] bg-slate-100 dark:bg-[#060709] px-1.5 py-0.5 rounded border border-slate-200/60 dark:border-white/[0.06]" />,
+                  code: <code className="text-[11px] bg-slate-100 dark:bg-background px-1.5 py-0.5 rounded border border-slate-200/60 dark:border-white/[0.06]" />,
                 }}
               />
             </p>
             {excludes.length === 0 ? (
-              <p className="text-xs text-[#747775] italic py-1">
+              <p className="text-xs text-muted-foreground italic py-1">
                 {t("backup.excludes.empty")}
               </p>
             ) : (
@@ -335,10 +335,10 @@ export default function BackupSection() {
                 {excludes.map((p) => (
                   <li
                     key={p}
-                    className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-[#060709] border border-slate-200/70 dark:border-white/[0.06] text-xs"
+                    className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-background border border-slate-200/70 dark:border-white/[0.06] text-xs"
                   >
                     <span
-                      className="flex-1 truncate font-mono text-[11px] text-[#1F1F1F] dark:text-[#E3E3E3]"
+                      className="flex-1 truncate font-mono text-[11px] text-foreground"
                       title={p}
                     >
                       {p}
@@ -346,7 +346,7 @@ export default function BackupSection() {
                     <button
                       type="button"
                       onClick={() => removeExclude(p)}
-                      className="h-7 w-7 sm:h-6 sm:w-6 rounded-full hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center text-[#747775] hover:text-rose-600 transition-colors cursor-pointer"
+                      className="h-7 w-7 sm:h-6 sm:w-6 rounded-full hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center text-muted-foreground hover:text-rose-600 transition-colors cursor-pointer"
                       aria-label={t("backup.remove", { item: p })}
                     >
                       <X className="h-3.5 w-3.5" />
@@ -370,7 +370,7 @@ export default function BackupSection() {
                 inputMode="text"
                 autoComplete="off"
                 enterKeyHint="done"
-                className="h-9 text-xs font-mono rounded-xl flex-1 bg-slate-50 dark:bg-[#060709] border-slate-300 dark:border-white/[0.08] focus:bg-white dark:focus:bg-[#0a0b0d]"
+                className="h-9 text-xs font-mono rounded-xl flex-1 bg-slate-50 dark:bg-background border-slate-300 dark:border-white/[0.08] focus:bg-white dark:focus:bg-[#0a0b0d]"
               />
               <Button
                 size="sm"
@@ -399,16 +399,16 @@ export default function BackupSection() {
           </div>
           <div className="flex-1 min-w-0 space-y-2">
             <div className="flex items-center gap-2 flex-wrap">
-              <h4 className="text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+              <h4 className="text-sm font-semibold text-foreground">
                 {t("backup.cadence.title")}
               </h4>
               {intervalMinutes !== null && (
-                <span className="bg-blue-50 dark:bg-[#004A77]/30 text-[#0B57D0] dark:text-[#8ab4f8] border border-blue-200/60 dark:border-[#1a73e8]/30 font-medium text-[11px] px-2.5 py-0.5 rounded-full">
+                <span className="bg-blue-50 dark:bg-accent/30 text-primary border border-blue-200/60 dark:border-[var(--td-action)]/30 font-medium text-[11px] px-2.5 py-0.5 rounded-full">
                   {t("backup.cadence.active")}
                 </span>
               )}
             </div>
-            <p className="text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
+            <p className="text-xs text-muted-foreground leading-relaxed">
               {t("backup.compact.cadenceHint")}
             </p>
             <div className="pt-1">
@@ -420,10 +420,10 @@ export default function BackupSection() {
                     className="w-full sm:w-56 rounded-xl min-h-11 text-sm font-medium justify-between border-slate-300 dark:border-white/[0.08] hover:bg-slate-100 dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-200 cursor-pointer"
                   >
                     <span className="flex items-center gap-2">
-                      <Clock className="h-4 w-4 text-[#747775] dark:text-[#9aa0a6]" />
+                      <Clock className="h-4 w-4 text-muted-foreground" />
                       {t(currentLabelKey)}
                     </span>
-                    <ChevronDown className="h-4 w-4 text-[#747775] dark:text-[#9aa0a6]" />
+                    <ChevronDown className="h-4 w-4 text-muted-foreground" />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
@@ -440,7 +440,7 @@ export default function BackupSection() {
                       >
                         <span className="flex-1">{t(p.labelKey)}</span>
                         {isCurrent && (
-                          <Check className="h-4 w-4 text-[#0B57D0] dark:text-[#8ab4f8]" />
+                          <Check className="h-4 w-4 text-primary" />
                         )}
                       </DropdownMenuItem>
                     );
@@ -453,11 +453,11 @@ export default function BackupSection() {
 
         {/* Last run + Run now / Cancel */}
         <div className="flex flex-col gap-2 pt-3 border-t border-slate-200/80 dark:border-white/[0.06]">
-          <div className="flex flex-col gap-0.5 text-xs text-[#747775] dark:text-[#9aa0a6] min-w-0">
+          <div className="flex flex-col gap-0.5 text-xs text-muted-foreground min-w-0">
             <div className="flex items-center gap-2">
               <History className="h-3.5 w-3.5 shrink-0" />
               <span>
-                <span className="font-medium text-[#1F1F1F] dark:text-[#E3E3E3]">
+                <span className="font-medium text-foreground">
                   {t("backup.lastBackup")}
                 </span>{" "}
                 {lastBackupLabel}
@@ -472,7 +472,7 @@ export default function BackupSection() {
                       ? "text-rose-600 dark:text-rose-400"
                       : runStatus === "cancelled"
                         ? "text-slate-500"
-                        : "text-[#444746] dark:text-[#C4C7C5]"
+                        : "text-muted-foreground"
                   }
                 >
                   {t(`backup.runStatus.${runStatus}`)}
@@ -546,7 +546,7 @@ export default function BackupSection() {
               </div>
             )}
             {isRunning && waitingUntil === null && (
-              <div className="pl-5 text-[11px] text-[#0B57D0] dark:text-[#8ab4f8] font-medium">
+              <div className="pl-5 text-[11px] text-primary font-medium">
                 {t("backup.progressHint")}
               </div>
             )}
@@ -571,12 +571,12 @@ export default function BackupSection() {
             >
               {isRunning ? (
                 <>
-                  <RefreshCw className="h-3.5 w-3.5 mr-1.5 animate-spin text-[#0B57D0] dark:text-[#8ab4f8]" />
+                  <RefreshCw className="h-3.5 w-3.5 mr-1.5 animate-spin text-primary" />
                   {t("backup.running")}
                 </>
               ) : (
                 <>
-                  <RefreshCw className="h-3.5 w-3.5 mr-1.5 text-[#0B57D0] dark:text-[#8ab4f8]" />
+                  <RefreshCw className="h-3.5 w-3.5 mr-1.5 text-primary" />
                   {t("backup.runNow")}
                 </>
               )}

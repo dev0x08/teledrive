@@ -67,6 +67,14 @@
     "folderUpload": "Folder upload"
   },
   "search": {
+    "shortcuts": "Quick navigation",
+    "clear": "Clear search",
+    "close": "Close search",
+    "offline": "Offline",
+    "mediaLibrary": "Media library",
+    "fileTools": "File tools",
+    "runningTransfers_one": "{{count}} transfer in progress",
+    "runningTransfers_other": "{{count}} transfers in progress",
     "placeholder": "Search in Drive",
     "matchingHeader": "Matching Files & Folders",
     "folder": "Folder",
@@ -135,8 +143,8 @@
     "goToMyDrive": "Go to My Drive"
   },
   "transfers": {
-    "active_one": "{{count}} transfer in progress",
-    "active_other": "{{count}} transfers in progress",
+    "active_one": "{{count}} unfinished transfer",
+    "active_other": "{{count}} unfinished transfers",
     "complete_one": "{{count}} transfer complete",
     "complete_other": "{{count}} transfers complete",
     "failed_one": "{{count}} transfer failed",

@@ -34,7 +34,8 @@ import {
   DEFAULT_DOWNLOAD_CONCURRENCY,
   iteratePipelinedDownloadParts,
 } from "./pipelinedDownload";
-import { isWebRuntime, triggerBrowserBlobDownload } from "../runtime/bridge";
+import { isTauriRuntime, isWebRuntime, triggerBrowserBlobDownload } from "../runtime/bridge";
+import { canTransferManually, refreshNetwork, useAutoDownload } from "./autoDownloadPolicy";
 import { acquireWakeLock, releaseWakeLock } from "@/lib/runtime/wakeLock";
 
 export interface DownloadFileOptions {
@@ -50,6 +51,17 @@ const DOWNLOAD_CHUNK_SIZE = 512 * 1024;
 const WRITE_BATCH_BYTES = 2 * 1024 * 1024;
 const PROGRESS_THROTTLE_MS = 200;
 const PAUSE_POLL_MS = 100;
+
+async function manualDownloadOnline(): Promise<boolean> {
+  const browserOnline = typeof navigator === "undefined" ? undefined : navigator.onLine;
+  if (!isTauriRuntime()) return canTransferManually("unknown", browserOnline);
+  const network = useAutoDownload.getState().network;
+  // FIX: A stale WebKit offline event must not stall a connected native path.
+  if (network === "offline" || network === "unknown") {
+    return canTransferManually(await refreshNetwork(), browserOnline);
+  }
+  return canTransferManually(network, browserOnline);
+}
 
 export function getWriteBatchBytes(): number {
   return WRITE_BATCH_BYTES;
@@ -159,17 +171,23 @@ async function runDownload(job: DownloadJob): Promise<void> {
 
   await acquireWakeLock();
   try {
+    const waitWhilePaused = async (): Promise<boolean> => {
+      while (job.state !== "cancelling") {
+        if (job.state === "paused") {
+          await sleep(PAUSE_POLL_MS);
+        } else {
+          const online = await manualDownloadOnline();
+          if (job.abortController.signal.aborted) return false;
+          if (online && job.state === "running") return true;
+          if (!online) await sleep(500);
+        }
+      }
+      return false;
+    };
     const client = getClient();
-    if (!client.connected) {
+    if (await waitWhilePaused() && !client.connected) {
       await client.connect();
     }
-
-    const waitWhilePaused = async (): Promise<boolean> => {
-      while ((job.state as string) !== "cancelling" && ((job.state as string) === "paused" || (typeof navigator !== "undefined" && !navigator.onLine))) {
-        await sleep(PAUSE_POLL_MS);
-      }
-      return (job.state as string) !== "cancelling";
-    };
 
     for (const seg of job.segments) {
       if ((job.state as string) === "cancelling") break;
@@ -220,6 +238,10 @@ async function runDownload(job: DownloadJob): Promise<void> {
     }
 
     if (job.received <= 0) {
+      throw new Error(i18n.t("messages:download.errors.mediaFailed"));
+    }
+    // FIX: Never publish a truncated file if a stream ends before its known size.
+    if (job.size > 0 && job.received !== job.size) {
       throw new Error(i18n.t("messages:download.errors.mediaFailed"));
     }
 
@@ -584,6 +606,9 @@ export async function downloadFileFromTelegram(
           }
         }
         if (ac.signal.aborted) return;
+        if (totalSize > 0 && received !== totalSize) {
+          throw new Error(i18n.t("messages:download.errors.mediaFailed"));
+        }
         const blob = new Blob(chunks as BlobPart[]);
         triggerBrowserBlobDownload(blob, safeFileName);
         onProgress?.(100);

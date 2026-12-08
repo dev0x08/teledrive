@@ -11,34 +11,10 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { TerminalPinInput } from "@/components/auth/TerminalPin";
 import { useAppLockStore } from "@/stores/appLockStore";
 import { toast } from "sonner";
 
-
-// One native password input keeps iOS numeric keyboard, editing and paste working.
-// Decorative cells never expose the actual digits.
-function PinCells({ value, length, onChange, label, disabled }: {
-  value: string; length: number; onChange: (value: string) => void; label: string; disabled: boolean;
-}) {
-  const [focused, setFocused] = useState(false);
-  return (
-    <div className="relative w-full">
-      <div aria-hidden="true" className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${length}, minmax(0, 1fr))` }}>
-        {Array.from({ length }, (_, i) => (
-          <div key={i} className={`min-w-0 h-11 rounded-lg border flex items-center justify-center text-lg font-bold bg-card ${focused && i === Math.min(value.length, length - 1) ? "border-primary ring-1 ring-primary" : "border-border"}`}>
-            {i < value.length ? "●" : ""}
-          </div>
-        ))}
-      </div>
-      <input aria-label={label} type="password" inputMode="numeric" autoComplete="off"
-        autoCorrect="off" spellCheck={false} value={value} disabled={disabled}
-        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-        onChange={e => onChange(e.target.value.replace(/[^0-9]/g, "").slice(0, length))}
-        className="absolute inset-0 w-full h-full opacity-0 text-base cursor-text"
-      />
-    </div>
-  );
-}
 
 interface ChangePasscodeDialogProps {
   open: boolean;
@@ -128,10 +104,10 @@ export function ChangePasscodeDialog({
 
   return (
     <Dialog open={open} onOpenChange={next=>{if(!next)handleClose();}}>
-      <DialogContent className="rounded-2xl max-w-sm sm:max-w-md p-6 bg-white dark:bg-[#0E1015] border border-slate-200 dark:border-white/10 shadow-2xl">
+      <DialogContent className="td-passcode-dialog max-w-sm p-4 sm:p-5 bg-popover border border-slate-200 dark:border-white/10 shadow-2xl">
         <DialogHeader>
           <div className="flex items-center gap-2.5 mb-1">
-            <div className="h-9 w-9 rounded-full bg-[#E8F0FE] dark:bg-[#0B57D0]/20 text-[#0B57D0] dark:text-[#8ab4f8] flex items-center justify-center shrink-0">
+            <div className="h-9 w-9 rounded-lg border border-border bg-accent text-primary flex items-center justify-center shrink-0">
               <KeyRound className="h-5 w-5" />
             </div>
             <DialogTitle className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
@@ -156,19 +132,14 @@ export function ChangePasscodeDialog({
               <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                 {t("security.dialog.currentPass", "Current Passcode")}
               </label>
-              <Input
-                type="password"
-                inputMode={storedConfig?.passcodeFormat === "pin" ? "numeric" : "text"}
-                maxLength={storedConfig?.passcodeFormat === "pin" ? (storedConfig.pinLength ?? 4) : undefined}
-                autoComplete="off"
-                autoCorrect="off"
-                spellCheck={false}
-                value={currentPass}
-                onChange={(e) => setCurrentPass(e.target.value)}
-                placeholder="••••"
-                required
-                className="h-11 rounded-xl text-sm"
-              />
+              {storedConfig?.passcodeFormat === "pin" ? (
+                <TerminalPinInput value={currentPass} length={storedConfig.pinLength ?? 4} onChange={setCurrentPass}
+                  label={t("security.dialog.currentPass")} disabled={isSubmitting} />
+              ) : (
+                <Input type="password" aria-label={t("security.dialog.currentPass")} autoComplete="off"
+                  autoCorrect="off" autoCapitalize="none" spellCheck={false} value={currentPass} disabled={isSubmitting}
+                  onChange={(event) => setCurrentPass(event.target.value)} required className="td-passphrase h-11" />
+              )}
             </div>
           )}
 
@@ -176,14 +147,14 @@ export function ChangePasscodeDialog({
             <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
               {t("security.dialog.newPass", "New Passcode")}
             </label>
-            {format === "pin" ? <PinCells value={newPass} length={pinLength} onChange={setNewPass} label={t("security.dialog.newPass")} disabled={isSubmitting} /> : <Input type="password" autoComplete="off" value={newPass} onChange={e => setNewPass(e.target.value)} required className="h-11 rounded-xl text-base" />}
+            {format === "pin" ? <TerminalPinInput value={newPass} length={pinLength} onChange={setNewPass} label={t("security.dialog.newPass")} disabled={isSubmitting} /> : <Input type="password" aria-label={t("security.dialog.newPass")} autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} disabled={isSubmitting} value={newPass} onChange={e => setNewPass(e.target.value)} required className="td-passphrase h-11" />}
           </div>
 
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
               {t("security.dialog.confirmPass", "Confirm New Passcode")}
             </label>
-            {format === "pin" ? <PinCells value={confirmPass} length={pinLength} onChange={setConfirmPass} label={t("security.dialog.confirmPass")} disabled={isSubmitting} /> : <Input type="password" autoComplete="off" value={confirmPass} onChange={e => setConfirmPass(e.target.value)} required className="h-11 rounded-xl text-base" />}
+            {format === "pin" ? <TerminalPinInput value={confirmPass} length={pinLength} onChange={setConfirmPass} label={t("security.dialog.confirmPass")} disabled={isSubmitting} /> : <Input type="password" aria-label={t("security.dialog.confirmPass")} autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} disabled={isSubmitting} value={confirmPass} onChange={e => setConfirmPass(e.target.value)} required className="td-passphrase h-11" />}
           </div>
 
           {errorMsg && (

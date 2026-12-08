@@ -60,17 +60,17 @@ export function UnlockEncryptionDialog() {
         if (!next) cancelUnlockPrompt();
       }}
     >
-      <DialogContent className="rounded-2xl sm:rounded-3xl max-w-sm sm:max-w-md p-6 bg-white dark:bg-[#0e1015] border border-slate-200/90 dark:border-white/[0.08] shadow-2xl">
+      <DialogContent className="rounded-2xl sm:rounded-3xl max-w-sm sm:max-w-md p-6 bg-popover border border-slate-200/90 dark:border-white/[0.08] shadow-2xl">
         <DialogHeader>
           <div className="flex items-center gap-2.5 mb-1">
-            <div className="h-9 w-9 rounded-full bg-[#C2E7FF]/60 dark:bg-[#004A77]/40 text-[#0B57D0] dark:text-[#8ab4f8] flex items-center justify-center shrink-0">
+            <div className="h-9 w-9 rounded-full bg-accent/60 dark:bg-accent/40 text-primary flex items-center justify-center shrink-0">
               <Lock className="h-4.5 w-4.5" />
             </div>
             <DialogTitle className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
               {t("encryption.unlockDialog.title", "Unlock Encrypted Files")}
             </DialogTitle>
           </div>
-          <DialogDescription className="text-xs text-[#444746] dark:text-[#C4C7C5]">
+          <DialogDescription className="text-xs text-muted-foreground">
             {t(
               "encryption.unlockDialog.description",
               "Enter your Zero-Knowledge E2EE passphrase to decrypt this file locally on your device."
@@ -86,7 +86,7 @@ export function UnlockEncryptionDialog() {
               onChange={(e) => setPassphrase(e.target.value)}
               placeholder={t("encryption.passphrasePlaceholder", "Enter encryption passphrase")}
               autoFocus
-              className="rounded-xl h-11 pr-10 border-slate-300 dark:border-white/[0.08] bg-white dark:bg-[#060709]"
+              className="rounded-xl h-11 pr-10 border-slate-300 dark:border-white/[0.08] bg-white dark:bg-background"
             />
             <button
               type="button"
@@ -98,7 +98,7 @@ export function UnlockEncryptionDialog() {
             </button>
           </div>
 
-          <label className="flex items-center gap-2 text-xs text-[#444746] dark:text-[#C4C7C5] cursor-pointer select-none">
+          <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
             <input
               type="checkbox"
               checked={remember}
@@ -124,7 +124,7 @@ export function UnlockEncryptionDialog() {
             <Button
               type="submit"
               disabled={submitting || !passphrase.trim()}
-              className="rounded-full bg-[#0b57d0] hover:bg-[#0842a0] text-white cursor-pointer"
+              className="rounded-full bg-[var(--td-action)] hover:bg-[var(--td-action)] text-white cursor-pointer"
             >
               {submitting && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />}
               {t("encryption.unlockButton", "Unlock")}

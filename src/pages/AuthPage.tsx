@@ -1,3 +1,4 @@
+import { TerminalMark } from "@/components/layout/TerminalMark";
 import { useFileStore } from "@/stores/fileStore";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { logger } from "@/lib/logger";
@@ -171,7 +172,7 @@ function ResendFooter({
             type="button"
             disabled={resending || loading}
             onClick={onResend}
-            className="flex items-center gap-1 font-medium text-[#0B57D0] dark:text-[#A8C7FA] hover:underline cursor-pointer transition-colors disabled:opacity-50"
+            className="flex items-center gap-1 font-medium text-primary hover:underline cursor-pointer transition-colors disabled:opacity-50"
           >
             {resending ? (
               <>
@@ -208,7 +209,7 @@ function StepDots({ current }: { current: Step }) {
             i === currentIndex
               ? "w-4.5 h-1 bg-primary dark:bg-primary"
               : i < currentIndex
-              ? "w-1.5 h-1 bg-[#0B57D0]/60 dark:bg-[#A8C7FA]/60"
+              ? "w-1.5 h-1 bg-[var(--td-action)]/60 dark:bg-[#A8C7FA]/60"
               : "w-1.5 h-1 bg-slate-200 dark:bg-white/15"
           )}
         />
@@ -242,7 +243,7 @@ function FormInput({
         className={cn(
           "block text-xs font-semibold tracking-tight transition-colors duration-150 select-none",
           focused
-            ? "text-[#0B57D0] dark:text-[#A8C7FA]"
+            ? "text-primary"
             : "text-foreground/80 dark:text-foreground/70"
         )}
       >
@@ -266,13 +267,13 @@ function FormInput({
             "h-11 sm:h-11.5 px-3.5 rounded-xl text-base sm:text-sm font-normal",
             "border transition-all duration-200 outline-none",
             "bg-white dark:bg-[#18191B]",
-            "text-[#1f1f1f] dark:text-[#E3E3E3]",
+            "text-foreground",
             "placeholder:text-muted-foreground/45 dark:placeholder:text-muted-foreground/40",
             focused
-              ? "border-[#0B57D0] dark:border-[#A8C7FA] ring-2 ring-[#0B57D0]/12 dark:ring-[#A8C7FA]/15"
+              ? "border-[var(--td-action)] dark:border-[#A8C7FA] ring-2 ring-ring/12 dark:ring-[#A8C7FA]/15"
               : "border-slate-200 dark:border-white/[0.08] hover:border-slate-300 dark:hover:border-white/[0.14]",
             props.disabled ? "opacity-60 cursor-not-allowed" : "cursor-text",
-            "focus-visible:ring-0 focus-visible:border-[#0B57D0] dark:focus-visible:border-[#A8C7FA]",
+            "focus-visible:ring-0 focus-visible:border-[var(--td-action)] dark:focus-visible:border-[#A8C7FA]",
             suffix ? "pr-10" : "pr-3.5",
             className
           )}
@@ -340,9 +341,9 @@ function OtpBox({
           text-center font-semibold rounded-xl
           border transition-all duration-200 outline-none
           bg-white dark:bg-[#18191B]
-          text-[#1f1f1f] dark:text-[#E3E3E3]
+          text-foreground
           ${focused
-            ? "border-[#0B57D0] dark:border-[#A8C7FA] shadow-[0_0_0_3px_rgba(11,87,208,0.12)]"
+            ? "border-[var(--td-action)] dark:border-[#A8C7FA] shadow-[0_0_0_3px_rgba(11,87,208,0.12)]"
             : isFilled
             ? "border-sky-500/50 bg-sky-50 dark:bg-sky-950/30 dark:border-sky-400/40"
             : "border-slate-200 dark:border-white/[0.08]"}
@@ -385,9 +386,8 @@ function PrimaryButton({
       onClick={onClick}
       className={`
         w-full min-h-12 rounded-xl text-sm font-semibold
-        bg-[#1677ed] hover:bg-[#1066d4] active:bg-[#105abc]
-        dark:bg-[#398df4] dark:hover:bg-[#287be1] dark:active:bg-[#216bc6]
-        text-white shadow-none
+        bg-primary hover:bg-primary/85 active:bg-primary/75
+        text-primary-foreground shadow-none
         transition-all duration-200
         cursor-pointer
         disabled:opacity-100 disabled:bg-muted disabled:text-muted-foreground disabled:cursor-not-allowed
@@ -1491,7 +1491,7 @@ export default function AuthPage() {
         <div className="flex flex-col items-center gap-3">
           <div className="relative">
             <div className="h-8 w-8 rounded-full border-2 border-slate-200 dark:border-white/10" />
-            <Loader2 className="h-8 w-8 animate-spin text-[#0B57D0] dark:text-[#A8C7FA] absolute inset-0" />
+            <Loader2 className="h-8 w-8 animate-spin text-primary absolute inset-0" />
           </div>
           <span className="text-xs font-medium text-muted-foreground">
             {t("loading")}
@@ -1512,7 +1512,7 @@ export default function AuthPage() {
               size="sm"
               className="h-10 px-3 rounded-xl text-xs font-medium text-muted-foreground bg-card hover:bg-card/80 border border-border/60 flex items-center gap-1.5 cursor-pointer"
             >
-              <Languages className="h-3.5 w-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+              <Languages className="h-3.5 w-3.5 text-primary" />
               <span>
                 {SUPPORTED_LANGUAGES.find(
                   (l) => l.code === (i18n.resolvedLanguage || i18n.language)
@@ -1535,13 +1535,13 @@ export default function AuthPage() {
                   className={cn(
                     "flex items-center justify-between px-2.5 py-1.5 text-xs rounded-lg cursor-pointer transition-colors",
                     isSelected
-                      ? "bg-accent/40 dark:bg-accent/50 text-[#0B57D0] dark:text-[#A8C7FA] font-medium"
+                      ? "bg-accent/40 dark:bg-accent/50 text-primary font-medium"
                       : "text-foreground hover:bg-muted/60"
                   )}
                 >
                   <span>{lang.label}</span>
                   {isSelected && (
-                    <Check className="h-3.5 w-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                    <Check className="h-3.5 w-3.5 text-primary" />
                   )}
                 </DropdownMenuItem>
               );
@@ -1556,12 +1556,8 @@ export default function AuthPage() {
             to="/drive/my-drive"
             className="inline-flex flex-col items-center gap-2 group"
           >
-            <img
-              src="/teledrive.png"
-              alt="TeleDrive"
-              className="size-20 rounded-[24px] bg-card p-3 object-contain shadow-sm border border-border"
-            />
-            <span className="text-[26px] font-bold tracking-tight text-foreground">
+            <TerminalMark className="size-20" />
+            <span className="td-brand-name text-[26px] font-bold text-foreground">
               TeleDrive
             </span>
           </Link>
@@ -1620,7 +1616,7 @@ export default function AuthPage() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <div className="flex min-h-12 items-center rounded-2xl border border-input bg-background focus-within:ring-2 focus-within:ring-[#0B57D0]/40 overflow-hidden">
+                    <div className="flex min-h-12 items-center rounded-2xl border border-input bg-background focus-within:ring-2 focus-within:ring-ring/40 overflow-hidden">
                       <div className="flex shrink-0 items-center gap-2 border-r border-border px-3 text-sm font-semibold" aria-hidden="true">
                         <svg viewBox="0 0 30 20" className="h-5 w-7 rounded-sm shadow-xs" aria-hidden="true">
                           <rect width="30" height="20" fill="#DA251D" />
@@ -1647,7 +1643,7 @@ export default function AuthPage() {
                       />
                     </div>
                     {sanitizePhone(phone).startsWith("+84") && (
-                      <div className="flex items-center gap-1.5 px-1 text-xs text-[#0B57D0] dark:text-[#A8C7FA] font-medium animate-in fade-in duration-150">
+                      <div className="flex items-center gap-1.5 px-1 text-xs text-primary font-medium animate-in fade-in duration-150">
                         <span>{t("phone.willSendCode")}</span>
                         <span className="font-mono font-semibold">
                           {sanitizePhone(phone)}
@@ -1655,7 +1651,7 @@ export default function AuthPage() {
                       </div>
                     )}
                     <div className="flex items-start gap-1.5 px-1 text-[11px] text-muted-foreground leading-tight">
-                      <Info className="h-3.5 w-3.5 text-[#0B57D0] dark:text-[#A8C7FA] shrink-0 mt-0.5" />
+                      <Info className="h-3.5 w-3.5 text-primary shrink-0 mt-0.5" />
                       <span>{t("phone.deliveryTip")}</span>
                     </div>
                   </div>
@@ -1673,7 +1669,7 @@ export default function AuthPage() {
                       i18nKey="phone.terms"
                       components={{
                         terms: (
-                          <span className="text-[#0B57D0] dark:text-[#A8C7FA] cursor-pointer hover:underline" />
+                          <span className="text-primary cursor-pointer hover:underline" />
                         ),
                       }}
                     />
@@ -1696,7 +1692,7 @@ export default function AuthPage() {
                     <div className="p-2.5 bg-white rounded-2xl shadow-xs border border-black/5 dark:border-white/10">
                       {qrLoading || !qrDataUrl ? (
                         <div className="w-[140px] h-[140px] sm:w-[150px] sm:h-[150px] flex flex-col items-center justify-center gap-2">
-                          <Loader2 className="h-6 w-6 animate-spin text-[#0B57D0] dark:text-[#A8C7FA]" />
+                          <Loader2 className="h-6 w-6 animate-spin text-primary" />
                           <span className="text-[11px] font-medium text-muted-foreground">
                             {t("qr.refreshing")}
                           </span>
@@ -1712,7 +1708,7 @@ export default function AuthPage() {
                   </div>
 
                   <div className="flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground">
-                    <Smartphone className="h-3.5 w-3.5 text-[#0B57D0] dark:text-[#A8C7FA] shrink-0" />
+                    <Smartphone className="h-3.5 w-3.5 text-primary shrink-0" />
                     <span>{t("qr.scanInstruction")}</span>
                   </div>
 
@@ -1784,7 +1780,7 @@ export default function AuthPage() {
                           onClick={() => {
                             if (!loading) setStep("phone");
                           }}
-                          className="font-semibold text-foreground hover:text-[#0B57D0] dark:hover:text-[#A8C7FA] transition-colors underline-offset-2 hover:underline cursor-pointer"
+                          className="font-semibold text-foreground hover:text-primary dark:hover:text-primary transition-colors underline-offset-2 hover:underline cursor-pointer"
                         />
                       ),
                     }}
@@ -2063,7 +2059,7 @@ export default function AuthPage() {
                         setEmailCode("");
                         setError(null);
                       }}
-                      className="text-[11px] font-medium text-[#0B57D0] dark:text-[#A8C7FA] hover:underline cursor-pointer"
+                      className="text-[11px] font-medium text-primary hover:underline cursor-pointer"
                     >
                       {t("emailSetup.changeEmail")}
                     </button>

@@ -4,6 +4,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import "./i18n";
 import App from "./App";
+import "@fontsource-variable/geist";
 import "./index.css";
 import { initVault } from "./lib/secure/vault";
 import { ErrorBoundary } from "./components/ErrorBoundary";

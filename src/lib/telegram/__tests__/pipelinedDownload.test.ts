@@ -20,6 +20,15 @@ function makeFakeDocMedia(size: number, dcId = 2): Api.MessageMediaDocument {
 }
 
 describe("iteratePipelinedDownloadParts", () => {
+  it("checks the network gate before the sequential fallback requests bytes", async () => {
+    const fetch = vi.fn();
+    const client = { async *iterDownload() { fetch(); yield new Uint8Array([1]); } };
+    const parts = iteratePipelinedDownloadParts({
+      client, media: {}, waitWhilePaused: async () => false,
+    });
+    await expect(parts.next()).resolves.toMatchObject({ done: true });
+    expect(fetch).not.toHaveBeenCalled();
+  });
   it("rejects an early EOF for a document of known size", async () => {
     const size = 1024 * 1024;
     const client = {

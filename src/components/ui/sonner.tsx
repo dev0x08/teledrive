@@ -28,7 +28,7 @@ export const Toaster = ({ ...props }: ToasterProps) => {
           </div>
         ),
         info: (
-          <div className="flex items-center justify-center h-8 w-8 rounded-full bg-blue-50 dark:bg-blue-950/70 border border-blue-200/80 dark:border-blue-800/80 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0 shadow-xs">
+          <div className="flex items-center justify-center h-8 w-8 rounded-full bg-blue-50 dark:bg-blue-950/70 border border-blue-200/80 dark:border-blue-800/80 text-primary shrink-0 shadow-xs">
             <Info className="h-4 w-4 stroke-[2.5]" />
           </div>
         ),
@@ -43,7 +43,7 @@ export const Toaster = ({ ...props }: ToasterProps) => {
           </div>
         ),
         loading: (
-          <div className="flex items-center justify-center h-8 w-8 rounded-full bg-blue-50 dark:bg-blue-950/70 border border-blue-200/80 dark:border-blue-800/80 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0 shadow-xs">
+          <div className="flex items-center justify-center h-8 w-8 rounded-full bg-blue-50 dark:bg-blue-950/70 border border-blue-200/80 dark:border-blue-800/80 text-primary shrink-0 shadow-xs">
             <Loader2 className="h-4 w-4 animate-spin stroke-[2.5]" />
           </div>
         ),

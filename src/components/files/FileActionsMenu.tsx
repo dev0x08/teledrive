@@ -73,17 +73,17 @@ export const FileActionsMenu = React.memo(function FileActionsMenu({
           size="icon"
           aria-label={t("menu.moreActions", "More actions")}
           className={cn(
-            "h-7.5 w-7.5 sm:h-8 sm:w-8 rounded-full shrink-0 hover:bg-[#e9eef6] dark:hover:bg-[#1f2124] data-[state=open]:bg-[#c2e7ff]/60 dark:data-[state=open]:bg-[#004a77]/60 cursor-pointer transition-colors",
+            "h-7.5 w-7.5 sm:h-8 sm:w-8 rounded-full shrink-0 hover:bg-[#e9eef6] dark:hover:bg-muted data-[state=open]:bg-accent/60 dark:data-[state=open]:bg-accent/60 cursor-pointer transition-colors",
             triggerClassName
           )}
           onClick={(e) => e.stopPropagation()} // Prevent trigger select/click row
         >
-          <MoreVertical className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#444746] dark:text-[#c4c7c5]" />
+          <MoreVertical className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
-        className="w-52 rounded-2xl p-1.5 bg-white dark:bg-[#141518] border border-slate-200/80 dark:border-white/[0.06] shadow-xl ring-0 z-50"
+        className="w-52 rounded-2xl p-1.5 bg-popover border border-slate-200/80 dark:border-white/[0.06] shadow-xl ring-0 z-50"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Group 1: Retrieve Actions (Preview, Edit & Download) */}
@@ -93,17 +93,17 @@ export const FileActionsMenu = React.memo(function FileActionsMenu({
               <>
                 <DropdownMenuItem
                   onClick={() => onPreview(file)}
-                  className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124]"
+                  className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-foreground hover:bg-muted dark:hover:bg-muted"
                 >
-                  <Eye className="h-4 w-4 text-[#444746] dark:text-[#c4c7c5] shrink-0" strokeWidth={1.75} />
+                  <Eye className="h-4 w-4 text-muted-foreground shrink-0" strokeWidth={1.75} />
                   <span>{t("menu.preview")}</span>
                 </DropdownMenuItem>
                 {onEdit && isEditableFile(file) && (
                   <DropdownMenuItem
                     onClick={() => onEdit(file)}
-                    className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124]"
+                    className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-foreground hover:bg-muted dark:hover:bg-muted"
                   >
-                    <Pencil className="h-4 w-4 text-[#444746] dark:text-[#c4c7c5] shrink-0" strokeWidth={1.75} />
+                    <Pencil className="h-4 w-4 text-muted-foreground shrink-0" strokeWidth={1.75} />
                     <span>{t("menu.edit")}</span>
                   </DropdownMenuItem>
                 )}
@@ -111,20 +111,20 @@ export const FileActionsMenu = React.memo(function FileActionsMenu({
             )}
             <DropdownMenuItem
               onClick={() => onDownload(file)}
-              className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124]"
+              className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-foreground hover:bg-muted dark:hover:bg-muted"
             >
-              <Download className="h-4 w-4 text-[#444746] dark:text-[#c4c7c5] shrink-0" strokeWidth={1.75} />
+              <Download className="h-4 w-4 text-muted-foreground shrink-0" strokeWidth={1.75} />
               <span>{isDirectory ? t("menu.downloadAsZip", "Download as ZIP") : t("menu.download")}</span>
             </DropdownMenuItem>
             {!isDirectory && onOfflineToggle && (
               <DropdownMenuItem
                 onClick={() => onOfflineToggle(file)}
-                className="flex items-center justify-between px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124]"
+                className="flex items-center justify-between px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-foreground hover:bg-muted dark:hover:bg-muted"
               >
                 <div className="flex items-center gap-2.5">
                   <CheckCircle className={cn(
                     "h-4 w-4 shrink-0 transition-colors",
-                    file.offline ? "text-emerald-500 fill-emerald-500/20" : "text-[#444746] dark:text-[#c4c7c5]"
+                    file.offline ? "text-emerald-500 fill-emerald-500/20" : "text-muted-foreground"
                   )} strokeWidth={1.75} />
                   <span>{t("menu.availableOffline")}</span>
                 </div>
@@ -140,30 +140,30 @@ export const FileActionsMenu = React.memo(function FileActionsMenu({
           <>
             <DropdownMenuItem
               onClick={() => onRename(file)}
-              className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124]"
+              className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-foreground hover:bg-muted dark:hover:bg-muted"
             >
-              <Edit2 className="h-4 w-4 text-[#444746] dark:text-[#c4c7c5] shrink-0" strokeWidth={1.75} />
+              <Edit2 className="h-4 w-4 text-muted-foreground shrink-0" strokeWidth={1.75} />
               <span>{t("menu.rename")}</span>
             </DropdownMenuItem>
             {onMoveTo && (
               <DropdownMenuItem
                 onClick={() => onMoveTo(file)}
-                className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124]"
+                className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-foreground hover:bg-muted dark:hover:bg-muted"
               >
-                <FolderInput className="h-4 w-4 text-[#444746] dark:text-[#c4c7c5] shrink-0" strokeWidth={1.75} />
+                <FolderInput className="h-4 w-4 text-muted-foreground shrink-0" strokeWidth={1.75} />
                 <span>{t("menu.moveTo")}</span>
               </DropdownMenuItem>
             )}
             <DropdownMenuItem
               onClick={() => onStarToggle(file)}
-              className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124]"
+              className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-foreground hover:bg-muted dark:hover:bg-muted"
             >
               <Star
                 className={cn(
                   "h-4 w-4 shrink-0 transition-colors",
                   file.starred
                     ? "fill-amber-400 text-amber-400"
-                    : "text-[#444746] dark:text-[#c4c7c5]"
+                    : "text-muted-foreground"
                 )}
                 strokeWidth={1.75}
               />
@@ -172,9 +172,9 @@ export const FileActionsMenu = React.memo(function FileActionsMenu({
             {onGetInfo && (
               <DropdownMenuItem
                 onClick={() => onGetInfo(file)}
-                className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124]"
+                className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-foreground hover:bg-muted dark:hover:bg-muted"
               >
-                <Info className="h-4 w-4 text-[#444746] dark:text-[#c4c7c5] shrink-0" strokeWidth={1.75} />
+                <Info className="h-4 w-4 text-muted-foreground shrink-0" strokeWidth={1.75} />
                 <span>{t("menu.getInfo", "Get Info")}</span>
               </DropdownMenuItem>
             )}
@@ -187,9 +187,9 @@ export const FileActionsMenu = React.memo(function FileActionsMenu({
           <>
             <DropdownMenuItem
               onClick={() => onArchive(file)}
-              className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124]"
+              className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-foreground hover:bg-muted dark:hover:bg-muted"
             >
-              <Archive className="h-4 w-4 text-[#444746] dark:text-[#c4c7c5] shrink-0" strokeWidth={1.75} />
+              <Archive className="h-4 w-4 text-muted-foreground shrink-0" strokeWidth={1.75} />
               <span>{t("menu.archive")}</span>
             </DropdownMenuItem>
             <DropdownMenuSeparator className="-mx-1.5 my-1 bg-slate-200/70 dark:bg-white/[0.06]" />
@@ -199,9 +199,9 @@ export const FileActionsMenu = React.memo(function FileActionsMenu({
           <>
             <DropdownMenuItem
               onClick={() => onUnarchive(file)}
-              className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124]"
+              className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-foreground hover:bg-muted dark:hover:bg-muted"
             >
-              <ArchiveRestore className="h-4 w-4 text-[#444746] dark:text-[#c4c7c5] shrink-0" strokeWidth={1.75} />
+              <ArchiveRestore className="h-4 w-4 text-muted-foreground shrink-0" strokeWidth={1.75} />
               <span>{t("menu.unarchive")}</span>
             </DropdownMenuItem>
             <DropdownMenuSeparator className="-mx-1.5 my-1 bg-slate-200/70 dark:bg-white/[0.06]" />
@@ -213,9 +213,9 @@ export const FileActionsMenu = React.memo(function FileActionsMenu({
           <>
             <DropdownMenuItem
               onClick={() => onTrash(file)}
-              className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#1f2124]"
+              className="flex items-center gap-2.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium cursor-pointer rounded-xl text-foreground hover:bg-muted dark:hover:bg-muted"
             >
-              <RotateCcw className="h-4 w-4 text-[#444746] dark:text-[#c4c7c5] shrink-0" strokeWidth={1.75} />
+              <RotateCcw className="h-4 w-4 text-muted-foreground shrink-0" strokeWidth={1.75} />
               <span>{t("menu.restore")}</span>
             </DropdownMenuItem>
             {onDeletePermanently && (

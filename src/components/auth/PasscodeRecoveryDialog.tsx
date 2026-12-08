@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Smartphone,ShieldCheck,KeyRound,ChevronRight,Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { TerminalPinInput } from "./TerminalPin";
 import { Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription,DialogFooter } from "@/components/ui/dialog";
 import type { DelayStatus } from "@/lib/secure/recoveryDelay";
 import { createPasscodeRecovery } from "@/lib/secure/passcodeRecovery";
@@ -40,7 +41,7 @@ export function PasscodeRecoveryDialog({onClose}:{onClose:()=>void}){
  const waiting=async()=>{setCode("");setPassword("");setStep("choose");await loadStatus();};
  const showTime=(ms:number)=>{const sec=Math.ceil(ms/1000);return [Math.floor(sec/3600),Math.floor(sec%3600/60),sec%60].map(n=>String(n).padStart(2,"0")).join(":");};
  return <Dialog open onOpenChange={open=>{if(!open)close();}}>
-  <DialogContent showCloseButton={!busy} onEscapeKeyDown={e=>{if(busy)e.preventDefault();}} onPointerDownOutside={e=>e.preventDefault()} className="max-w-sm rounded-2xl p-4">
+  <DialogContent showCloseButton={!busy} onEscapeKeyDown={e=>{if(busy)e.preventDefault();}} onPointerDownOutside={e=>e.preventDefault()} className="td-passcode-dialog max-w-sm p-4">
    <DialogHeader><DialogTitle className="flex gap-2 items-center text-base"><KeyRound className="size-5 text-primary"/>{h(step==="choose"?"title":step==="pin"?"newPin":step==="password"?"password":"verifyCode")}</DialogTitle><DialogDescription className="text-xs">{h(step==="choose"?"choose":step==="pin"?"pinHint":step==="password"?"passwordHint":"codeHint")}</DialogDescription></DialogHeader>
    {step==="choose"&&<div className="rounded-xl border divide-y overflow-hidden">
     {recovery.deviceAvailable&&<button type="button" disabled={busy} className="flex items-center text-left w-full min-h-[54px] px-3 gap-3" onClick={()=>void run(async()=>{const result=await recovery.device(h("deviceReason"));if(result==="verified")nextPin();else if(result==="waiting")await waiting();else setError(h("failed"));})}><Smartphone className="size-5 text-primary"/><span className="flex-1"><span className="block">{h("device")}</span><span className="block text-xs text-muted-foreground">{h("deviceDelay")}</span></span><ChevronRight className="size-4"/></button>}
@@ -58,8 +59,8 @@ export function PasscodeRecoveryDialog({onClose}:{onClose:()=>void}){
    </form>}
    {step==="pin"&&<form className="space-y-3" onSubmit={e=>{e.preventDefault();void run(async()=>{await recovery.save(pin,confirm);setPin("");setConfirm("");onClose();});}}>
     <div className="grid grid-cols-2 gap-2">{[6,8].map(n=><Button type="button" key={n} variant={pinLength===n?"default":"outline"} disabled={busy} onClick={()=>{setPinLength(n);setPin("");setConfirm("");}}>{t("security.dialog.pinDigits",{count:n})}</Button>)}</div>
-    <Input autoFocus type="password" inputMode="numeric" autoComplete="off" aria-label={h("newPin")} placeholder={h("newPin")} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,"").slice(0,pinLength))} disabled={busy}/>
-    <Input type="password" inputMode="numeric" autoComplete="off" aria-label={h("confirmPin")} placeholder={h("confirmPin")} value={confirm} onChange={e=>setConfirm(e.target.value.replace(/\D/g,"").slice(0,pinLength))} disabled={busy}/>
+    <TerminalPinInput autoFocus value={pin} length={pinLength} onChange={setPin} label={h("newPin")} disabled={busy} />
+    <TerminalPinInput value={confirm} length={pinLength} onChange={setConfirm} label={h("confirmPin")} disabled={busy} />
     <Button type="submit" disabled={busy||pin.length!==pinLength||pin!==confirm} className="w-full min-h-11">{h("save")}</Button>
    </form>}
    {busy&&<div role="status" className="flex items-center justify-center gap-2 text-xs text-muted-foreground"><Loader2 className="size-4 animate-spin"/>{h("working")}</div>}

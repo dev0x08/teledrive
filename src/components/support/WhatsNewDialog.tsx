@@ -61,7 +61,7 @@ const ICON_CONFIG: Record<
   sync: {
     icon: FolderSync,
     containerClass:
-      "bg-blue-500/10 text-[#0B57D0] dark:bg-blue-400/15 dark:text-[#8ab4f8] border border-blue-500/20 dark:border-blue-400/25",
+      "bg-blue-500/10 text-primary dark:bg-blue-400/15 dark:text-primary border border-blue-500/20 dark:border-blue-400/25",
   },
   mobile: {
     icon: Smartphone,
@@ -148,13 +148,13 @@ export default function WhatsNewDialog() {
     <Dialog open={open} onOpenChange={(next) => { if (!next) dismiss(); }}>
       <DialogContent
         showCloseButton={false}
-        className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-[calc(100%-2rem)] max-w-[480px] sm:max-w-[500px] p-0 gap-0 rounded-3xl border border-slate-200/90 dark:border-white/[0.08] bg-white dark:bg-[#0c0d12] shadow-2xl shadow-slate-900/15 dark:shadow-[0_25px_70px_-15px_rgba(0,0,0,0.85)] max-h-[86dvh] sm:max-h-[84vh] flex flex-col overflow-hidden data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 duration-200 ease-out"
+        className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-[calc(100%-2rem)] max-w-[480px] sm:max-w-[500px] p-0 gap-0 rounded-3xl border border-slate-200/90 dark:border-white/[0.08] bg-popover shadow-2xl shadow-slate-900/15 dark:shadow-[0_25px_70px_-15px_rgba(0,0,0,0.85)] max-h-[86dvh] sm:max-h-[84vh] flex flex-col overflow-hidden data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 duration-200 ease-out"
       >
         {/* ── Header ── */}
-        <div className="relative px-5 pt-5 pb-4 sm:px-6 sm:pt-6 sm:pb-4.5 border-b border-slate-100 dark:border-white/[0.06] bg-gradient-to-b from-blue-500/[0.04] via-blue-500/[0.01] to-transparent shrink-0">
+        <div className="relative px-5 pt-5 pb-4 sm:px-6 sm:pt-6 sm:pb-4.5 border-b border-slate-100 dark:border-white/[0.06] bg-gradient-to-b from-primary/10 via-primary/5 to-transparent shrink-0">
           <div className="relative flex items-start justify-between gap-3">
             <div className="flex items-start gap-3 min-w-0 flex-1">
-              <div className="h-10 w-10 rounded-2xl bg-gradient-to-tr from-[#0B57D0] via-[#1a73e8] to-sky-400 flex items-center justify-center shadow-md shadow-blue-500/20 shrink-0 mt-0.5">
+              <div className="h-10 w-10 rounded-2xl bg-[var(--td-action)] flex items-center justify-center shadow-md shadow-primary/20 shrink-0 mt-0.5">
                 <Sparkles className="h-5 w-5 text-white stroke-[2]" />
               </div>
               <div className="space-y-0.5 min-w-0 flex-1">
@@ -163,8 +163,8 @@ export default function WhatsNewDialog() {
                     {t("whatsNew.title")}
                   </DialogTitle>
                   {version && (
-                    <span className="inline-flex items-center gap-1.5 bg-blue-500/10 dark:bg-blue-400/15 text-[#0B57D0] dark:text-[#8ab4f8] border border-blue-500/20 dark:border-blue-400/25 font-mono text-[11px] px-2.5 py-0.5 rounded-full font-semibold tracking-wide shrink-0">
-                      <span className="h-1.5 w-1.5 rounded-full bg-blue-500 dark:bg-blue-400 animate-pulse" />
+                    <span className="inline-flex items-center gap-1.5 bg-accent text-accent-foreground border border-border font-mono text-[11px] px-2.5 py-0.5 rounded-full font-semibold tracking-wide shrink-0">
+                      <span className="h-1.5 w-1.5 rounded-full bg-primary" />
                       {t("whatsNew.badge", { version })}
                     </span>
                   )}
@@ -231,7 +231,7 @@ export default function WhatsNewDialog() {
 
           <Button
             onClick={dismiss}
-            className="w-full sm:flex-1 h-10 rounded-xl text-xs sm:text-[13px] font-semibold bg-[#0B57D0] hover:bg-[#0842A0] dark:bg-blue-600 dark:hover:bg-blue-500 text-white shadow-xs active:scale-[0.98] transition-all cursor-pointer border border-blue-400/20"
+            className="w-full sm:flex-1 h-10 rounded-xl text-xs sm:text-[13px] font-semibold bg-primary hover:bg-primary/85 text-primary-foreground shadow-xs active:scale-[0.98] transition-all cursor-pointer border border-primary/20"
           >
             {t("whatsNew.close")}
           </Button>

@@ -1488,7 +1488,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
         messageId: newMessage.id,
         size: bytes.length,
         uploadedAt: Date.now(),
-        hash: newHash,
+        hash: newHash ?? undefined,
         offline: false,
         thumbnailUrl: undefined,
         segments: newSegments,
@@ -1771,7 +1771,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
                       className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
                         mdViewMode === "preview"
                           ? "bg-white dark:bg-[#1f2124] text-blue-600 dark:text-blue-400 shadow-xs"
-                          : "text-[#444746] dark:text-[#8e918f] hover:text-black dark:hover:text-white"
+                          : "text-muted-foreground hover:text-black dark:hover:text-white"
                       }`}
                     >
                       <Eye className="h-3 w-3" />
@@ -1782,7 +1782,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
                       className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
                         mdViewMode === "source"
                           ? "bg-white dark:bg-[#1f2124] text-blue-600 dark:text-blue-400 shadow-xs"
-                          : "text-[#444746] dark:text-[#8e918f] hover:text-black dark:hover:text-white"
+                          : "text-muted-foreground hover:text-black dark:hover:text-white"
                       }`}
                     >
                       <Code className="h-3 w-3" />
@@ -1801,7 +1801,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
                       className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
                         htmlViewMode === "preview"
                           ? "bg-white dark:bg-[#1f2124] text-blue-600 dark:text-blue-400 shadow-xs"
-                          : "text-[#444746] dark:text-[#8e918f] hover:text-black dark:hover:text-white"
+                          : "text-muted-foreground hover:text-black dark:hover:text-white"
                       }`}
                     >
                       <Eye className="h-3 w-3" />
@@ -1812,7 +1812,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
                       className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
                         htmlViewMode === "source"
                           ? "bg-white dark:bg-[#1f2124] text-blue-600 dark:text-blue-400 shadow-xs"
-                          : "text-[#444746] dark:text-[#8e918f] hover:text-black dark:hover:text-white"
+                          : "text-muted-foreground hover:text-black dark:hover:text-white"
                       }`}
                     >
                       <Code className="h-3 w-3" />
@@ -1831,7 +1831,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
                       className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
                         csvViewMode === "table"
                           ? "bg-white dark:bg-[#1f2124] text-emerald-600 dark:text-emerald-400 shadow-xs"
-                          : "text-[#444746] dark:text-[#8e918f] hover:text-black dark:hover:text-white"
+                          : "text-muted-foreground hover:text-black dark:hover:text-white"
                       }`}
                     >
                       <FileSpreadsheet className="h-3 w-3" />
@@ -1842,7 +1842,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
                       className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
                         csvViewMode === "source"
                           ? "bg-white dark:bg-[#1f2124] text-emerald-600 dark:text-emerald-400 shadow-xs"
-                          : "text-[#444746] dark:text-[#8e918f] hover:text-black dark:hover:text-white"
+                          : "text-muted-foreground hover:text-black dark:hover:text-white"
                       }`}
                     >
                       <Code className="h-3 w-3" />
@@ -1861,7 +1861,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
                       className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
                         svgViewMode === "image"
                           ? "bg-white dark:bg-[#1f2124] text-purple-600 dark:text-purple-400 shadow-xs"
-                          : "text-[#444746] dark:text-[#8e918f]"
+                          : "text-muted-foreground"
                       }`}
                     >
                       <ImageIcon className="h-3 w-3" />
@@ -1872,7 +1872,7 @@ export function FilePreviewModal({ file, initialEditMode = false, readOnly = fal
                       className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
                         svgViewMode === "code"
                           ? "bg-white dark:bg-[#1f2124] text-purple-600 dark:text-purple-400 shadow-xs"
-                          : "text-[#444746] dark:text-[#8e918f]"
+                          : "text-muted-foreground"
                       }`}
                     >
                       <Code className="h-3 w-3" />

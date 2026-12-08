@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   writeDownloadChunkMock,
@@ -33,7 +33,15 @@ vi.mock("../client", () => ({
   }),
 }));
 
-import { downloadFilePrefixToBuffer, streamFileToLocalPath } from "../downloader";
+vi.mock("@tauri-apps/plugin-dialog", () => ({ save: async () => "/tmp/download.bin" }));
+
+import { downloadFileFromTelegram, downloadFilePrefixToBuffer, streamFileToLocalPath } from "../downloader";
+import { useAutoDownload } from "../autoDownloadPolicy";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  useAutoDownload.setState({ network: "unknown" });
+});
 
 beforeEach(() => {
   writeDownloadChunkMock.mockReset().mockResolvedValue(undefined);
@@ -46,6 +54,16 @@ beforeEach(() => {
       media: { document: { size: 6 } },
     },
   ]);
+});
+
+it.each(["wifi", "cellular"] as const)("continues a manual native download on %s despite a stale WebKit offline flag", async (network) => {
+  vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+  vi.stubGlobal("navigator", { onLine: false });
+  useAutoDownload.setState({ network });
+  iterDownloadMock.mockImplementationOnce(async function* () { yield new Uint8Array([1, 2, 3, 4, 5, 6]); });
+
+  await downloadFileFromTelegram("-100123", 42, "download.bin");
+  await vi.waitFor(() => expect(finalizeDownloadFileMock).toHaveBeenCalledWith("/tmp/download.bin", expect.any(String)));
 });
 
 describe("streamFileToLocalPath", () => {

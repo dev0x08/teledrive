@@ -1,3 +1,4 @@
+import { TerminalMark } from "@/components/layout/TerminalMark";
 import SmartToolsSection from "@/components/settings/SmartToolsSection";
 import LibraryBackupSection from "@/components/settings/LibraryBackupSection";
 import SecurityHistorySection from "@/components/settings/SecurityHistorySection";
@@ -8,7 +9,6 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, ChevronRight, Smartphone, HardDrive, Database, Info, Shield, Lock } from "lucide-react";
-import { useIsMobile } from "@/hooks/useIsMobile";
 import { Button } from "@/components/ui/button";
 import TelegramAccountSection from "@/components/settings/TelegramAccountSection";
 import StorageSection from "@/components/settings/StorageSection";
@@ -25,7 +25,6 @@ type SectionType = "libraryBackup" | "smart" | "history" | "vault" | "account" |
 export default function SettingsPage() {
   const { t,i18n } = useTranslation("settings");
   const navigate = useNavigate();
-  const isMobile = useIsMobile();
   const [params]=useSearchParams();
 
   // Default active section is Telegram Account
@@ -165,13 +164,13 @@ export default function SettingsPage() {
   return (
     <div className="td-settings flex flex-col h-[100dvh] overflow-hidden select-none">
       {/* Topbar Settings Header */}
-      <header className="td-topbar flex items-center gap-3 px-4 md:px-6 h-[calc(3.5rem+var(--safe-area-top,0px))] md:h-16 pt-[var(--safe-area-top,0px)] md:pt-0 shrink-0 bg-background border-b md:border-b-0 border-slate-200/60 dark:border-white/[0.04]">
+      <header className="td-topbar flex items-center gap-3 px-4 h-[calc(3.5rem+var(--safe-area-top,0px))] pt-[var(--safe-area-top,0px)] shrink-0">
         <Button
           variant="ghost"
           size="icon"
-          className="rounded-full h-10 w-10 hover:bg-accent dark:hover:bg-[#1f2124] text-[#444746] dark:text-[#C4C7C5] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] cursor-pointer transition-colors"
+          className="rounded-full h-10 w-10 hover:bg-accent dark:hover:bg-muted text-muted-foreground hover:text-foreground dark:hover:text-foreground cursor-pointer transition-colors"
           onClick={() => {
-            if (isMobile && mobileShowContent) {
+            if (mobileShowContent) {
               setMobileShowContent(false);
             } else {
               navigate("/drive/my-drive");
@@ -182,9 +181,9 @@ export default function SettingsPage() {
           <ArrowLeft className="h-5 w-5" />
         </Button>
         <div className="flex items-center gap-2.5">
-          <img src="/teledrive.png" alt="TeleDrive" className="h-7 w-7 object-contain" />
-          <h2 className="text-lg font-semibold tracking-tight text-[#1F1F1F] dark:text-[#E3E3E3]">
-            {isMobile && mobileShowContent
+          <TerminalMark className="size-7" />
+          <h2 className="text-lg font-semibold tracking-tight text-foreground">
+            {mobileShowContent
               ? sections.find((s) => s.id === activeSection)?.label ?? t("page.title")
               : t("page.title")}
           </h2>
@@ -193,36 +192,30 @@ export default function SettingsPage() {
 
       {/* Main settings body */}
       <div className="flex-1 flex overflow-hidden">
-        {/* Desktop Split View: Nav List */}
-        {(!isMobile || !mobileShowContent) && (
-          <aside className="w-full md:w-64 shrink-0 overflow-y-auto px-3 py-2 pb-[max(var(--safe-area-bottom,1.5rem),1.5rem)] md:pb-2 flex flex-col">
-            <div className={isMobile ? "rounded-2xl border border-border bg-card divide-y divide-border overflow-hidden mt-2" : "space-y-1"}>
+        {/* Settings navigation */}
+        {!mobileShowContent && (
+          <aside className="td-surface w-full overflow-y-auto px-3 py-2 pb-[max(var(--safe-area-bottom,1.5rem),1.5rem)]">
+            <div className="td-panel max-w-2xl mx-auto divide-y divide-border overflow-hidden mt-2">
               {sections.map((sec) => {
                 const Icon = sec.icon;
-                const isSelected = activeSection === sec.id;
                 return (
                   <button
                     key={sec.id}
                     type="button"
-                    aria-current={!isMobile && isSelected ? "page" : undefined}
-                    onClick={() => (isMobile ? handleMobileSelect(sec.id) : setActiveSection(sec.id))}
-                    className={`w-full flex items-center justify-between gap-3.5 px-4 min-h-14 md:min-h-10 rounded-none md:rounded-xl text-sm font-medium transition-colors text-left cursor-pointer ${
-                      isSelected && !isMobile
-                        ? "bg-accent dark:bg-accent/60 text-accent-foreground dark:text-accent-foreground font-semibold"
-                        : "text-[#444746] dark:text-[#C4C7C5] hover:bg-accent dark:hover:bg-white/[0.04] active:bg-accent dark:active:bg-white/[0.06] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]"
-                    }`}
+                    onClick={() => handleMobileSelect(sec.id)}
+                    className="w-full flex items-center justify-between gap-3.5 px-4 min-h-14 text-sm font-medium text-left text-foreground hover:bg-accent active:bg-accent transition-colors"
                   >
                     <div className="flex items-center gap-3.5 min-w-0">
                       <span className="size-9 rounded-xl bg-accent text-accent-foreground flex items-center justify-center shrink-0"><Icon className="size-5"/></span>
                       <span className="min-w-0 break-words">{sec.label}</span>
                     </div>
-                    <ChevronRight className="h-4 w-4 text-[#747775]/60 dark:text-[#9aa0a6]/60 shrink-0 md:hidden" />
+                    <ChevronRight className="h-4 w-4 text-muted-foreground/60 dark:text-muted-foreground/60 shrink-0" />
                   </button>
                 );
               })}
             </div>
-            <div className="mt-3 rounded-2xl border border-border bg-card shrink-0">
-              <button type="button" onClick={() => setLogoutDialogOpen(true)} className="w-full flex items-center gap-3.5 px-4 min-h-14 md:min-h-10 rounded-2xl text-sm font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/20 transition-colors text-left">
+            <div className="td-panel mt-3 max-w-2xl mx-auto">
+              <button type="button" onClick={() => setLogoutDialogOpen(true)} className="w-full flex items-center gap-3.5 px-4 min-h-14 rounded-xl text-sm font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/20 transition-colors text-left">
                 <LogOut className="h-5 w-5 shrink-0" />
                 {t("logout.button")}
               </button>
@@ -231,9 +224,9 @@ export default function SettingsPage() {
         )}
 
         {/* Settings Panel Content Area */}
-        {(!isMobile || mobileShowContent) && (
-          <div className="td-surface flex-1 overflow-hidden md:mr-3 md:mb-3 md:rounded-2xl bg-surface dark:bg-surface border-0 md:border md:border-slate-200/60 md:dark:border-white/[0.04] shadow-xs flex flex-col">
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8 pb-[max(var(--safe-area-bottom,1.5rem),1.5rem)] md:pb-8">
+        {mobileShowContent && (
+          <div className="td-surface flex-1 overflow-hidden flex flex-col">
+            <div className="flex-1 overflow-y-auto p-4 sm:px-6 pb-[max(var(--safe-area-bottom,1.5rem),1.5rem)]">
               <div key={activeSection} className="max-w-3xl mx-auto">
                 <ActiveComponent />
               </div>

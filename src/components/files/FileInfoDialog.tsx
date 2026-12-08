@@ -67,10 +67,10 @@ export function FileInfoDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md rounded-2xl p-6 bg-white dark:bg-[#141518] border border-slate-200/80 dark:border-white/[0.08]">
+      <DialogContent className="sm:max-w-md rounded-2xl p-6 bg-popover border border-slate-200/80 dark:border-white/[0.08]">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-3 text-base font-semibold text-[#1f1f1f] dark:text-[#e3e3e3] pr-6">
-            <div className="h-10 w-10 rounded-xl bg-[#f0f4f9] dark:bg-[#1e2024] flex items-center justify-center shrink-0">
+          <DialogTitle className="flex items-center gap-3 text-base font-semibold text-foreground pr-6">
+            <div className="h-10 w-10 rounded-xl bg-muted dark:bg-[#1e2024] flex items-center justify-center shrink-0">
               {stats.isDirectory ? (
                 <FolderIcon className="h-6 w-6" />
               ) : (
@@ -107,24 +107,24 @@ export function FileInfoDialog({
           </div>
 
           {/* Core Metadata Grid */}
-          <dl className="divide-y divide-slate-100 dark:divide-white/[0.06] rounded-xl border border-slate-200/70 dark:border-white/[0.06] bg-[#f8fafc] dark:bg-[#0c0d0f] px-3.5 text-xs">
+          <dl className="divide-y divide-slate-100 dark:divide-white/[0.06] rounded-xl border border-slate-200/70 dark:border-white/[0.06] bg-[#f8fafc] dark:bg-background px-3.5 text-xs">
             <div className="py-2.5 flex items-center justify-between gap-3">
-              <dt className="flex items-center gap-2 text-[#747775] dark:text-[#8e918f] shrink-0">
+              <dt className="flex items-center gap-2 text-muted-foreground shrink-0">
                 <HardDrive className="h-3.5 w-3.5" />
                 <span>{stats.isDirectory ? t("info.totalSize", "Total size") : t("info.size", "Size")}</span>
               </dt>
-              <dd className="font-semibold text-[#1f1f1f] dark:text-[#e3e3e3] text-right">
+              <dd className="font-semibold text-foreground text-right">
                 {formatBytes(stats.totalBytes)}
               </dd>
             </div>
 
             {stats.isDirectory && (
               <div className="py-2.5 flex items-center justify-between gap-3">
-                <dt className="flex items-center gap-2 text-[#747775] dark:text-[#8e918f] shrink-0">
+                <dt className="flex items-center gap-2 text-muted-foreground shrink-0">
                   <Folder className="h-3.5 w-3.5" />
                   <span>{t("info.contents", "Contents")}</span>
                 </dt>
-                <dd className="font-medium text-[#1f1f1f] dark:text-[#e3e3e3] text-right">
+                <dd className="font-medium text-foreground text-right">
                   {t("info.contentsSummary", {
                     files: stats.fileCount,
                     folders: stats.folderCount,
@@ -135,31 +135,31 @@ export function FileInfoDialog({
             )}
 
             <div className="py-2.5 flex items-center justify-between gap-3">
-              <dt className="flex items-center gap-2 text-[#747775] dark:text-[#8e918f] shrink-0">
+              <dt className="flex items-center gap-2 text-muted-foreground shrink-0">
                 <FileText className="h-3.5 w-3.5" />
                 <span>{t("info.type", "Type")}</span>
               </dt>
-              <dd className="font-mono text-[11px] text-[#444746] dark:text-[#c4c7c5] truncate max-w-[220px]" title={file.mime}>
+              <dd className="font-mono text-[11px] text-muted-foreground truncate max-w-[220px]" title={file.mime}>
                 {stats.isDirectory ? t("info.folder", "Folder") : file.mime || "application/octet-stream"}
               </dd>
             </div>
 
             <div className="py-2.5 flex items-center justify-between gap-3">
-              <dt className="flex items-center gap-2 text-[#747775] dark:text-[#8e918f] shrink-0">
+              <dt className="flex items-center gap-2 text-muted-foreground shrink-0">
                 <MapPin className="h-3.5 w-3.5" />
                 <span>{t("info.location", "Location")}</span>
               </dt>
-              <dd className="font-mono text-[11px] text-[#444746] dark:text-[#c4c7c5] truncate max-w-[220px]" title={stats.fullPath}>
+              <dd className="font-mono text-[11px] text-muted-foreground truncate max-w-[220px]" title={stats.fullPath}>
                 {file.folderPath || "/"}
               </dd>
             </div>
 
             <div className="py-2.5 flex items-center justify-between gap-3">
-              <dt className="flex items-center gap-2 text-[#747775] dark:text-[#8e918f] shrink-0">
+              <dt className="flex items-center gap-2 text-muted-foreground shrink-0">
                 <Clock className="h-3.5 w-3.5" />
                 <span>{t("info.modified", "Last modified")}</span>
               </dt>
-              <dd className="font-medium text-[#444746] dark:text-[#c4c7c5] text-right">
+              <dd className="font-medium text-muted-foreground text-right">
                 {formatDateTime(stats.lastModifiedAt)}
               </dd>
             </div>
@@ -168,7 +168,7 @@ export function FileInfoDialog({
           {/* Storage Breakdown Bar for Folders */}
           {stats.isDirectory && stats.breakdown.length > 0 && (
             <div className="space-y-2.5 pt-1">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#747775] dark:text-[#8e918f] block">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block">
                 {t("info.breakdown", "Storage Breakdown")}
               </span>
               <div
@@ -187,14 +187,14 @@ export function FileInfoDialog({
               <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
                 {stats.breakdown.map((seg) => (
                   <div key={seg.category} className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 text-[#444746] dark:text-[#c4c7c5] truncate">
+                    <span className="flex items-center gap-1.5 text-muted-foreground truncate">
                       <span
                         className={`h-2 w-2 rounded-full shrink-0 ${CATEGORY_COLORS[seg.category] ?? "bg-slate-400"}`}
                       />
                       <span className="truncate">{seg.category}</span>
-                      <span className="text-[10px] text-[#747775] dark:text-[#8e918f]">({seg.count})</span>
+                      <span className="text-[10px] text-muted-foreground">({seg.count})</span>
                     </span>
-                    <span className="font-medium text-[#1f1f1f] dark:text-[#e3e3e3] shrink-0">
+                    <span className="font-medium text-foreground shrink-0">
                       {formatBytes(seg.bytes)}
                     </span>
                   </div>

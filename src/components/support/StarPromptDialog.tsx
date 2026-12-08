@@ -127,7 +127,7 @@ export default function StarPromptDialog() {
         <div className="flex flex-col gap-2 px-5 pb-5 sm:px-6 sm:pb-6 shrink-0">
           <Button
             onClick={handleStar}
-            className="w-full h-9.5 rounded-xl text-xs sm:text-[13px] font-semibold bg-[#0B57D0] hover:bg-[#0842A0] dark:bg-blue-600 dark:hover:bg-blue-500 text-white shadow-xs active:scale-[0.98] transition-all cursor-pointer border border-blue-400/20"
+            className="w-full h-9.5 rounded-xl text-xs sm:text-[13px] font-semibold bg-[var(--td-action)] hover:bg-[var(--td-action)] dark:bg-blue-600 dark:hover:bg-blue-500 text-white shadow-xs active:scale-[0.98] transition-all cursor-pointer border border-blue-400/20"
           >
             <Star className="h-3.5 w-3.5 mr-1.5 fill-current text-amber-300" />
             {t("starPrompt.starButton")}

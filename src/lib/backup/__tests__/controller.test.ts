@@ -32,6 +32,11 @@ beforeEach(() => {
 });
 
 describe("backup controller", () => {
+  it("passes an already-aborted caller signal through to the runner", async () => {
+    const signal = AbortSignal.abort();
+    runBackupMock.mockImplementation(async (options) => result({ status: options.signal?.aborted ? "cancelled" : "success" }));
+    await expect(startBackup({ triggeredBy: "manual", signal })).resolves.toMatchObject({ status: "cancelled" });
+  });
   it("collapses concurrent starts into one runner invocation", async () => {
     let resolve!: (value: BackupRunResult) => void;
     runBackupMock.mockImplementation(

@@ -9,14 +9,15 @@ workflows:
       vars:
         CI: "true"
         IPHONEOS_DEPLOYMENT_TARGET: "15.0"
-    cache:
+    cache: &ios-cache
       cache_paths:
         - $HOME/.npm
         - $HOME/.cargo/registry
         - $HOME/.cargo/git
         - src-tauri/target
     scripts:
-      - name: Prepare iOS toolchain
+      - &ios-toolchain
+        name: Prepare iOS toolchain
         script: |
           set -euo pipefail
           xcodebuild -version
@@ -30,12 +31,14 @@ workflows:
           rustup default stable
           rustup target add aarch64-apple-ios
           command -v xcodegen >/dev/null || brew install xcodegen
-      - name: Install frontend dependencies and build
+      - &ios-frontend
+        name: Install frontend dependencies and build
         script: |
           set -euo pipefail
           npm ci
           npm run build
-      - name: Run frontend regression tests
+      - &ios-tests
+        name: Run frontend regression tests
         script: |
           set -euo pipefail
           npm test
@@ -55,3 +58,40 @@ workflows:
           bash scripts/build-ios-esign.sh
     artifacts:
       - release-dist/ios/TeleDrive-v*-ESign.zip
+      - release-dist/ios/TeleDrive-v*-unsigned.ipa
+
+
+  ios-signed:
+    name: TeleDrive iOS - Signed IPA for registered devices
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    environment:
+      xcode: latest
+      node: 22
+      ios_signing:
+        distribution_type: ad_hoc
+        bundle_identifier: com.teledrive.app
+      vars:
+        CI: "true"
+        IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+    cache: *ios-cache
+    scripts:
+      - *ios-toolchain
+      - *ios-frontend
+      - *ios-tests
+      - name: Generate iOS project and apply Codemagic signing
+        script: |
+          set -euo pipefail
+          npm run tauri ios init -- --ci --skip-targets-install
+          git restore --source=HEAD -- src-tauri/gen/apple/project.yml
+          # The shared project disables signing for the unsigned workflow.
+          sed -i '' -E '/^[[:space:]]*CODE_SIGN(ING_ALLOWED|ING_REQUIRED|_IDENTITY):/d' src-tauri/gen/apple/project.yml
+          xcodegen generate --spec src-tauri/gen/apple/project.yml
+          xcode-project use-profiles \
+            --project src-tauri/gen/apple/teledrive.xcodeproj \
+            --export-options-plist src-tauri/gen/apple/ExportOptions.plist
+      - name: Build and verify signed device IPA
+        script: |
+          bash scripts/build-ios-signed.sh
+    artifacts:
+      - release-dist/ios/TeleDrive-v*-signed.ipa

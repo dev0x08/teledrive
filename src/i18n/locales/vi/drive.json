@@ -67,6 +67,14 @@
     "folderUpload": "Tải thư mục lên"
   },
   "search": {
+    "shortcuts": "Đi nhanh",
+    "clear": "Xóa tìm kiếm",
+    "close": "Đóng tìm kiếm",
+    "offline": "Ngoại tuyến",
+    "mediaLibrary": "Thư viện media",
+    "fileTools": "Công cụ tệp",
+    "runningTransfers_one": "{{count}} tác vụ đang truyền",
+    "runningTransfers_other": "{{count}} tác vụ đang truyền",
     "placeholder": "Tìm kiếm trong Drive",
     "matchingHeader": "Tệp và thư mục phù hợp",
     "folder": "Thư mục",
@@ -135,8 +143,8 @@
     "goToMyDrive": "Về Drive của tôi"
   },
   "transfers": {
-    "active_one": "{{count}} lượt truyền đang thực hiện",
-    "active_other": "{{count}} lượt truyền đang thực hiện",
+    "active_one": "{{count}} lượt truyền chưa hoàn tất",
+    "active_other": "{{count}} lượt truyền chưa hoàn tất",
     "complete_one": "{{count}} lượt truyền hoàn tất",
     "complete_other": "{{count}} lượt truyền hoàn tất",
     "failed_one": "{{count}} lượt truyền thất bại",

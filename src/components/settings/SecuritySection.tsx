@@ -122,11 +122,11 @@ export default function SecuritySection({compact=false}:{compact?:boolean}={}) {
     <div className={cn("select-none max-w-2xl",compact?"space-y-3":"space-y-6")}>
       {/* Title Header */}
       {compact?<h3 className="px-1 text-xs font-semibold text-muted-foreground">{t("compactSettings.appLock")}</h3>:<div className="space-y-1">
-        <h2 className="text-xl font-semibold tracking-tight text-[#1F1F1F] dark:text-[#E3E3E3] flex items-center gap-2">
-          <Shield className="h-5 w-5 text-[#0B57D0] dark:text-[#8ab4f8]" />
+        <h2 className="text-xl font-semibold tracking-tight text-foreground flex items-center gap-2">
+          <Shield className="h-5 w-5 text-primary" />
           <span>{t("security.title", "Security & App Lock")}</span>
         </h2>
-        <p className="text-sm text-[#444746] dark:text-[#C4C7C5]">
+        <p className="text-sm text-muted-foreground">
           {t("security.description", "Protect TeleDrive on this device when you step away.")}
         </p>
       </div>}

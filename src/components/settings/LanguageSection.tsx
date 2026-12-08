@@ -11,20 +11,20 @@ export default function LanguageSection() {
   return (
     <div className="space-y-6 select-none">
       <div className="space-y-1">
-        <h2 className="text-xl font-semibold tracking-tight text-[#1F1F1F] dark:text-[#E3E3E3]">
+        <h2 className="text-xl font-semibold tracking-tight text-foreground">
           {t("language.title")}
         </h2>
-        <p className="text-sm text-[#444746] dark:text-[#C4C7C5]">
+        <p className="text-sm text-muted-foreground">
           {t("language.description")}
         </p>
       </div>
 
-      <div className="p-6 border border-slate-200/90 dark:border-white/[0.06] rounded-2xl bg-white dark:bg-[#0c0d0f] shadow-xs space-y-5">
+      <div className="p-6 border border-slate-200/90 dark:border-white/[0.06] rounded-2xl bg-white dark:bg-background shadow-xs space-y-5">
         <div>
-          <h3 className="text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+          <h3 className="text-sm font-semibold text-foreground">
             {t("language.activeLanguage")}
           </h3>
-          <p className="text-xs text-[#747775] dark:text-[#8E918F] mt-0.5">
+          <p className="text-xs text-muted-foreground mt-0.5">
             {t("language.cardDescription")}
           </p>
         </div>
@@ -40,8 +40,8 @@ export default function LanguageSection() {
                 className={cn(
                   "p-4 rounded-xl flex items-center justify-between gap-3 border text-left transition-all duration-200 cursor-pointer",
                   isSelected
-                    ? "bg-[#C2E7FF]/25 dark:bg-[#004A77]/40 border-[#0B57D0] dark:border-[#1a73e8] shadow-xs"
-                    : "bg-[#F0F4F9]/60 dark:bg-[#060709] border-slate-200/80 dark:border-white/[0.06] hover:border-slate-300 dark:hover:border-white/[0.1] hover:bg-[#F0F4F9] dark:hover:bg-white/[0.04]"
+                    ? "bg-accent/25 dark:bg-accent/40 border-[var(--td-action)] dark:border-[var(--td-action)] shadow-xs"
+                    : "bg-muted/60 dark:bg-background border-slate-200/80 dark:border-white/[0.06] hover:border-slate-300 dark:hover:border-white/[0.1] hover:bg-muted dark:hover:bg-white/[0.04]"
                 )}
                 onClick={() => i18n.changeLanguage(lang.code)}
               >
@@ -49,13 +49,13 @@ export default function LanguageSection() {
                   <Languages
                     className={cn(
                       "h-4 w-4 shrink-0",
-                      isSelected ? "text-[#0B57D0] dark:text-[#8ab4f8]" : "text-[#444746] dark:text-[#C4C7C5]"
+                      isSelected ? "text-primary" : "text-muted-foreground"
                     )}
                   />
                   <span
                     className={cn(
                       "text-xs font-semibold truncate",
-                      isSelected ? "text-[#001D35] dark:text-[#C2E7FF]" : "text-[#1F1F1F] dark:text-[#E3E3E3]"
+                      isSelected ? "text-[#001D35] dark:text-[#C2E7FF]" : "text-foreground"
                     )}
                   >
                     {lang.label}
@@ -66,7 +66,7 @@ export default function LanguageSection() {
                   className={cn(
                     "h-4 w-4 shrink-0 rounded-full flex items-center justify-center transition-all",
                     isSelected
-                      ? "bg-[#0B57D0] text-white dark:bg-[#1a73e8] dark:text-white"
+                      ? "bg-[var(--td-action)] text-white dark:bg-[var(--td-action)] dark:text-white"
                       : "border border-slate-300 dark:border-white/[0.1]"
                   )}
                 >
@@ -79,7 +79,7 @@ export default function LanguageSection() {
       </div>
 
       {/* Info Callout */}
-      <div className="p-4 rounded-2xl bg-[#F0F4F9] dark:bg-[#060709] border border-slate-200/60 dark:border-white/[0.06] text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
+      <div className="p-4 rounded-2xl bg-muted dark:bg-background border border-slate-200/60 dark:border-white/[0.06] text-xs text-muted-foreground leading-relaxed">
         💡 <Trans t={t} i18nKey="language.callout" components={{ strong: <strong /> }} />
       </div>
     </div>

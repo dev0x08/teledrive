@@ -146,14 +146,14 @@ export function UploadProgressPanel({ embedded = false }: { embedded?: boolean }
       aria-label={t("transfers.panelLabel", "File transfers")}
       aria-live="polite"
       className={cn(
-        "fixed bottom-[calc(var(--mobile-nav-height)+var(--safe-area-bottom,0px)+12px)] md:bottom-6 z-50 flex flex-col bg-white dark:bg-[#111214] border border-slate-200/90 dark:border-white/[0.06] shadow-2xl rounded-2xl overflow-hidden transition-all duration-300 transform select-none",
+        "fixed bottom-[calc(var(--mobile-nav-height)+var(--safe-area-bottom,0px)+12px)] md:bottom-6 z-50 flex flex-col bg-card border border-slate-200/90 dark:border-white/[0.06] shadow-2xl rounded-2xl overflow-hidden transition-all duration-300 transform select-none",
         embedded ? "!static !h-auto !w-full !shadow-none !rounded-xl" : isMinimized
           ? "h-12 left-3 right-20 sm:left-auto sm:right-6 sm:w-88"
           : "h-[min(24rem,calc(100dvh-10rem))] left-3 right-3 sm:left-auto sm:right-6 sm:w-88"
       )}
     >
       <div
-        className="flex items-center justify-between px-3.5 sm:px-4 py-2.5 sm:py-3 bg-[#f0f4f9] dark:bg-[#161719] text-[#1f1f1f] dark:text-[#e3e3e3] select-none cursor-pointer border-b border-slate-200/80 dark:border-white/[0.04]"
+        className="flex items-center justify-between px-3.5 sm:px-4 py-2.5 sm:py-3 bg-muted dark:bg-input text-foreground select-none cursor-pointer border-b border-slate-200/80 dark:border-white/[0.04]"
         onClick={() => { if(!embedded) setIsMinimized(!isMinimized); }}
       >
         <div className="flex items-center gap-2.5 min-w-0">
@@ -166,7 +166,7 @@ export function UploadProgressPanel({ embedded = false }: { embedded?: boolean }
           ) : isMinimized ? (
             <CircularProgress value={overallProgressPercent} />
           ) : (
-            <Loader2 className="h-4.5 w-4.5 text-[#0b57d0] dark:text-[#a8c7fa] animate-spin shrink-0" />
+            <Loader2 className="h-4.5 w-4.5 text-primary animate-spin shrink-0" />
           )}
           <span className="text-xs font-medium truncate pr-2">
             {activeCount > 0
@@ -184,7 +184,7 @@ export function UploadProgressPanel({ embedded = false }: { embedded?: boolean }
           {!embedded && <button
             type="button"
             onClick={() => setIsMinimized(!isMinimized)}
-            className="h-8 w-8 sm:h-7 sm:w-7 flex items-center justify-center text-[#444746] hover:text-[#1f1f1f] dark:text-[#c4c7c5] dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-[#1f2124] rounded-full transition-colors cursor-pointer border-0 bg-transparent outline-none"
+            className="h-8 w-8 sm:h-7 sm:w-7 flex items-center justify-center text-muted-foreground hover:text-foreground dark:text-muted-foreground dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-muted rounded-full transition-colors cursor-pointer border-0 bg-transparent outline-none"
             title={isMinimized ? t("upload.expand") : t("upload.collapse")}
             aria-label={isMinimized ? t("upload.expand") : t("upload.collapse")}
             aria-expanded={!isMinimized}
@@ -198,7 +198,7 @@ export function UploadProgressPanel({ embedded = false }: { embedded?: boolean }
           <button
             type="button"
             onClick={handleClose}
-            className="h-8 w-8 sm:h-7 sm:w-7 flex items-center justify-center text-[#444746] hover:text-[#1f1f1f] dark:text-[#c4c7c5] dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-[#1f2124] rounded-full transition-colors cursor-pointer border-0 bg-transparent outline-none"
+            className="h-8 w-8 sm:h-7 sm:w-7 flex items-center justify-center text-muted-foreground hover:text-foreground dark:text-muted-foreground dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-muted rounded-full transition-colors cursor-pointer border-0 bg-transparent outline-none"
             title={t("upload.close")}
             aria-label={t("upload.close")}
           >
@@ -208,9 +208,9 @@ export function UploadProgressPanel({ embedded = false }: { embedded?: boolean }
       </div>
 
       {(embedded || !isMinimized) && (
-        <div className="flex flex-col flex-1 min-h-0 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.03] bg-white dark:bg-[#111214]">
+        <div className="flex flex-col flex-1 min-h-0 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.03] bg-card">
           {downloads.length > 0 && (
-            <div className="px-3.5 pt-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wide text-[#747775] dark:text-[#8e918f]">
+            <div className="px-3.5 pt-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
               {t("transfers.downloads")}
             </div>
           )}
@@ -222,12 +222,12 @@ export function UploadProgressPanel({ embedded = false }: { embedded?: boolean }
             return (
               <div
                 key={item.id}
-                className="relative flex flex-col gap-1.5 p-3.5 hover:bg-[#f0f4f9]/50 dark:hover:bg-[#1f2124]/50 transition-colors"
+                className="relative flex flex-col gap-1.5 p-3.5 hover:bg-muted/50 dark:hover:bg-muted/50 transition-colors"
               >
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <Download className="h-3.5 w-3.5 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
-                    <span className="text-xs font-medium text-[#1f1f1f] dark:text-[#e3e3e3] truncate pr-2">
+                    <Download className="h-3.5 w-3.5 text-primary shrink-0" />
+                    <span className="text-xs font-medium text-foreground truncate pr-2">
                       {item.name}
                     </span>
                   </div>
@@ -246,7 +246,7 @@ export function UploadProgressPanel({ embedded = false }: { embedded?: boolean }
                     )}
                     {(item.status === "downloading" ||
                       item.status === "paused") && (
-                      <span className="text-[11px] font-semibold text-[#0b57d0] dark:text-[#a8c7fa]">
+                      <span className="text-[11px] font-semibold text-primary">
                         {item.progress}%
                       </span>
                     )}
@@ -261,7 +261,7 @@ export function UploadProgressPanel({ embedded = false }: { embedded?: boolean }
                             item.name
                           ).catch((err) => logger.error(err));
                         }}
-                        className="text-[#0b57d0] dark:text-[#a8c7fa] hover:text-[#0842a0] dark:hover:text-[#d3e3fd] p-1 rounded cursor-pointer min-h-[28px] min-w-[28px] flex items-center justify-center"
+                        className="text-primary hover:text-primary dark:hover:text-[#d3e3fd] p-1 rounded cursor-pointer min-h-[28px] min-w-[28px] flex items-center justify-center"
                         title={t("transfers.retry")}
                       >
                         <RefreshCw className="h-3.5 w-3.5" />
@@ -276,7 +276,7 @@ export function UploadProgressPanel({ embedded = false }: { embedded?: boolean }
                             ? resumeDownload(item.id)
                             : pauseDownload(item.id)
                         }
-                        className="text-[#0b57d0] dark:text-[#a8c7fa] hover:text-[#0842a0] dark:hover:text-[#d3e3fd] p-1 rounded cursor-pointer min-h-[28px] min-w-[28px] flex items-center justify-center"
+                        className="text-primary hover:text-primary dark:hover:text-[#d3e3fd] p-1 rounded cursor-pointer min-h-[28px] min-w-[28px] flex items-center justify-center"
                         title={
                           item.status === "paused"
                             ? t("transfers.resume")
@@ -294,7 +294,7 @@ export function UploadProgressPanel({ embedded = false }: { embedded?: boolean }
                     {isActive && (
                       <button
                         onClick={() => cancelDownload(item.id)}
-                        className="text-[#747775] hover:text-[#1f1f1f] dark:hover:text-white p-1 rounded cursor-pointer min-h-[28px] min-w-[28px] flex items-center justify-center"
+                        className="text-muted-foreground hover:text-foreground dark:hover:text-white p-1 rounded cursor-pointer min-h-[28px] min-w-[28px] flex items-center justify-center"
                         title={t("transfers.cancel")}
                       >
                         <X className="h-3.5 w-3.5" />
@@ -304,7 +304,7 @@ export function UploadProgressPanel({ embedded = false }: { embedded?: boolean }
                     {!isActive && (
                       <button
                         onClick={() => removeDownload(item.id)}
-                        className="text-[#747775] hover:text-[#1f1f1f] dark:hover:text-white p-1 rounded cursor-pointer min-h-[28px] min-w-[28px] flex items-center justify-center"
+                        className="text-muted-foreground hover:text-foreground dark:hover:text-white p-1 rounded cursor-pointer min-h-[28px] min-w-[28px] flex items-center justify-center"
                         title={t("transfers.remove")}
                       >
                         <X className="h-3.5 w-3.5" />
@@ -313,12 +313,12 @@ export function UploadProgressPanel({ embedded = false }: { embedded?: boolean }
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between text-[11px] text-[#444746] dark:text-[#8e918f]">
+                <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                   <span>
                     {item.receivedBytes > 0 && item.size > 0 ? (
                       <>
                         {formatBytes(item.receivedBytes)}
-                        <span className="text-[#c4c7c5] dark:text-[#5f6368] mx-1">/</span>
+                        <span className="text-muted-foreground mx-1">/</span>
                         {formatBytes(item.size)}
                       </>
                     ) : item.size > 0 ? (
@@ -338,15 +338,15 @@ export function UploadProgressPanel({ embedded = false }: { embedded?: boolean }
                     )}
                   </span>
                   {item.status === "downloading" && (
-                    <span className="flex items-center gap-1.5 text-[#0b57d0] dark:text-[#a8c7fa] text-[10px] font-medium">
+                    <span className="flex items-center gap-1.5 text-primary text-[10px] font-medium">
                       {item.speed !== undefined && (
                         <span>{formatBytes(item.speed)}/s</span>
                       )}
                       {item.speed !== undefined && item.eta !== undefined && (
-                        <span className="text-[#747775] dark:text-[#5f6368]">·</span>
+                        <span className="text-muted-foreground">·</span>
                       )}
                       {item.eta !== undefined && (
-                        <span className="text-[#444746] dark:text-[#8e918f]">
+                        <span className="text-muted-foreground">
                           {t("smart.remaining", { time: formatEta(item.eta) })}
                         </span>
                       )}
@@ -359,7 +359,7 @@ export function UploadProgressPanel({ embedded = false }: { embedded?: boolean }
                   item.status === "saving") && (
                   <Progress
                     value={item.progress}
-                    className="h-1 bg-slate-100 dark:bg-[#161719] text-[#0b57d0] [&>div]:bg-[#0b57d0] dark:[&>div]:bg-[#a8c7fa] rounded-full"
+                    className="h-1 bg-slate-100 dark:bg-input text-primary [&>div]:bg-[var(--td-action)] dark:[&>div]:bg-[#a8c7fa] rounded-full"
                   />
                 )}
               </div>
@@ -367,19 +367,19 @@ export function UploadProgressPanel({ embedded = false }: { embedded?: boolean }
           })}
 
           {uploadQueue.length > 0 && (
-            <div className="px-3.5 pt-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wide text-[#747775] dark:text-[#8e918f]">
+            <div className="px-3.5 pt-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
               {t("transfers.uploads")}
             </div>
           )}
           {uploadQueue.map((item) => (
             <div
               key={item.id}
-              className="relative flex flex-col gap-1.5 p-3.5 hover:bg-[#f0f4f9]/50 dark:hover:bg-[#1f2124]/50 transition-colors"
+              className="relative flex flex-col gap-1.5 p-3.5 hover:bg-muted/50 dark:hover:bg-muted/50 transition-colors"
             >
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <Upload className="h-3.5 w-3.5 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
-                  <span className="text-xs font-medium text-[#1f1f1f] dark:text-[#e3e3e3] truncate pr-2">
+                  <Upload className="h-3.5 w-3.5 text-primary shrink-0" />
+                  <span className="text-xs font-medium text-foreground truncate pr-2">
                     {item.name}
                   </span>
                 </div>
@@ -397,12 +397,12 @@ export function UploadProgressPanel({ embedded = false }: { embedded?: boolean }
                     </span>
                   )}
                   {item.status === "uploading" && (
-                    <span className="text-[11px] font-semibold text-[#0b57d0] dark:text-[#a8c7fa]">
+                    <span className="text-[11px] font-semibold text-primary">
                       {item.paused?t("transfers.paused"):item.progress+"%"}
                     </span>
                   )}
                   {item.status === "pending" && (
-                    <span className="text-[10px] text-[#444746] dark:text-[#c4c7c5] font-medium bg-[#f0f4f9] dark:bg-[#161719] border dark:border-white/[0.04] px-2 py-0.5 rounded-full">
+                    <span className="text-[10px] text-muted-foreground font-medium bg-muted dark:bg-input border dark:border-white/[0.04] px-2 py-0.5 rounded-full">
                       {t(item.paused ? "transfers.paused" : "upload.queued")}
                     </span>
                   )}
@@ -411,7 +411,7 @@ export function UploadProgressPanel({ embedded = false }: { embedded?: boolean }
                   {item.status === "error" && (
                     <button
                       onClick={() => retryUploadItem(item.id)}
-                      className="text-[#0b57d0] dark:text-[#a8c7fa] hover:text-[#0842a0] dark:hover:text-[#d3e3fd] p-1 rounded cursor-pointer min-h-[28px] min-w-[28px] flex items-center justify-center"
+                      className="text-primary hover:text-primary dark:hover:text-[#d3e3fd] p-1 rounded cursor-pointer min-h-[28px] min-w-[28px] flex items-center justify-center"
                       title={t("upload.retry")}
                     >
                       <RefreshCw className="h-3.5 w-3.5" />
@@ -421,7 +421,7 @@ export function UploadProgressPanel({ embedded = false }: { embedded?: boolean }
                   {item.status !== "uploading" && (
                     <button
                       onClick={() => removeFromQueue(item.id)}
-                      className="text-[#747775] hover:text-[#1f1f1f] dark:hover:text-white p-1 rounded cursor-pointer min-h-[28px] min-w-[28px] flex items-center justify-center"
+                      className="text-muted-foreground hover:text-foreground dark:hover:text-white p-1 rounded cursor-pointer min-h-[28px] min-w-[28px] flex items-center justify-center"
                       title={t("upload.remove") || "Remove"}
                     >
                       <X className="h-3.5 w-3.5" />
@@ -430,27 +430,27 @@ export function UploadProgressPanel({ embedded = false }: { embedded?: boolean }
                 </div>
               </div>
 
-              <div className="flex items-center justify-between text-[11px] text-[#444746] dark:text-[#8e918f]">
+              <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                 {item.status === "uploading" &&
                 item.uploadedBytes !== undefined ? (
                   <span>
                     {formatBytes(item.uploadedBytes)}
-                    <span className="text-[#c4c7c5] dark:text-[#5f6368] mx-1">/</span>
+                    <span className="text-muted-foreground mx-1">/</span>
                     {formatBytes(item.size)}
                   </span>
                 ) : (
                   <span>{formatBytes(item.size)}</span>
                 )}
                 {item.status === "uploading" && !item.paused && (
-                  <span className="flex items-center gap-1.5 text-[#0b57d0] dark:text-[#a8c7fa] text-[10px] font-medium">
+                  <span className="flex items-center gap-1.5 text-primary text-[10px] font-medium">
                     {item.speed !== undefined && (
                       <span>{formatBytes(item.speed)}/s</span>
                     )}
                     {item.speed !== undefined && item.eta !== undefined && (
-                      <span className="text-[#747775] dark:text-[#5f6368]">·</span>
+                      <span className="text-muted-foreground">·</span>
                     )}
                     {item.eta !== undefined && (
-                      <span className="text-[#444746] dark:text-[#8e918f]">
+                      <span className="text-muted-foreground">
                         {formatEta(item.eta)} left
                       </span>
                     )}
@@ -461,7 +461,7 @@ export function UploadProgressPanel({ embedded = false }: { embedded?: boolean }
               {item.status === "uploading" && (
                 <Progress
                   value={item.progress}
-                  className="h-1 bg-slate-100 dark:bg-[#161719] text-[#0b57d0] [&>div]:bg-[#0b57d0] dark:[&>div]:bg-[#a8c7fa] rounded-full"
+                  className="h-1 bg-slate-100 dark:bg-input text-primary [&>div]:bg-[var(--td-action)] dark:[&>div]:bg-[#a8c7fa] rounded-full"
                 />
               )}
             </div>

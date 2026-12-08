@@ -48,8 +48,8 @@ export const FileIcon = React.memo(function FileIcon({
       case "folder":
         return {
           Icon: FolderIcon,
-          textColor: "text-[#444746] dark:text-[#c4c7c5]",
-          bgColor: "bg-slate-100 dark:bg-[#161719]",
+          textColor: "text-muted-foreground",
+          bgColor: "bg-slate-100 dark:bg-input",
         };
 
       case "image":
@@ -97,7 +97,7 @@ export const FileIcon = React.memo(function FileIcon({
       case "code":
         return {
           Icon: FileCode,
-          textColor: "text-[#1a73e8] dark:text-[#8ab4f8]",
+          textColor: "text-[#1a73e8] dark:text-primary",
           bgColor: "bg-blue-50 dark:bg-blue-950/25",
         };
 
@@ -111,7 +111,7 @@ export const FileIcon = React.memo(function FileIcon({
       case "document":
         return {
           Icon: FileText,
-          textColor: "text-[#1a73e8] dark:text-[#8ab4f8]",
+          textColor: "text-[#1a73e8] dark:text-primary",
           bgColor: "bg-blue-50 dark:bg-blue-950/25",
         };
 
@@ -119,8 +119,8 @@ export const FileIcon = React.memo(function FileIcon({
       default:
         return {
           Icon: File,
-          textColor: "text-[#5f6368] dark:text-[#9aa0a6]",
-          bgColor: "bg-slate-100 dark:bg-[#161719]",
+          textColor: "text-muted-foreground",
+          bgColor: "bg-slate-100 dark:bg-input",
         };
     }
   };
