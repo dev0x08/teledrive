@@ -87,7 +87,13 @@ targets:
     dependencies:
       - framework: libapp.a
         embed: false
+      # Xcode links the Rust archive into the app. Declare the native bridge SDKs here.
+      - sdk: Foundation.framework
       - sdk: CoreGraphics.framework
+      - sdk: ImageIO.framework
+      - sdk: Vision.framework
+      - sdk: Photos.framework
+      - sdk: UniformTypeIdentifiers.framework
       - sdk: Metal.framework
       - sdk: MetalKit.framework
       - sdk: QuartzCore.framework
