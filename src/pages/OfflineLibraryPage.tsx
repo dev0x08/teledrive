@@ -21,7 +21,7 @@ import {diskStatus,filterOfflineJobs,offlineIdentity,uniqueOfflineJobs,safeExpor
 import {toast} from "sonner";
 import {recordMediaVisit} from "@/lib/smart/collections";
 import {clearPlaylist} from "@/lib/smart/playlist";
-import {Download,RefreshCw,Play,Pause,FileImage,FileAudio,FileVideo,File,Trash2,Share2} from "lucide-react";
+import {Download,RefreshCw,Play,Pause,FileImage,FileAudio,FileVideo,File as GenericFileIcon,Trash2,Share2} from "lucide-react";
 const mb=(n:number)=>(Math.max(0,n)/1024**2).toFixed(1)+" MB";
 const PAGE=30;
 export default function OfflineLibraryPage(){
@@ -75,7 +75,7 @@ function Library({account}:{account:string}){
  </div>
  <div className="flex gap-2"><input className="td-search flex-1 min-w-0 h-11 px-3" value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}} placeholder={l("Tìm tệp đã tải","Find downloads")}/><OptionMenu label={l("Loại tệp","File type")} value={kind} options={[{value:"",label:l("Tất cả","All")},{value:"image/",label:l("Ảnh","Images")},{value:"audio/",label:l("Nhạc","Audio")},{value:"video/",label:l("Video","Video")}]} onChange={value=>{setKind(value);setPage(0);}} className="max-w-[40%]"/></div>
  {!visible.length&&<p className="text-center text-sm text-muted-foreground py-8">{l("Chưa có tệp ngoại tuyến khả dụng.","No available offline files.")}</p>}
- {visible.map(j=>{const id=offlineIdentity(j.file),status=diskStatus(j,verified,pinned),complete=status==="ready",busy=!!operation,previewable=canStreamMedia(j.file)||(/^image\/(jpeg|png|webp|gif|bmp|avif)$/i.test(j.file.mime)&&j.file.size<=32*1024**2);const FileIcon=j.file.mime.startsWith("audio/")?FileAudio:j.file.mime.startsWith("video/")?FileVideo:j.file.mime.startsWith("image/")?FileImage:File;
+ {visible.map(j=>{const id=offlineIdentity(j.file),status=diskStatus(j,verified,pinned),complete=status==="ready",busy=!!operation,previewable=canStreamMedia(j.file)||(/^image\/(jpeg|png|webp|gif|bmp|avif)$/i.test(j.file.mime)&&j.file.size<=32*1024**2);const FileIcon=j.file.mime.startsWith("audio/")?FileAudio:j.file.mime.startsWith("video/")?FileVideo:j.file.mime.startsWith("image/")?FileImage:GenericFileIcon;
  const statusLabel=complete?l("Sẵn sàng","Ready"):status==="missing"?l("Thiếu dữ liệu","Missing"):status==="partial"?l("Chưa đủ","Partial"):l("Chưa kiểm tra","Unchecked");
  const pauseLabel=j.paused?l("Tiếp tục","Resume"):l("Dừng","Pause");
  const actionClass="min-w-0 flex-1 h-11 px-0 gap-1 rounded-lg";
