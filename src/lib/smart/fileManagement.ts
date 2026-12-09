@@ -1,11 +1,12 @@
 import type {TeleFile} from "@/lib/types";
-import {isFolderEntry,withinFolder} from "@/lib/secure/folderPrivacy";
+import {isFolderEntry,withinFolder,fullFolderPath} from "@/lib/secure/folderPrivacy";
 import {isBackupItem} from "@/lib/backup/visibility";
 import {canonicalChannelId} from "@/lib/telegram/peerId";
 import {getFileMessageIds} from "@/lib/files/segmentHelpers";
 export const RETENTION=[0,7,15,30] as const;
 export type RetentionDays=typeof RETENTION[number];
 export const DAY=86400000;
+export const TRASH_RETENTION_DAYS=30 as const;
 export function fileKind(f:TeleFile):"image"|"audio"|"video"|"archive"|"document"|"other"{
  const mime=f.mime.toLowerCase(),ext=f.name.split(".").pop()?.toLowerCase()??"";
  if(mime.startsWith("image/")||/^(jpg|jpeg|png|heic|webp|gif|avif)$/.test(ext))return "image";
@@ -21,6 +22,22 @@ export function expiredTrash(files:TeleFile[],days:RetentionDays,now:number,root
  const refs=new Map<string,number>(),versions=new Set(files.flatMap(f=>f.versionOf?[f.versionOf]:[]));
  for(const f of files)for(const id of new Set(getFileMessageIds(f))){const k=canonicalChannelId(f.channelId)+":"+id;refs.set(k,(refs.get(k)??0)+1);}
  return files.filter(f=>f.trashed&&manageable(f,roots)&&!f.starred&&!versions.has(f.id)&&typeof f.trashedAt==="number"&&Number.isSafeInteger(f.trashedAt)&&f.trashedAt>0&&f.trashedAt<=now-days*DAY&&getFileMessageIds(f).every(id=>refs.get(canonicalChannelId(f.channelId)+":"+id)===1));
+}
+// Preserve the existing conservative expiry rules. Empty folders may be
+// removed only after every descendant has been removed, never recursively
+// purging a newer or restored child as a side effect.
+export function automaticTrashCandidates(files:TeleFile[],now:number,roots:string[]){
+ if(!Number.isFinite(now))return [];
+ const eligible=expiredTrash(files,TRASH_RETENTION_DAYS,now,roots);
+ const folders=files.filter(f=>{
+  if(!isFolderEntry(f)||!f.trashed||f.starred||f.enc||f.versionOf||isBackupItem(f)||
+   !Number.isSafeInteger(f.trashedAt)||!f.trashedAt||f.trashedAt<=0||f.trashedAt>now-TRASH_RETENTION_DAYS*DAY||
+   getFileMessageIds(f).length||files.some(x=>x.versionOf===f.id))return false;
+  const path=fullFolderPath(f);
+  return !roots.some(r=>withinFolder(path,r)||withinFolder(r,path))&&
+   !files.some(x=>x.id!==f.id&&withinFolder(x.folderPath,path));
+ });
+ return [...eligible,...folders];
 }
 export type RenameMode="number"|"prefix"|"replace";
 export type RenameSpec={mode:RenameMode;text:string;replacement:string;start:number};
