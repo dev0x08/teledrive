@@ -36,6 +36,7 @@ import {
 } from "./pipelinedDownload";
 import { isTauriRuntime, isWebRuntime, triggerBrowserBlobDownload } from "../runtime/bridge";
 import { canTransferManually, refreshNetwork, useAutoDownload } from "./autoDownloadPolicy";
+import { createDownloadNetworkGate } from "./manualDownloadNetwork";
 import { acquireWakeLock, releaseWakeLock } from "@/lib/runtime/wakeLock";
 
 export interface DownloadFileOptions {
@@ -171,12 +172,13 @@ async function runDownload(job: DownloadJob): Promise<void> {
 
   await acquireWakeLock();
   try {
+    const networkGate = createDownloadNetworkGate(job.name, job.size, job.abortController.signal);
     const waitWhilePaused = async (): Promise<boolean> => {
       while (job.state !== "cancelling") {
         if (job.state === "paused") {
           await sleep(PAUSE_POLL_MS);
         } else {
-          const online = await manualDownloadOnline();
+          const online = networkGate ? (await networkGate(), true) : await manualDownloadOnline();
           if (job.abortController.signal.aborted) return false;
           if (online && job.state === "running") return true;
           if (!online) await sleep(500);
@@ -269,7 +271,7 @@ async function runDownload(job: DownloadJob): Promise<void> {
     if (error instanceof EncryptionError && error.code === "invalid_passphrase") {
       void useEncryptionStore.getState().evictDerivedKey(job.encSaltB64);
     }
-    const cancelled = job.state === "cancelling";
+    const cancelled = job.state === "cancelling" || error?.name === "AbortError";
     await discardDownloadFile(job.targetPath, job.writeId);
     activeDownloads.delete(job.id);
     useTransferStore.getState().updateDownload(job.id, {
@@ -761,7 +763,9 @@ export async function streamFileToLocalPath(
       encryptionKey: decryptionKey,
       requestSize: DOWNLOAD_CHUNK_SIZE,
       signal,
-      beforeMediaRequest: options?.beforeMediaRequest,
+      beforeMediaRequest: options?.beforeMediaRequest ?? createDownloadNetworkGate(
+        targetPath.split(/[\\/]/).pop() ?? "", effectiveSize, signal,
+      ),
     });
     for await (const chunk of source) {
       if (signal?.aborted) {

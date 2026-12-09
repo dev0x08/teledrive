@@ -157,14 +157,6 @@ export default function StorageSection() {
   ];
   return (
     <div className="max-w-2xl space-y-3 select-none">
-      {!locked&&!privacy.error&&privacy.account===phoneNumber&&<section className="rounded-2xl border border-border bg-card p-3 space-y-3">
-        <h3 className="font-semibold text-sm">{i18n.language.startsWith("vi")?"Thống kê theo loại tệp":"Storage by type"}</h3>
-        {Object.entries(detail.categories).map(([kind,v],i)=><div key={kind} className="space-y-1"><div className="flex justify-between gap-2 text-xs"><span>{i18n.language.startsWith("vi")?["Ảnh","Nhạc","Video","Tệp nén","Tài liệu","Khác"][i]:kind} · {v.count}</span><span>{formatBytes(v.bytes,t("storage.units.bytes"))}</span></div><div className="h-1.5 rounded-full bg-muted overflow-hidden"><div className="h-full rounded-full bg-primary" style={{width:Math.min(100,100*v.bytes/Math.max(1,detail.active))+"%"}}/></div></div>)}
-        <div className="border-t pt-2 space-y-1 text-xs">{[["Thùng rác","Trash",detail.trash],["Phiên bản","Versions",detail.versions],["Sao lưu","Backups",detail.backups],["Mã hóa","Encrypted",detail.encrypted]].map(([vi,en,n])=><div key={String(en)} className="flex justify-between"><span>{i18n.language.startsWith("vi")?vi:en}</span><span>{formatBytes(Number(n),t("storage.units.bytes"))}</span></div>)}</div>
-        <h4 className="text-sm font-medium">{i18n.language.startsWith("vi")?"Thư mục cấp đầu":"Top-level folders"}</h4>{detail.folders.map(([name,n])=><div className="flex justify-between gap-2 text-xs" key={name}><span className="break-all">{name||"/"}</span><span className="shrink-0">{formatBytes(n,t("storage.units.bytes"))}</span></div>)}
-        <p className="text-xs text-muted-foreground">{i18n.language.startsWith("vi")?"Dung lượng logic từ index; không phải bộ nhớ iPhone. Các nhóm sao lưu, phiên bản và mã hóa có thể chồng lấp. Không gồm thư mục bảo vệ.":"Logical index bytes, not device disk usage. Backup, version and encryption groups can overlap. Protected folders excluded."}</p>
-      </section>}
-
       <p className="px-1 text-xs leading-relaxed text-muted-foreground">{t("storage.compact.cloudScope")}</p>
       <section className="rounded-2xl border border-border bg-card p-4 space-y-3">
         <div className="flex items-center gap-3">
@@ -200,6 +192,14 @@ export default function StorageSection() {
         {syncBusy&&<p className="text-xs text-primary">{t("account.syncing")}</p>}
         {!syncBusy&&syncStatus.account===phoneNumber&&syncStatus.error&&<p className="text-xs text-destructive">{t("account.toasts.syncFailed")}</p>}
       </section>
+      {/* FIX: Keep the storage breakdown collapsed below the primary controls. */}
+      {!locked&&!privacy.error&&privacy.account===phoneNumber&&<details className="rounded-2xl border border-border bg-card px-3 space-y-3">
+        <summary className="min-h-11 py-3 cursor-pointer font-semibold text-sm">{i18n.language.startsWith("vi")?"Thống kê theo loại tệp":"Storage by type"}</summary>
+        {Object.entries(detail.categories).map(([kind,v],i)=><div key={kind} className="space-y-1"><div className="flex justify-between gap-2 text-xs"><span>{i18n.language.startsWith("vi")?["Ảnh","Nhạc","Video","Tệp nén","Tài liệu","Khác"][i]:kind} · {v.count}</span><span>{formatBytes(v.bytes,t("storage.units.bytes"))}</span></div><div className="h-1.5 rounded-full bg-muted overflow-hidden"><div className="h-full rounded-full bg-primary" style={{width:Math.min(100,100*v.bytes/Math.max(1,detail.active))+"%"}}/></div></div>)}
+        <div className="border-t pt-2 space-y-1 text-xs">{[["Thùng rác","Trash",detail.trash],["Phiên bản","Versions",detail.versions],["Sao lưu","Backups",detail.backups],["Mã hóa","Encrypted",detail.encrypted]].map(([vi,en,n])=><div key={String(en)} className="flex justify-between"><span>{i18n.language.startsWith("vi")?vi:en}</span><span>{formatBytes(Number(n),t("storage.units.bytes"))}</span></div>)}</div>
+        <h4 className="text-sm font-medium">{i18n.language.startsWith("vi")?"Thư mục cấp đầu":"Top-level folders"}</h4>{detail.folders.map(([name,n])=><div className="flex justify-between gap-2 text-xs" key={name}><span className="break-all">{name||"/"}</span><span className="shrink-0">{formatBytes(n,t("storage.units.bytes"))}</span></div>)}
+        <p className="text-xs text-muted-foreground">{i18n.language.startsWith("vi")?"Dung lượng logic từ index; không phải bộ nhớ iPhone. Các nhóm sao lưu, phiên bản và mã hóa có thể chồng lấp. Không gồm thư mục bảo vệ.":"Logical index bytes, not device disk usage. Backup, version and encryption groups can overlap. Protected folders excluded."}</p>
+      </details>}
       <p className="px-2 text-xs text-muted-foreground text-center">{t("storage.compact.limit")}</p>
     </div>
   );

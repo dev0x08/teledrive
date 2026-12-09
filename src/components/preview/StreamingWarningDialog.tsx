@@ -16,7 +16,7 @@ export default function StreamingWarningDialog(){
  },[]);
  const answer=(ok:boolean)=>{if(prompt)answerStreamingPrompt(prompt.id,ok);};
  return <Dialog open={!!prompt} onOpenChange={open=>{if(!open)answer(false);}}><DialogContent className="max-w-[340px] rounded-2xl" showCloseButton={false}>
-  <DialogHeader><DialogTitle>{t("media.streamWarningTitle")}</DialogTitle><DialogDescription>{t("media.streamWarning")}</DialogDescription></DialogHeader>
+  <DialogHeader><DialogTitle>{t(prompt?.kind==="download"?"media.downloadWarningTitle":"media.streamWarningTitle")}</DialogTitle><DialogDescription>{t(prompt?.kind==="download"?"media.downloadWarning":"media.streamWarning")}</DialogDescription></DialogHeader>
   <p className="text-sm [overflow-wrap:anywhere]">{prompt?.name}</p>
   <DialogFooter className="!grid grid-cols-2 gap-2"><Button type="button" variant="outline" autoFocus onClick={()=>answer(false)}>{t("media.streamCancel")}</Button><Button type="button" onClick={()=>answer(true)}>{t("media.streamContinue")}</Button></DialogFooter>
  </DialogContent></Dialog>;

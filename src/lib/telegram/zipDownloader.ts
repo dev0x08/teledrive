@@ -1,3 +1,4 @@
+import { createDownloadNetworkGate } from "./manualDownloadNetwork";
 import { createDownloadWriteId } from "../storage/downloadDestination";
 import { folderMutationBlocked } from "@/lib/secure/folderPrivacy";
 import { Zip, ZipPassThrough, ZipDeflate } from "fflate";
@@ -235,6 +236,8 @@ export async function downloadSelectionAsZip(
     messageId: 0,
   });
 
+  const controller = new AbortController();
+  const networkGate = createDownloadNetworkGate(archiveName, totalBytes, controller.signal);
   let state: "running" | "paused" | "cancelling" = "running";
   let lastTickAt = Date.now();
   let lastTickBytes = 0;
@@ -262,6 +265,7 @@ export async function downloadSelectionAsZip(
     },
     cancel: () => {
       state = "cancelling";
+      controller.abort();
       unregisterExternalTransferControl(jobId);
       useTransferStore.getState().updateDownload(jobId, {
         status: "cancelled",
@@ -313,6 +317,7 @@ export async function downloadSelectionAsZip(
   };
 
   try {
+    await networkGate?.();
     const client = getClient();
     if (!client.connected) {
       await client.connect();
@@ -354,6 +359,13 @@ export async function downloadSelectionAsZip(
         segments,
         enc: file.enc,
         encryptionKey: file.enc?.v === 1 ? (keyBySalt.get(file.enc.s) ?? null) : null,
+        signal: controller.signal,
+        beforeMediaRequest: async () => {
+          while (state === "paused" && allowed(file)) await sleep(PAUSE_POLL_MS);
+          if (!allowed(file)) throw Error("ZIP access changed");
+          if (controller.signal.aborted) throw new DOMException("Download cancelled", "AbortError");
+          await networkGate?.();
+        },
       })) {
         while ((state as string) === "paused") {
           if(!allowed(file))throw Error("ZIP access changed");
@@ -447,7 +459,7 @@ export async function downloadSelectionAsZip(
       })
     );
   } catch (err: any) {
-    const cancelled = (state as string) === "cancelling";
+    const cancelled = (state as string) === "cancelling" || err?.name === "AbortError";
     unregisterExternalTransferControl(jobId);
     if (writeId && targetPath) {
       await writeChain.catch(() => {});

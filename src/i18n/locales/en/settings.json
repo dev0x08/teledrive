@@ -1,9 +1,16 @@
 {
   "page": {
     "title": "Settings",
+    "backToSettings": "Back to {{title}}",
     "backToDrive": "Back to Drive"
   },
   "nav": {
+    "sync": "Sync and backup",
+    "offlineSync": "Offline downloads (Smart Sync)",
+    "librarySync": "Collection sync",
+    "deviceStorage": "Storage and cache",
+    "more": "More",
+    "smartTools": "Advanced tools",
     "account": "Telegram Account",
     "backup": "Device Backup",
     "appearance": "Appearance",
@@ -203,7 +210,7 @@
       "noFolders": "Pick at least one source folder first"
     },
     "ios": {
-      "intro": "Back up selected data to Telegram; keep copies when originals are removed from iPhone.",
+      "intro": "Upload encrypted copies of selected photos, videos, and folders from this iPhone to Telegram. Copies remain after originals are removed from the device.",
       "scopeNotice": "Only authorized photos, videos and chosen folders are backed up, not the whole iPhone. iOS may suspend background work.",
       "library": "Photo library",
       "photos": "Back up original photos",

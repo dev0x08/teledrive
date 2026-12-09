@@ -1,0 +1,157 @@
+/* Shared by the first HTML paint and the React startup screen. */
+:root {
+  --boot-background: #eaf2e9;
+  --boot-text: #14281d;
+  --boot-accent: #075a37;
+  --boot-surface: #d7ecd9;
+  --boot-panel: #f4faf2;
+  --boot-border: #608770;
+  --boot-grid: #1b65361a;
+  --boot-glow: #43a96a26;
+}
+
+:root.dark {
+  --boot-background: #080f0d;
+  --boot-text: #e0f1e7;
+  --boot-accent: #8cf6ad;
+  --boot-surface: #1a3526;
+  --boot-panel: #0c1712;
+  --boot-border: #3b7755;
+  --boot-grid: #8cf6ad17;
+  --boot-glow: #59f58922;
+}
+
+html { background: var(--boot-background); }
+body { margin: 0; background: inherit; }
+#root:not(:empty) + #td-first-paint { display: none; }
+
+.td-boot {
+  box-sizing: border-box;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: max(1rem, env(safe-area-inset-top)) max(1.5rem, env(safe-area-inset-right))
+    max(1rem, env(safe-area-inset-bottom)) max(1.5rem, env(safe-area-inset-left));
+  background: radial-gradient(ellipse at center, var(--boot-glow), transparent 70%), var(--boot-background);
+  color: var(--boot-text);
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+}
+
+.td-boot::before,
+.td-boot::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.td-boot::before {
+  inset: -28px 0 0;
+  background-image: linear-gradient(var(--boot-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--boot-grid) 1px, transparent 1px);
+  background-size: 28px 28px;
+  animation: td-boot-grid 2.8s linear infinite;
+}
+
+.td-boot::after {
+  inset: -8rem 0 auto;
+  height: 8rem;
+  border-bottom: 1px solid var(--boot-border);
+  background: linear-gradient(transparent, var(--boot-glow));
+  animation: td-boot-sweep 3.7s linear infinite;
+}
+
+.td-boot-panel {
+  box-sizing: border-box;
+  width: min(100%, 23rem);
+  padding: 1rem;
+  display: grid;
+  gap: 1rem;
+  background: var(--boot-panel);
+  border: 1px solid var(--boot-border);
+  border-radius: .625rem;
+  box-shadow: 0 0 2rem var(--boot-glow);
+}
+
+.td-boot-header {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding-bottom: .875rem;
+  border-bottom: 1px solid var(--boot-grid);
+}
+
+.td-boot-mark {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: var(--boot-accent);
+  background: var(--boot-surface);
+  border: 1px solid currentColor;
+  border-radius: .375rem;
+}
+
+.td-boot-name { font-size: 1.375rem; letter-spacing: -.04em; }
+
+.td-boot-led {
+  width: .375rem;
+  height: .375rem;
+  margin-inline-start: auto;
+  border-radius: 50%;
+  background: var(--boot-accent);
+  box-shadow: 0 0 .75rem var(--boot-accent);
+}
+
+.td-boot-status {
+  margin: 0;
+  min-height: 2.7em;
+  display: flex;
+  gap: .625rem;
+  font-size: .8125rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.td-boot-prompt { color: var(--boot-accent); font-weight: 700; }
+.td-boot-output { animation: td-boot-output .24s ease-out both; }
+.td-boot-output::after {
+  content: "";
+  display: inline-block;
+  width: .55em;
+  height: 1em;
+  margin-inline-start: .35em;
+  vertical-align: -.15em;
+  background: var(--boot-accent);
+  animation: td-boot-cursor 1.2s steps(1, end) infinite;
+}
+
+.td-boot-track { height: .375rem; border-radius: .125rem; overflow: hidden; background: var(--boot-surface); }
+.td-boot-fill {
+  display: block;
+  height: 100%;
+  background: repeating-linear-gradient(90deg, var(--boot-accent) 0 6px, transparent 6px 8px);
+  transition: width .2s ease-out;
+}
+
+.td-boot-fill--pending { width: 30%; animation: td-boot-scan 1.4s ease-in-out infinite alternate; }
+@keyframes td-boot-grid { to { transform: translateY(28px); } }
+@keyframes td-boot-sweep { to { transform: translateY(calc(100dvh + 8rem)); } }
+@keyframes td-boot-output { from { opacity: .5; transform: translateY(.15em); } }
+@keyframes td-boot-cursor { 50% { opacity: 0; } }
+@keyframes td-boot-scan { to { transform: translateX(233%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .td-boot::before,
+  .td-boot::after,
+  .td-boot-output,
+  .td-boot-output::after,
+  .td-boot-fill { animation: none; transition: none; }
+  .td-boot::after { display: none; }
+}

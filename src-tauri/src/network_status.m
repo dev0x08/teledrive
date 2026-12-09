@@ -2,7 +2,7 @@
 #import <Network/Network.h>
 #include <stdatomic.h>
 // 0 unknown, 1 offline, 2 Wi-Fi/wired, 3 cellular, 4 other metered/constrained.
-// Interface type wins over path cost flags. Low Data Mode on Wi-Fi is still Wi-Fi.
+// FIX: If a path can carry both Wi-Fi and cellular traffic, treat it as cellular.
 static atomic_int status = 0;
 static nw_path_monitor_t monitor;
 int teledrive_network_status(void) {
@@ -15,8 +15,8 @@ int teledrive_network_status(void) {
             nw_path_status_t pathStatus = nw_path_get_status(path);
             if (pathStatus == nw_path_status_unsatisfied) next = 1;
             else if (pathStatus == nw_path_status_satisfied) {
-                if (nw_path_uses_interface_type(path, nw_interface_type_wifi) || nw_path_uses_interface_type(path, nw_interface_type_wired)) next = 2;
-                else if (nw_path_uses_interface_type(path, nw_interface_type_cellular)) next = 3;
+                if (nw_path_uses_interface_type(path, nw_interface_type_cellular)) next = 3;
+                else if (nw_path_uses_interface_type(path, nw_interface_type_wifi) || nw_path_uses_interface_type(path, nw_interface_type_wired)) next = 2;
                 else if (nw_path_is_constrained(path) || nw_path_is_expensive(path)) next = 4;
             }
             atomic_store_explicit(&status, next, memory_order_release);

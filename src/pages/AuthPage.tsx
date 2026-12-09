@@ -290,71 +290,6 @@ function FormInput({
 
 const FloatingInput = FormInput;
 
-interface OtpBoxProps {
-  value: string;
-  onChange: (val: string) => void;
-  onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
-  onPaste: (e: React.ClipboardEvent<HTMLInputElement>) => void;
-  inputRef: (el: HTMLInputElement | null) => void;
-  disabled: boolean;
-  index: number;
-  isFilled: boolean;
-  totalDigits: number;
-}
-
-function OtpBox({
-  value,
-  onChange,
-  onKeyDown,
-  onPaste,
-  inputRef,
-  disabled,
-  index,
-  isFilled,
-  totalDigits,
-}: OtpBoxProps) {
-  const { t } = useTranslation("auth");
-  const [focused, setFocused] = useState(false);
-
-  return (
-    <div
-      className="relative min-w-0 flex-1 max-w-[48px]"
-    >
-      <input
-        ref={inputRef}
-        type="text"
-        inputMode="numeric"
-        pattern="[0-9]*"
-        maxLength={1}
-        autoComplete={index === 0 ? "one-time-code" : "off"}
-        enterKeyHint={index === totalDigits - 1 ? "done" : "next"}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={onKeyDown}
-        onPaste={onPaste}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        disabled={disabled}
-        aria-label={t("otp.digit", { number: index + 1 })}
-        className={`
-          w-full h-12 sm:h-13 text-xl tabular-nums
-          text-center font-semibold rounded-xl
-          border transition-all duration-200 outline-none
-          bg-white dark:bg-[#18191B]
-          text-foreground
-          ${focused
-            ? "border-[var(--td-action)] dark:border-[#A8C7FA] shadow-[0_0_0_3px_rgba(11,87,208,0.12)]"
-            : isFilled
-            ? "border-sky-500/50 bg-sky-50 dark:bg-sky-950/30 dark:border-sky-400/40"
-            : "border-slate-200 dark:border-white/[0.08]"}
-          ${disabled ? "opacity-60 cursor-not-allowed" : "cursor-text"}
-          caret-transparent
-        `}
-      />
-    </div>
-  );
-}
-
 function ErrorBanner({ message }: { message: string }) {
   return (
     <div className="w-full flex items-start gap-2 p-2.5 rounded-xl bg-rose-500/[0.08] dark:bg-rose-500/[0.12] text-rose-700 dark:text-rose-300 text-xs animate-in fade-in duration-200 text-left">
@@ -447,9 +382,7 @@ export default function AuthPage() {
   const [phone, setPhone] = useState("");
   const [pending, setPending] = useState<PendingLogin | null>(null);
   const pendingRef = useRef<PendingLogin | null>(null);
-  const [otp, setOtp] = useState<string[]>(
-    Array.from({ length: DEFAULT_CODE_LENGTH }, () => "")
-  );
+  const [otp, setOtp] = useState("");
   const [resendAt, setResendAt] = useState(0);
   const [floodUntil, setFloodUntil] = useState(0);
   const [lastError, setLastError] = useState<ReturnType<
@@ -484,7 +417,6 @@ export default function AuthPage() {
   const [openingTelegram, setOpeningTelegram] = useState(false);
   const qrCleanupRef = useRef<(() => void) | null>(null);
 
-  const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
   const sendInFlightRef = useRef(false);
   const verifyInFlightRef = useRef(false);
   const passwordInFlightRef = useRef(false);
@@ -520,19 +452,13 @@ export default function AuthPage() {
   }, []);
 
   useEffect(() => {
-    if (step === "otp") {
-      setTimeout(() => otpRefs.current[0]?.focus(), 100);
-    }
-  }, [step]);
-
-  useEffect(() => {
     return () => {
       if (autoSubmitTimerRef.current) {
         window.clearTimeout(autoSubmitTimerRef.current);
         autoSubmitTimerRef.current = null;
       }
     };
-  }, []);
+  }, [step]);
 
   const applyPending = useCallback((next: PendingLogin | null) => {
     pendingRef.current = next;
@@ -559,8 +485,7 @@ export default function AuthPage() {
       if (!info) return;
       const p = pendingFromSentCode(phoneValue, info, tempSession);
       applyPending(p);
-      const length = info.codeLength > 0 ? info.codeLength : DEFAULT_CODE_LENGTH;
-      setOtp(Array.from({ length }, () => ""));
+      setOtp("");
       setEmailPattern(info.emailPattern || "");
       setEmailCode("");
       setEmailStage("address");
@@ -728,9 +653,7 @@ export default function AuthPage() {
       setResendAt(stored.resendAt);
       setFloodUntil(Math.max(stored.floodUntil, loadFloodUntil(stored.phone)));
       setEmailPattern(stored.emailPattern || "");
-      const length =
-        stored.codeLength > 0 ? stored.codeLength : DEFAULT_CODE_LENGTH;
-      setOtp(Array.from({ length }, () => ""));
+      setOtp("");
 
       if (stored.tempSession) {
         try {
@@ -877,7 +800,7 @@ export default function AuthPage() {
     applyPending(null);
     void disconnectClient();
     setPhone("");
-    setOtp([]);
+    setOtp("");
     setPassword("");
     setLastError(null);
     setStep("qr");
@@ -1191,8 +1114,7 @@ export default function AuthPage() {
         applyPending(null);
         setStep("phone");
       } else if (code === "PHONE_CODE_INVALID" || code === "PHONE_CODE_EMPTY") {
-        setOtp(Array.from({ length: codeLength }, () => ""));
-        otpRefs.current[0]?.focus();
+        setOtp("");
       }
       setLastError(info);
     } finally {
@@ -1201,102 +1123,27 @@ export default function AuthPage() {
     }
   };
 
-  const scheduleVerify = (code: string, delayMs: number) => {
-    if (autoSubmitTimerRef.current) {
-      window.clearTimeout(autoSubmitTimerRef.current);
-    }
-    autoSubmitTimerRef.current = window.setTimeout(() => {
-      autoSubmitTimerRef.current = null;
-      void executeVerifyCode(code);
-    }, delayMs);
-  };
-
-  const handleOtpChange = (index: number, val: string) => {
-    if (autoSubmitTimerRef.current) {
+  const handleOtpChange = (value: string) => {
+    if (autoSubmitTimerRef.current !== null) {
       window.clearTimeout(autoSubmitTimerRef.current);
       autoSubmitTimerRef.current = null;
     }
-    const digits = val.replace(/[^0-9]/g, "");
-    if (!digits) {
-      const next = [...otp];
-      next[index] = "";
-      setOtp(next);
-      return;
-    }
+    const code = value.replace(/[^0-9]/g, "").slice(0, codeLength);
+    setOtp(code);
 
-    if (digits.length > 1) {
-      const next = [...otp];
-      for (let i = 0; i < digits.length && index + i < codeLength; i++) {
-        next[index + i] = digits[i];
-      }
-      setOtp(next);
-      const focusIndex = Math.min(index + digits.length, codeLength - 1);
-      otpRefs.current[focusIndex]?.focus();
-      if (!next.includes("")) {
-        scheduleVerify(next.join(""), 50);
-      }
-      return;
-    }
-
-    const next = [...otp];
-    next[index] = digits[0];
-    setOtp(next);
-
-    if (index < codeLength - 1) {
-      otpRefs.current[index + 1]?.focus();
-    }
-
-    if (!next.includes("")) {
-      scheduleVerify(next.join(""), 50);
-    }
-  };
-
-  const handleOtpKeyDown = (
-    index: number,
-    e: React.KeyboardEvent<HTMLInputElement>
-  ) => {
-    if (e.key === "Backspace") {
-      if (!otp[index] && index > 0) {
-        otpRefs.current[index - 1]?.focus();
-      }
-    } else if (e.key === "ArrowLeft" && index > 0) {
-      otpRefs.current[index - 1]?.focus();
-    } else if (e.key === "ArrowRight" && index < codeLength - 1) {
-      otpRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handleOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
-    e.preventDefault();
-    if (autoSubmitTimerRef.current) {
-      window.clearTimeout(autoSubmitTimerRef.current);
-      autoSubmitTimerRef.current = null;
-    }
-    const rawDigits = e.clipboardData
-      .getData("text")
-      .replace(/[^0-9]/g, "")
-      .slice(0, codeLength);
-    if (!rawDigits) return;
-
-    const newOtp = Array.from({ length: codeLength }, () => "");
-    rawDigits.split("").forEach((d, i) => {
-      newOtp[i] = d;
-    });
-    setOtp(newOtp);
-
-    const focusIndex = Math.min(rawDigits.length, codeLength - 1);
-    setTimeout(() => {
-      otpRefs.current[focusIndex]?.focus();
-    }, 0);
-
-    if (rawDigits.length === codeLength) {
-      scheduleVerify(rawDigits, 60);
+    const attempt = pendingRef.current;
+    if (attempt && code.length === codeLength) {
+      autoSubmitTimerRef.current = window.setTimeout(() => {
+        autoSubmitTimerRef.current = null;
+        if (pendingRef.current !== attempt) return;
+        void executeVerifyCode(code);
+      }, 60);
     }
   };
 
   const handleVerifyOTP = async (e: React.FormEvent) => {
     e.preventDefault();
-    const code = otp.join("");
+    const code = otp;
     if (code.length !== codeLength) {
       setError(t("errors.incompleteCode", { count: codeLength }));
       return;
@@ -1503,67 +1350,20 @@ export default function AuthPage() {
 
   return (
     <div className="td-auth fixed inset-0 w-full overflow-y-auto overscroll-contain select-none flex flex-col items-center px-4 pt-[max(calc(var(--safe-area-top,0px)+12px),env(safe-area-inset-top,12px))] pb-[max(calc(var(--safe-area-bottom,0px)+12px),env(safe-area-inset-bottom,12px))]">
-      <div className="w-full max-w-[400px] flex justify-end shrink-0 z-30 mb-4">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-10 px-3 rounded-xl text-xs font-medium text-muted-foreground bg-card hover:bg-card/80 border border-border/60 flex items-center gap-1.5 cursor-pointer"
-            >
-              <Languages className="h-3.5 w-3.5 text-primary" />
-              <span>
-                {SUPPORTED_LANGUAGES.find(
-                  (l) => l.code === (i18n.resolvedLanguage || i18n.language)
-                )?.label ?? "Lang"}
-              </span>
-              <ChevronDown className="size-3 opacity-60" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="end"
-            className="w-40 p-1 rounded-xl bg-popover border border-border/60 shadow-xl"
-          >
-            {SUPPORTED_LANGUAGES.map((lang) => {
-              const currentLng = i18n.resolvedLanguage || i18n.language;
-              const isSelected = currentLng === lang.code;
-              return (
-                <DropdownMenuItem
-                  key={lang.code}
-                  onClick={() => i18n.changeLanguage(lang.code)}
-                  className={cn(
-                    "flex items-center justify-between px-2.5 py-1.5 text-xs rounded-lg cursor-pointer transition-colors",
-                    isSelected
-                      ? "bg-accent/40 dark:bg-accent/50 text-primary font-medium"
-                      : "text-foreground hover:bg-muted/60"
-                  )}
-                >
-                  <span>{lang.label}</span>
-                  {isSelected && (
-                    <Check className="h-3.5 w-3.5 text-primary" />
-                  )}
-                </DropdownMenuItem>
-              );
-            })}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-
       <div className="my-auto w-full max-w-[400px] shrink-0 flex flex-col items-center z-10 py-2">
-        <div className="flex flex-col items-center mb-5">
+        <div className={cn("flex flex-col items-center", step === "otp" ? "mb-3" : "mb-5")}>
           <Link
             to="/drive/my-drive"
             className="inline-flex flex-col items-center gap-2 group"
           >
-            <TerminalMark className="size-20" />
-            <span className="td-brand-name text-[26px] font-bold text-foreground">
+            <TerminalMark className={step === "otp" ? "size-12" : "size-20"} />
+            <span className={cn("td-brand-name font-bold text-foreground", step === "otp" ? "text-xl" : "text-[26px]")}>
               TeleDrive
             </span>
           </Link>
         </div>
 
-        <div className="td-auth-card w-full min-w-0 p-5 sm:p-7">
+        <div className={cn("td-auth-card w-full min-w-0", step === "otp" ? "p-4" : "p-5 sm:p-7")}>
           {error && (
             <div className="mb-3">
               <ErrorBanner message={error} />
@@ -1762,8 +1562,8 @@ export default function AuthPage() {
               noValidate
             >
               <div className="text-center space-y-0.5">
-                <div className="inline-flex items-center justify-center size-11 rounded-2xl bg-sky-500/10 mb-2">
-                  <MessageSquare className="size-5 text-[#1677ed] dark:text-sky-300" />
+                <div className="inline-flex items-center justify-center size-9 rounded-lg border border-border bg-accent mb-1">
+                  <MessageSquare className="size-4 text-primary" />
                 </div>
                 <h1 className="text-xl font-bold tracking-tight text-foreground leading-tight">
                   {t("otp.title")}
@@ -1789,18 +1589,18 @@ export default function AuthPage() {
               </div>
 
               {deliveryType === "app" ? (
-                <div className="p-3 rounded-2xl bg-[#eff7ff] dark:bg-sky-950/30 text-left border border-sky-500/10 space-y-2">
+                <div className="p-2.5 rounded-lg bg-accent text-left border border-border space-y-2">
                   <div className="flex items-start gap-2.5">
-                    <div className="w-7 h-7 rounded-xl bg-sky-500/20 dark:bg-sky-400/20 flex items-center justify-center shrink-0 mt-0.5">
-                      <Send className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                    <div className="w-7 h-7 rounded-xl bg-card flex items-center justify-center shrink-0 mt-0.5">
+                      <Send className="h-3.5 w-3.5 text-primary" />
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-sm font-semibold text-sky-950 dark:text-sky-100">
+                        <span className="text-sm font-semibold text-accent-foreground">
                           {t("otp.delivery.appTitle")}
                         </span>
                       </div>
-                      <p className="text-xs text-sky-900/80 dark:text-sky-200/80 leading-relaxed mt-1">
+                      <p className="text-xs text-muted-foreground leading-relaxed mt-1">
                         {t("otp.delivery.appDesc")}
                       </p>
                     </div>
@@ -1809,7 +1609,7 @@ export default function AuthPage() {
                     type="button"
                     disabled={openingTelegram}
                     onClick={() => handleOpenTelegram("tg://resolve?domain=telegram")}
-                    className="flex items-center justify-center gap-2 w-full min-h-10 px-3 rounded-xl bg-card border border-sky-500/20 text-[#1677ed] dark:text-sky-300 text-sm font-semibold transition-colors hover:bg-sky-500/10 cursor-pointer disabled:opacity-60"
+                    className="flex items-center justify-center gap-2 w-full min-h-11 px-3 rounded-lg bg-card border border-border text-primary text-sm font-semibold transition-colors hover:bg-muted cursor-pointer disabled:opacity-60"
                   >
                     {openingTelegram ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1884,7 +1684,7 @@ export default function AuthPage() {
               ) : deliveryType === "fragment" ? (
                 <div className="p-2.5 rounded-xl bg-sky-500/10 text-left border border-sky-500/20 animate-in fade-in duration-200">
                   <div className="flex items-center gap-2.5">
-                    <ExternalLink className="h-4 w-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                    <ExternalLink className="h-4 w-4 text-primary shrink-0" />
                     <div className="flex-1 min-w-0">
                       <span className="text-[11px] font-semibold text-foreground">
                         {t("otp.delivery.fragmentTitle")}
@@ -1907,25 +1707,27 @@ export default function AuthPage() {
                 </div>
               ) : null}
 
-              <div
-                className="flex justify-center gap-2 w-full py-1"
-              >
-                {otp.map((digit, idx) => (
-                  <OtpBox
-                    key={idx}
-                    index={idx}
-                    value={digit}
-                    isFilled={digit.length > 0}
-                    inputRef={(el) => {
-                      otpRefs.current[idx] = el;
-                    }}
-                    disabled={loading}
-                    onChange={(val) => handleOtpChange(idx, val)}
-                    onKeyDown={(e) => handleOtpKeyDown(idx, e)}
-                    onPaste={handleOtpPaste}
-                    totalDigits={codeLength}
-                  />
-                ))}
+              <div className="td-otp" dir="ltr">
+                <div aria-hidden="true" className="td-otp-cells"
+                  style={{ gridTemplateColumns: `repeat(${codeLength}, minmax(0, 1fr))` }}>
+                  {Array.from({ length: codeLength }, (_, index) => (
+                    <span key={index} data-filled={index < otp.length} data-next={index === otp.length}>
+                      {otp[index] ?? "_"}
+                    </span>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  enterKeyHint="done"
+                  aria-label={t("otp.codeInput")}
+                  value={otp}
+                  disabled={loading}
+                  onChange={(event) => handleOtpChange(event.target.value)}
+                />
               </div>
 
               <ResendFooter
@@ -1942,14 +1744,14 @@ export default function AuthPage() {
                   loading={loading}
                   loadingLabel={t("otp.verifying")}
                   label={t("otp.verify")}
-                  disabled={loading || otp.join("").length !== codeLength}
+                  disabled={loading || otp.length !== codeLength}
                 />
                 <BackButton
                   disabled={loading}
                   onClick={() => {
                     applyPending(null);
                     setStep("phone");
-                    setOtp(Array.from({ length: codeLength }, () => ""));
+                    setOtp("");
                     setError(null);
                   }}
                   label={t("otp.differentNumber")}
@@ -1961,7 +1763,7 @@ export default function AuthPage() {
                   type="button"
                   onClick={openQrStep}
                   disabled={loading}
-                  className="inline-flex min-h-11 items-center justify-center gap-2 text-xs text-center font-medium text-[#1677ed] dark:text-sky-300 hover:bg-sky-500/5 py-2 px-2 rounded-xl transition-colors cursor-pointer"
+                  className="inline-flex min-h-11 items-center justify-center gap-2 text-xs text-center font-medium text-primary hover:bg-accent py-2 px-2 rounded-xl transition-colors cursor-pointer"
                 >
                   <QrCode className="h-3.5 w-3.5" />
                   <span>{t("otp.tryQr")}</span>
@@ -2372,7 +2174,53 @@ export default function AuthPage() {
         )}
       </div>
 
-      <footer className="w-full text-center z-10 shrink-0 mt-5">
+      <footer className="w-full text-center z-10 shrink-0 mt-4 space-y-2">
+        <div className="flex justify-center">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-10 px-3 rounded-xl text-xs font-medium text-muted-foreground bg-card hover:bg-card/80 border border-border/60 flex items-center gap-1.5 cursor-pointer"
+              >
+                <Languages className="h-3.5 w-3.5 text-primary" />
+                <span>
+                  {SUPPORTED_LANGUAGES.find(
+                    (l) => l.code === (i18n.resolvedLanguage || i18n.language)
+                  )?.label ?? "Lang"}
+                </span>
+                <ChevronDown className="size-3 opacity-60" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="center" side="top"
+              className="w-40 p-1 rounded-xl bg-popover border border-border/60 shadow-xl"
+            >
+              {SUPPORTED_LANGUAGES.map((lang) => {
+                const currentLng = i18n.resolvedLanguage || i18n.language;
+                const isSelected = currentLng === lang.code;
+                return (
+                  <DropdownMenuItem
+                    key={lang.code}
+                    onClick={() => i18n.changeLanguage(lang.code)}
+                    className={cn(
+                      "flex items-center justify-between px-2.5 py-1.5 text-xs rounded-lg cursor-pointer transition-colors",
+                      isSelected
+                        ? "bg-accent/40 dark:bg-accent/50 text-primary font-medium"
+                        : "text-foreground hover:bg-muted/60"
+                    )}
+                  >
+                    <span>{lang.label}</span>
+                    {isSelected && (
+                      <Check className="h-3.5 w-3.5 text-primary" />
+                    )}
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
         <p className="flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground/80">
           <ShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />
           {t("footer", { version: APP_VERSION })}

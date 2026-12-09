@@ -1,9 +1,16 @@
 {
   "page": {
     "title": "Cài đặt",
+    "backToSettings": "Quay lại {{title}}",
     "backToDrive": "Quay lại Drive"
   },
   "nav": {
+    "sync": "Đồng bộ và sao lưu",
+    "offlineSync": "Tải ngoại tuyến (Smart Sync)",
+    "librarySync": "Đồng bộ bộ sưu tập",
+    "deviceStorage": "Dung lượng và bộ nhớ đệm",
+    "more": "Thêm",
+    "smartTools": "Công cụ nâng cao",
     "account": "Tài khoản Telegram",
     "backup": "Sao lưu thiết bị",
     "appearance": "Giao diện",
@@ -203,7 +210,7 @@
       "noFolders": "Hãy chọn ít nhất một thư mục nguồn trước"
     },
     "ios": {
-      "intro": "Sao lưu dữ liệu đã chọn vào Telegram, giữ bản sao khi xóa dữ liệu trên iPhone.",
+      "intro": "Tải bản sao mã hóa của ảnh, video và thư mục đã chọn từ iPhone lên Telegram. Bản sao vẫn còn khi bạn xóa tệp gốc trên iPhone.",
       "scopeNotice": "Chỉ sao lưu ảnh, video được cấp quyền và thư mục bạn chọn. Không sao lưu toàn bộ iPhone. iOS có thể đình chỉ tác vụ nền.",
       "library": "Thư viện ảnh",
       "photos": "Sao lưu ảnh gốc",

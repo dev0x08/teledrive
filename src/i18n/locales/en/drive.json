@@ -4,6 +4,8 @@
     "close": "Close"
   },
   "splash": {
+    "loading": "Opening TeleDrive…",
+    "restoringSession": "Restoring session…",
     "connecting": "Connecting to Telegram..."
   },
   "nav": {
@@ -308,6 +310,9 @@
     }
   },
   "media": {
+    "downloadWarningTitle": "Download over mobile data?",
+    "downloadWarning": "This file may use a significant amount of mobile data. Continue to allow this download over mobile data.",
+    "downloadWaitingWifi": "Download paused. Connect to Wi-Fi to resume automatically.",
     "streamWarningTitle": "Stream on mobile data",
     "streamWarning": "Streaming uses mobile data and may incur charges. Continue playing this file?",
     "streamCancel": "Cancel",

@@ -317,7 +317,9 @@ async function runTick(){
     const out=new Uint8Array(length);let base=0,written=0;
     for(const seg of segments){
      const a=Math.max(offset,base),b=Math.min(offset+length,base+seg.size);
-     if(a<b)for await(const chunk of iteratePipelinedDownloadParts({client:getClient(),media:seg.media,peer,messageId:seg.messageId,fileSize:seg.size,startOffset:a-base,endOffset:b-base-1,concurrency:1,signal:controller.signal,requireChunkedPhoto:true})){
+     if(a<b)for await(const chunk of iteratePipelinedDownloadParts({client:getClient(),media:seg.media,peer,messageId:seg.messageId,fileSize:seg.size,startOffset:a-base,endOffset:b-base-1,concurrency:1,signal:controller.signal,requireChunkedPhoto:true,
+      // FIX: Check the current interface before each Telegram part, even inside a cache block.
+      waitWhilePaused:async()=>await refreshNetwork()==="wifi"&&valid()})){
       if(!valid())return;out.set(chunk,written);written+=chunk.length;
      }
      base+=seg.size;if(base>=offset+length)break;

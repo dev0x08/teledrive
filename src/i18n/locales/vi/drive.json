@@ -4,6 +4,8 @@
     "close": "Đóng"
   },
   "splash": {
+    "loading": "Đang mở TeleDrive…",
+    "restoringSession": "Đang khôi phục phiên…",
     "connecting": "Đang kết nối Telegram..."
   },
   "nav": {
@@ -308,6 +310,9 @@
     }
   },
   "media": {
+    "downloadWarningTitle": "Tải bằng dữ liệu di động?",
+    "downloadWarning": "Tệp này có thể dùng nhiều dữ liệu di động. Chỉ tiếp tục nếu bạn đồng ý tải tệp này qua mạng di động.",
+    "downloadWaitingWifi": "Đã tạm dừng tải. Kết nối Wi-Fi để tự tiếp tục.",
     "streamWarningTitle": "Phát qua mạng di động",
     "streamWarning": "Phát trực tuyến sẽ sử dụng dung lượng 4G/5G và có thể phát sinh phí. Bạn muốn tiếp tục phát tệp này?",
     "streamCancel": "Hủy",

@@ -5,13 +5,24 @@
     <link rel="icon" type="image/png" href="/teledrive.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>TeleDrive</title>
-    <style>html{background:#eaf2e9}html.dark{background:#080f0d}body{margin:0;background:inherit}</style>
+    <link rel="stylesheet" href="/boot.css" />
     <script src="/bootstrap.js"></script>
     <script src="/pdfjs/pdf.min.js"></script>
   </head>
 
   <body>
     <div id="root"></div>
+    <div id="td-first-paint" class="td-boot" aria-hidden="true">
+      <div class="td-boot-panel">
+        <div class="td-boot-header">
+          <span class="td-boot-mark">&gt;_</span>
+          <strong class="td-boot-name">TeleDrive</strong>
+          <span class="td-boot-led"></span>
+        </div>
+        <p class="td-boot-status"><span class="td-boot-prompt">&gt;</span><span class="td-boot-output"></span></p>
+        <div class="td-boot-track"><span class="td-boot-fill td-boot-fill--pending"></span></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

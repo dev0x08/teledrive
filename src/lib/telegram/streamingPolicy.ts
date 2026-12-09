@@ -22,20 +22,21 @@ export function streamingDecision(p:StreamingPolicy,n:NetworkKind,approved=false
  if(n==="cellular"&&p.cellular)return p.warn&&!approved?"warn":"allow";
  return "block";
 }
-type Prompt={id:number;name:string;size:number};
+type Prompt={id:number;name:string;size:number;kind:"stream"|"download"};
 export const useStreamingPrompt=create<{prompt:Prompt|null}>(()=>({prompt:null}));
 let sequence=0;
 let pending:{id:number;finish:(ok:boolean)=>void}|null=null;
 export function answerStreamingPrompt(id:number,ok:boolean){if(pending?.id===id)pending.finish(ok);}
 export function cancelStreamingPrompt(){pending?.finish(false);}
-function ask(name:string,size:number,signal:AbortSignal):Promise<boolean>{
+export function askCellularConsent(name:string,size:number,signal:AbortSignal,kind:Prompt["kind"]="stream"):Promise<boolean>{
  if(document.hidden||signal.aborted||useAppLockStore.getState().isLocked)return Promise.resolve(false);
+ if(pending&&kind==="download")return Promise.resolve(false);
  cancelStreamingPrompt();
  return new Promise(resolve=>{
   const id=++sequence;
   const cancel=()=>finish(false);
   const finish=(ok:boolean)=>{if(pending?.id!==id)return;pending=null;signal.removeEventListener("abort",cancel);useStreamingPrompt.setState({prompt:null});resolve(ok);};
-  pending={id,finish};signal.addEventListener("abort",cancel,{once:true});useStreamingPrompt.setState({prompt:{id,name,size}});
+  pending={id,finish};signal.addEventListener("abort",cancel,{once:true});useStreamingPrompt.setState({prompt:{id,name,size,kind}});
  });
 }
 export function createStreamingGate(account:string,name:string,size:number,signal:AbortSignal){
@@ -48,7 +49,7 @@ export function createStreamingGate(account:string,name:string,size:number,signa
   if(!valid())throw new DOMException("Playback cancelled","AbortError");
   let decision=streamingDecision(readStreamingPolicy(account),network,approved);
   if(decision==="warn"){
-   if(!request)request=ask(name,size,signal);
+   if(!request)request=askCellularConsent(name,size,signal);
    const task=request;const ok=await task;if(request===task)request=null;
    if(!ok||!valid())throw Error(i18n.t("drive:media.streamCancelled"));
    approved=true;

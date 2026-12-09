@@ -1,5 +1,5 @@
 import { TerminalMark } from "@/components/layout/TerminalMark";
-import SmartToolsSection from "@/components/settings/SmartToolsSection";
+import SmartToolsSection, { OfflineSyncSection } from "@/components/settings/SmartToolsSection";
 import LibraryBackupSection from "@/components/settings/LibraryBackupSection";
 import SecurityHistorySection from "@/components/settings/SecurityHistorySection";
 import { useState } from "react";
@@ -8,7 +8,7 @@ import { LogOut } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, ChevronRight, Smartphone, HardDrive, Database, Info, Shield, Lock } from "lucide-react";
+import { ArrowLeft, ChevronRight, Smartphone, HardDrive, Database, Info, Shield, Lock, RefreshCw, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import TelegramAccountSection from "@/components/settings/TelegramAccountSection";
 import StorageSection from "@/components/settings/StorageSection";
@@ -20,69 +20,58 @@ import SettingsSecuritySection from "@/components/settings/SettingsSecuritySecti
 import AboutSection from "@/components/settings/AboutSection";
 import RecoveryDialog from "@/components/settings/RecoveryDialog";
 
-type SectionType = "libraryBackup" | "smart" | "history" | "vault" | "account" | "backup" | "security" | "storage" | "cache" | "about";
-
 export default function SettingsPage() {
-  const { t,i18n } = useTranslation("settings");
+  const { t } = useTranslation("settings");
   const navigate = useNavigate();
-  const [params]=useSearchParams();
+  const [params, setParams] = useSearchParams();
 
-  // Default active section is Telegram Account
-  const requested=params.get("section");
-  const initialSection:SectionType=requested==="storage"?"storage":requested==="libraryBackup"?"libraryBackup":requested==="smart"?"smart":requested==="security"?"security":requested==="cache"&&isTauriRuntime()?"cache":"account";
-  const [activeSection, setActiveSection] = useState<SectionType>(initialSection);
-
-  // For mobile navigation flow: nav list -> tap -> shows content screen with a back button to nav list
-  const [mobileShowContent, setMobileShowContent] = useState(()=>requested==="storage"||requested==="libraryBackup"||requested==="account"||requested==="smart"||requested==="security"||(requested==="cache"&&isTauriRuntime()));
-
-  const sections = [
-    {id:"libraryBackup" as const,label:i18n.language.startsWith("vi")?"Đồng bộ bộ sưu tập":"Library sync",icon:Database,component:LibraryBackupSection},
-    {id:"smart" as const,label:i18n.language.startsWith("vi")?"Công cụ thông minh":"Smart tools",icon:Database,component:SmartToolsSection},
+  // FIX: Keep Telegram first and group settings with related actions.
+  const groups = [
+    { id: "account", label: t("nav.account"), icon: Smartphone, component: TelegramAccountSection },
     {
-      id: "account" as const,
-      label: t("nav.account"),
-      icon: Smartphone,
-      component: TelegramAccountSection,
+      id: "sync", label: t("nav.sync"), icon: RefreshCw,
+      children: [
+        { id: "backup", label: t("nav.backup"), icon: Shield, component: BackupSection },
+        ...(isTauriRuntime() ? [{ id: "offlineSync", label: t("nav.offlineSync"), icon: RefreshCw, component: OfflineSyncSection }] : []),
+        { id: "libraryBackup", label: t("nav.librarySync"), icon: Database, component: LibraryBackupSection },
+      ],
     },
     {
-      id: "backup" as const,
-      label: t("nav.backup"),
-      icon: Shield,
-      component: BackupSection,
+      id: "deviceStorage", label: t("nav.deviceStorage"), icon: HardDrive,
+      children: [
+        { id: "storage", label: t("nav.storage"), icon: HardDrive, component: StorageSection },
+        ...(isTauriRuntime() ? [{ id: "cache", label: t("nav.cache"), icon: Database, component: CacheSection }] : []),
+      ],
     },
     {
-      id: "security" as const,
-      label: t("nav.security"),
-      icon: Lock,
-      component: SettingsSecuritySection,
+      id: "protection", label: t("nav.security"), icon: Lock,
+      children: [
+        { id: "security", label: t("nav.general"), icon: Lock, component: SettingsSecuritySection },
+        { id: "vault", label: t("security.advanced.vaultTitle"), icon: Lock, component: PrivateVaultSection },
+        { id: "history", label: t("security.advanced.securityHistory"), icon: Shield, component: SecurityHistorySection },
+      ],
     },
-    { id: "history" as const, label: t("security.advanced.securityHistory"), icon: Shield, component: SecurityHistorySection },
-    { id: "vault" as const, label: t("security.advanced.vaultTitle"), icon: Lock, component: PrivateVaultSection },
     {
-      id: "storage" as const,
-      label: t("nav.storage"),
-      icon: HardDrive,
-      component: StorageSection,
-    },
-    ...(isTauriRuntime() ? [{
-      id: "cache" as const,
-      label: t("nav.cache"),
-      icon: Database,
-      component: CacheSection,
-    }] : []),
-    {
-      id: "about" as const,
-      label: t("nav.about"),
-      icon: Info,
-      component: AboutSection,
+      id: "more", label: t("nav.more"), icon: Info,
+      children: [
+        { id: "smart", label: t("nav.smartTools"), icon: Wrench, component: SmartToolsSection },
+        { id: "about", label: t("nav.about"), icon: Info, component: AboutSection },
+      ],
     },
   ];
 
-  const ActiveComponent = sections.find((s) => s.id === activeSection)?.component || TelegramAccountSection;
+  const requested = params.get("section");
+  const activeGroup = groups.find((group) => group.id === requested);
+  const parent = groups.find((group) => group.children?.some((section) => section.id === requested));
+  const activeSection = activeGroup ?? parent?.children?.find((section) => section.id === requested);
+  const ActiveComponent = activeSection?.component;
+  const rows = activeGroup?.children ?? groups;
 
-  const handleMobileSelect = (secId: SectionType) => {
-    setActiveSection(secId);
-    setMobileShowContent(true);
+  const selectSection = (id?: string) => {
+    const next = new URLSearchParams(params);
+    if (id) next.set("section", id);
+    else next.delete("section");
+    setParams(next, { replace: true });
   };
 
   // Logout state
@@ -170,22 +159,20 @@ export default function SettingsPage() {
           size="icon"
           className="rounded-full h-10 w-10 hover:bg-accent dark:hover:bg-muted text-muted-foreground hover:text-foreground dark:hover:text-foreground cursor-pointer transition-colors"
           onClick={() => {
-            if (mobileShowContent) {
-              setMobileShowContent(false);
+            if (activeSection) {
+              selectSection(parent?.id);
             } else {
               navigate("/drive/my-drive");
             }
           }}
-          title={t("page.backToDrive")}
+          aria-label={activeSection ? t("page.backToSettings", { title: parent?.label ?? t("page.title") }) : t("page.backToDrive")}
         >
           <ArrowLeft className="h-5 w-5" />
         </Button>
         <div className="flex items-center gap-2.5">
           <TerminalMark className="size-7" />
           <h2 className="text-lg font-semibold tracking-tight text-foreground">
-            {mobileShowContent
-              ? sections.find((s) => s.id === activeSection)?.label ?? t("page.title")
-              : t("page.title")}
+            {activeSection?.label ?? t("page.title")}
           </h2>
         </div>
       </header>
@@ -193,16 +180,16 @@ export default function SettingsPage() {
       {/* Main settings body */}
       <div className="flex-1 flex overflow-hidden">
         {/* Settings navigation */}
-        {!mobileShowContent && (
-          <aside className="td-surface w-full overflow-y-auto px-3 py-2 pb-[max(var(--safe-area-bottom,1.5rem),1.5rem)]">
+        {!ActiveComponent && (
+          <aside key={activeGroup?.id ?? "root"} className="td-surface w-full overflow-y-auto px-3 py-2 pb-[max(var(--safe-area-bottom,1.5rem),1.5rem)]">
             <div className="td-panel max-w-2xl mx-auto divide-y divide-border overflow-hidden mt-2">
-              {sections.map((sec) => {
+              {rows.map((sec) => {
                 const Icon = sec.icon;
                 return (
                   <button
                     key={sec.id}
                     type="button"
-                    onClick={() => handleMobileSelect(sec.id)}
+                    onClick={() => selectSection(sec.id)}
                     className="w-full flex items-center justify-between gap-3.5 px-4 min-h-14 text-sm font-medium text-left text-foreground hover:bg-accent active:bg-accent transition-colors"
                   >
                     <div className="flex items-center gap-3.5 min-w-0">
@@ -214,20 +201,20 @@ export default function SettingsPage() {
                 );
               })}
             </div>
-            <div className="td-panel mt-3 max-w-2xl mx-auto">
+            {!activeSection && <div className="td-panel mt-3 max-w-2xl mx-auto">
               <button type="button" onClick={() => setLogoutDialogOpen(true)} className="w-full flex items-center gap-3.5 px-4 min-h-14 rounded-xl text-sm font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/20 transition-colors text-left">
                 <LogOut className="h-5 w-5 shrink-0" />
                 {t("logout.button")}
               </button>
-            </div>
+            </div>}
           </aside>
         )}
 
         {/* Settings Panel Content Area */}
-        {mobileShowContent && (
+        {ActiveComponent && (
           <div className="td-surface flex-1 overflow-hidden flex flex-col">
             <div className="flex-1 overflow-y-auto p-4 sm:px-6 pb-[max(var(--safe-area-bottom,1.5rem),1.5rem)]">
-              <div key={activeSection} className="max-w-3xl mx-auto">
+              <div key={activeSection.id} className="max-w-3xl mx-auto">
                 <ActiveComponent />
               </div>
             </div>

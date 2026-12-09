@@ -823,7 +823,21 @@ export function stopIndexRetries(): void {
 }
 
 function queueIndexRetry(): void {
-  if (!indexRetryChannelId) return;
+  if (!indexRetryChannelId) {
+    // FIX: Startup can fail before discovering a channel. Retry the session and initial index.
+    const { phoneNumber, sessionString, isAuthenticated } = useAuthStore.getState();
+    if (coldIndexRetry || !isAuthenticated || !phoneNumber || !sessionString ||
+        useFileStore.getState().indexLoadState !== "incomplete") return;
+    coldIndexRetry = (async () => {
+      const { restoreSession } = await import("./restoreSession");
+      if (await restoreSession() && useAuthStore.getState().sessionString === sessionString) {
+        await bootstrapTeleDrive(undefined, phoneNumber);
+      }
+    })().catch(error => logger.warn("[bootstrap] Initial index retry failed:", error)).finally(() => {
+      coldIndexRetry = null;
+    });
+    return;
+  }
   if (indexRetryTimer) clearTimeout(indexRetryTimer);
   const delay =
     INDEX_RETRY_DELAYS_MS[Math.min(indexRetryAttempt, INDEX_RETRY_DELAYS_MS.length - 1)];
@@ -908,6 +922,8 @@ async function runIndexRetry(): Promise<void> {
     indexRetryRunning = false;
   }
 }
+
+let coldIndexRetry: Promise<void> | null = null;
 
 /** Retry immediately (banner button, online/focus events). */
 export function retryIndexNow(): void {

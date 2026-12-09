@@ -1027,3 +1027,34 @@ img, svg {
   font:700 .625rem/1 var(--font-mono);
   font-variant-numeric:tabular-nums;
 }
+
+.td-otp {
+  position:relative;
+  width:100%;
+  max-width:20rem;
+  margin-inline:auto;
+}
+.td-otp-cells {
+  display:grid;
+  gap:clamp(.25rem,1.5vw,.5rem);
+}
+.td-otp-cells span {
+  display:grid;
+  place-items:center;
+  min-height:44px;
+  border:1px solid var(--border);
+  border-radius:var(--radius-lg);
+  background:var(--background);
+  color:var(--muted-foreground);
+  font:600 1.125rem/1 var(--font-mono);
+}
+.td-otp-cells span[data-filled="true"] { color:var(--primary); background:var(--accent); }
+.td-otp:focus-within .td-otp-cells span[data-next="true"] { border-color:var(--ring); box-shadow:0 0 0 1px var(--ring); }
+.td-otp > input {
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  opacity:0;
+  font-size:16px;
+}
