@@ -39,7 +39,7 @@ import { isIOSBackup,PHOTO_ROOT,VIDEO_ROOT,isPhotoRoot,photoPermission,pickIOSBa
 import { useLicenseStore } from "@/stores/licenseStore";
 import { useEncryptionStore } from "@/lib/secure/e2ee";
 import { useAuthStore } from "@/stores/authStore";
-import { Image,Video,Wifi } from "lucide-react";
+import { Image,Video } from "lucide-react";
 const INTERVAL_PRESETS: Array<{
   value: string;
   labelKey: string;
@@ -225,32 +225,33 @@ export default function BackupSection() {
     INTERVAL_PRESETS.find((p) => p.value === currentPreset)?.labelKey ?? "backup.cadence.off";
 
   return (
-    <div className="space-y-3 select-none max-w-xl mx-auto">
-      <p className="px-1 text-xs leading-relaxed text-muted-foreground">{t(ios?"backup.ios.intro":"backup.compact.intro")}</p>
-        <div className="rounded-xl border border-sky-500/15 bg-sky-500/5 p-3 flex items-start gap-2">
-          <Shield className="size-4 text-sky-600 dark:text-sky-300 shrink-0 mt-0.5"/>
-          <p className="text-xs leading-relaxed text-muted-foreground">{t(ios?"backup.ios.scopeNotice":"backup.compact.iosNotice")}</p>
-        </div>
+    <div className="space-y-2 select-none max-w-xl mx-auto">
+      {ios ? (
+        <details className="px-1 text-xs text-muted-foreground">
+          <summary className="min-h-8 flex items-center gap-2 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+            <Shield className="size-4 text-primary shrink-0"/>
+            <span className="flex-1">{t("backup.compact.scopeTitle")}</span>
+            <ChevronDown className="size-4 shrink-0"/>
+          </summary>
+          <p className="pt-1 leading-relaxed">{t("backup.ios.intro")} {t("backup.ios.scopeNotice")}</p>
+        </details>
+      ) : <p className="px-1 text-xs leading-relaxed text-muted-foreground">{t(isWebRuntime()?"backup.compact.webNotice":"backup.compact.intro")}</p>}
 
-      {ios&&<section className="rounded-2xl border border-border bg-card p-3 space-y-2">
-        <h4 className="text-sm font-semibold">{t("backup.ios.library")}</h4>
-        {([{root:PHOTO_ROOT,Icon:Image,key:"photos"},{root:VIDEO_ROOT,Icon:Video,key:"videos"}] as const).map(({root,Icon,key})=><button type="button" key={root} role="switch" aria-checked={paths.includes(root)} disabled={isRunning||sourceBusy} onClick={()=>void changeSource(root)} className="flex min-h-[50px] items-center gap-3 w-full text-left"><Icon className="size-5 text-blue-500"/><span className="flex-1 text-sm">{t("backup.ios."+key)}</span><span className={cn("relative w-12 h-7 shrink-0 rounded-full",paths.includes(root)?"bg-emerald-500":"bg-muted-foreground/40")}><span className={cn("absolute left-1 top-1 size-5 rounded-full bg-white transition-transform",paths.includes(root)&&"translate-x-5")}/></span></button>)}
+      {ios&&<section className="rounded-xl border border-border bg-card px-3 py-2">
+        <h4 className="text-xs font-semibold text-muted-foreground pb-1">{t("backup.ios.library")}</h4>
+        {([{root:PHOTO_ROOT,Icon:Image,key:"photos"},{root:VIDEO_ROOT,Icon:Video,key:"videos"}] as const).map(({root,Icon,key})=><button type="button" key={root} role="switch" aria-checked={paths.includes(root)} disabled={isRunning||sourceBusy} onClick={()=>void changeSource(root)} className="flex min-h-11 items-center gap-2.5 w-full text-left border-b border-border/60 last:border-b-0 disabled:opacity-50"><Icon className="size-5 text-primary"/><span className="flex-1 text-sm">{t("backup.ios."+key)}</span><span className={cn("relative w-10 h-6 shrink-0 rounded-full",paths.includes(root)?"bg-primary":"bg-muted-foreground/40")}><span className={cn("absolute left-0.5 top-0.5 size-5 rounded-full bg-white transition-transform",paths.includes(root)&&"translate-x-4")}/></span></button>)}
         {permission==="limited"&&<p className="text-xs text-amber-600">{t("backup.ios.limited")}</p>}
         {permission==="denied"&&<p className="text-xs text-destructive">{t("backup.ios.permissionDenied")}</p>}
-      </section>}
-      {ios&&<section className="rounded-2xl border border-border bg-card p-3 space-y-2">
-        <div className="flex items-center gap-3 min-h-10"><Wifi className="size-5 text-blue-500"/><span className="flex-1 text-sm">{t("backup.ios.wifiOnly")}</span></div>
-        <div className="flex items-center gap-3 min-h-10 border-t pt-2"><Shield className="size-5 text-blue-500"/><span className="flex-1 text-sm">{t(encryptionReady?"backup.ios.encryptionReady":"backup.ios.encryptionRequired")}</span></div>
       </section>}
       {/* Source folders Card */}
       <div
         id="backup-folders"
-        className="p-3.5 bg-card border border-border/60 rounded-2xl space-y-3">
+        className="p-2.5 bg-card border border-border rounded-xl space-y-2">
         <div className="flex items-start gap-2.5">
-          <div className="size-8 rounded-xl bg-sky-500/10 flex items-center justify-center text-[#1677ed] dark:text-sky-300 shrink-0">
+          <div className="size-8 rounded-lg bg-accent flex items-center justify-center text-primary shrink-0">
             <Folder className="h-5 w-5" />
           </div>
-          <div className="flex-1 min-w-0 space-y-2">
+          <div className="flex-1 min-w-0 space-y-1.5">
             <div className="flex items-center gap-2 flex-wrap">
               <h4 className="text-sm font-semibold text-foreground">
                 {t("backup.folders.title")}
@@ -264,14 +265,7 @@ export default function BackupSection() {
                 </span>
               )}
             </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              {t("backup.compact.foldersHint")}
-            </p>
-            {folderPaths.length === 0 ? (
-              <p className="text-xs text-muted-foreground italic py-1">
-                {t("backup.compact.emptyFolders")}
-              </p>
-            ) : (
+            {folderPaths.length > 0 && (
               <ul className="space-y-2">
                 {folderPaths.map((p) => (
                   <li
@@ -297,18 +291,18 @@ export default function BackupSection() {
                 ))}
               </ul>
             )}
-            {ios&&<Button type="button" variant="outline" className="w-full min-h-11" disabled={isRunning||sourceBusy||folderPaths.length>=MAX_FOLDERS} onClick={()=>void chooseFolder()}><Plus className="size-4"/>{t("backup.ios.chooseFolder")}</Button>}
+            {ios&&<Button type="button" variant="outline" className="w-full min-h-10" disabled={isRunning||sourceBusy||folderPaths.length>=MAX_FOLDERS} onClick={()=>void chooseFolder()}><Plus className="size-4"/>{t("backup.ios.chooseFolder")}</Button>}
           </div>
         </div>
       </div>
 
       {/* Exclude patterns: optional advanced settings */}
-      <div className="p-3.5 bg-card border border-border/60 rounded-2xl space-y-3">
+      <div className="p-2.5 bg-card border border-border rounded-xl space-y-2">
         <div className="flex items-start gap-2.5">
-          <div className="size-8 rounded-xl bg-sky-500/10 flex items-center justify-center text-[#1677ed] dark:text-sky-300 shrink-0">
+          <div className="size-8 rounded-lg bg-accent flex items-center justify-center text-primary shrink-0">
             <FileX2 className="h-5 w-5" />
           </div>
-          <div className="flex-1 min-w-0 space-y-2">
+          <div className="flex-1 min-w-0 space-y-1.5">
             <button type="button" aria-expanded={excludesOpen} onClick={() => setExcludesOpen(v => !v)} className="flex w-full min-h-9 items-center gap-2 text-left">
               <span className="flex-1 text-sm font-semibold text-foreground">{t("backup.compact.excludes")}</span>
               <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 dark:bg-background border border-transparent dark:border-white/[0.06] text-muted-foreground">
@@ -392,12 +386,12 @@ export default function BackupSection() {
       </div>
 
       {/* Cadence Card */}
-      <div className="p-3.5 bg-card border border-border/60 rounded-2xl space-y-3">
+      <div className="p-2.5 bg-card border border-border rounded-xl space-y-2">
         <div className="flex items-start gap-2.5">
-          <div className="size-8 rounded-xl bg-sky-500/10 flex items-center justify-center text-[#1677ed] dark:text-sky-300 shrink-0">
+          <div className="size-8 rounded-lg bg-accent flex items-center justify-center text-primary shrink-0">
             <Clock className="h-5 w-5" />
           </div>
-          <div className="flex-1 min-w-0 space-y-2">
+          <div className="flex-1 min-w-0 space-y-1.5">
             <div className="flex items-center gap-2 flex-wrap">
               <h4 className="text-sm font-semibold text-foreground">
                 {t("backup.cadence.title")}
@@ -408,16 +402,13 @@ export default function BackupSection() {
                 </span>
               )}
             </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              {t("backup.compact.cadenceHint")}
-            </p>
-            <div className="pt-1">
+            <div>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
                     variant="outline"
                     disabled={pendingInterval !== null || (paths.length === 0 && intervalMinutes === null)}
-                    className="w-full sm:w-56 rounded-xl min-h-11 text-sm font-medium justify-between border-slate-300 dark:border-white/[0.08] hover:bg-slate-100 dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-200 cursor-pointer"
+                    className="w-full sm:w-56 rounded-lg min-h-10 text-sm font-medium justify-between border-border text-foreground cursor-pointer"
                   >
                     <span className="flex items-center gap-2">
                       <Clock className="h-4 w-4 text-muted-foreground" />
@@ -428,7 +419,7 @@ export default function BackupSection() {
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
                   align="start"
-                  className="w-56 rounded-2xl bg-white dark:bg-[#0d0e11] border-slate-200 dark:border-white/[0.08] p-1.5 shadow-lg"
+                  className="w-56 rounded-xl bg-popover border-border p-1 shadow-lg"
                 >
                   {INTERVAL_PRESETS.map((p) => {
                     const isCurrent = p.value === currentPreset;
@@ -436,7 +427,7 @@ export default function BackupSection() {
                       <DropdownMenuItem
                         key={p.value}
                         onSelect={() => handleChange(p.value)}
-                        className="rounded-xl text-xs font-medium cursor-pointer dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-200"
+                        className="rounded-lg min-h-9 text-sm font-medium cursor-pointer text-popover-foreground"
                       >
                         <span className="flex-1">{t(p.labelKey)}</span>
                         {isCurrent && (
@@ -452,7 +443,7 @@ export default function BackupSection() {
         </div>
 
         {/* Last run + Run now / Cancel */}
-        <div className="flex flex-col gap-2 pt-3 border-t border-slate-200/80 dark:border-white/[0.06]">
+        <div className="flex flex-col gap-2 pt-2 border-t border-border">
           <div className="flex flex-col gap-0.5 text-xs text-muted-foreground min-w-0">
             <div className="flex items-center gap-2">
               <History className="h-3.5 w-3.5 shrink-0" />
@@ -551,6 +542,12 @@ export default function BackupSection() {
               </div>
             )}
           </div>
+          {ios && !encryptionReady && (
+            <p role="status" className="flex items-start gap-2 text-xs text-amber-700 dark:text-amber-300">
+              <AlertTriangle className="size-4 shrink-0"/>
+              <span>{t("backup.ios.encryptionRequired")}</span>
+            </p>
+          )}
           <div className="flex items-center gap-2 w-full">
             {isRunning && (
               <Button
@@ -564,19 +561,18 @@ export default function BackupSection() {
             )}
             <Button
               size="sm"
-              variant="outline"
-              className="flex-1 rounded-xl min-h-11 text-sm font-semibold bg-[#1677ed] hover:bg-[#1066d4] text-white hover:text-white border-0 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
+              className="flex-1 rounded-lg min-h-11 text-sm font-semibold"
               onClick={handleRunNow}
               disabled={isRunning || sourceBusy || paths.length === 0 || isWebRuntime() || (ios&&!encryptionReady)}
             >
               {isRunning ? (
                 <>
-                  <RefreshCw className="h-3.5 w-3.5 mr-1.5 animate-spin text-primary" />
+                  <RefreshCw className="h-3.5 w-3.5 mr-1 animate-spin" />
                   {t("backup.running")}
                 </>
               ) : (
                 <>
-                  <RefreshCw className="h-3.5 w-3.5 mr-1.5 text-primary" />
+                  <RefreshCw className="h-3.5 w-3.5 mr-1" />
                   {t("backup.runNow")}
                 </>
               )}
@@ -585,12 +581,12 @@ export default function BackupSection() {
         </div>
       </div>
 
-      <button type="button" onClick={() => navigate("/drive/backups")} className="flex w-full items-center gap-2.5 rounded-2xl border border-border/60 bg-card px-3.5 min-h-12 text-left">
-        <Shield className="size-5 text-[#1677ed] dark:text-sky-300"/>
+      <button type="button" onClick={() => navigate("/drive/backups")} className="flex w-full items-center gap-2.5 rounded-xl border border-border bg-card px-3 min-h-11 text-left">
+        <Shield className="size-5 text-primary"/>
         <span className="flex-1 text-sm font-medium text-foreground">{t("backup.viewBackups")}</span>
         <ArrowRight className="size-4 text-muted-foreground"/>
       </button>
-      <p className="px-1 text-xs leading-relaxed text-muted-foreground">{t("backup.compact.scheduleNote")}</p>
+      {intervalMinutes !== null && <p className="px-1 text-xs leading-relaxed text-muted-foreground">{t("backup.compact.scheduleNote")}</p>}
     </div>
   );
 }

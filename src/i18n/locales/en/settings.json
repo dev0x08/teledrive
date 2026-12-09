@@ -111,6 +111,7 @@
   "backup": {
     "compact": {
       "intro": "Keep a copy of device files in Telegram.",
+      "scopeTitle": "Backup scope",
       "iosNotice": "iPhone does not yet support selecting external folders for automatic backup. You can still upload files and photos manually or view backups from other devices.",
       "webNotice": "Folder backup requires the device app.",
       "foldersHint": "Select up to five folders to back up.",
