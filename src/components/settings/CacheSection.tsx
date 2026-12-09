@@ -1,58 +1,54 @@
 import { useEffect,useRef,useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { ScopedSmartTools } from "./SmartToolsSection";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
-import { ArrowLeft,ArrowDownUp,Database,Image,Download,HardDrive,Trash2,ChevronRight,RefreshCw,Music,Film,Smartphone,Pause,Play,ShieldCheck,Clock } from "lucide-react";
+import { ArrowLeft,ArrowDownUp,Database,Image,Download,HardDrive,Trash2,ChevronRight,RefreshCw,ShieldCheck,Clock } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useConfirmAction } from "@/components/ui/use-confirm-action";
 import { useAuthStore } from "@/stores/authStore";
 import { useAppLockStore } from "@/stores/appLockStore";
 import { useFolderPrivacy } from "@/lib/secure/folderPrivacy";
-import { cacheAccount,mediaBudget,setMediaBudget,CACHE_BUDGETS,GIB,diskCacheAllowed } from "@/lib/telegram/mediaDiskCache";
-import { RETENTION_DAYS,offlineJobs,removeCachedMedia,removeChannelFileCache,readCacheRetention,saveCacheRetention,useMediaPrefetch,pauseMediaPrefetch,resumeMediaPrefetch } from "@/lib/telegram/mediaPrefetch";
-import { closeMedia,playMedia,canStreamMedia } from "@/lib/telegram/mediaPlayback";
+import { cacheAccount,mediaBudget,setMediaBudget,CACHE_BUDGETS,GIB } from "@/lib/telegram/mediaDiskCache";
+import { RETENTION_DAYS,removeCachedMedia,readCacheRetention,saveCacheRetention } from "@/lib/telegram/mediaPrefetch";
+import { closeMedia } from "@/lib/telegram/mediaPlayback";
 import { thumbnailLimit,setThumbnailLimit,THUMB_LIMITS,clearThumbnailDisk } from "@/components/preview/TelegramThumbnail";
 import { isTauriRuntime } from "@/lib/runtime/bridge";
-import { createPortal } from "react-dom";
-import { FilePreviewModal } from "@/components/preview/FilePreviewModal";
 import StreamingSection from "./StreamingSection";
 import { cn } from "@/lib/utils";
 type Group="thumb"|"temporary"|"offline";
 type Totals=Record<Group,number>;
-type Job=ReturnType<typeof offlineJobs>[number];
 const groups=[{id:"thumb",color:"#f59e0b"},{id:"temporary",color:"#3b82f6"},{id:"offline",color:"#16a34a"}] as const;
 const menus=[{id:"usage",icon:Database},{id:"offline",icon:Download},{id:"streaming",icon:ArrowDownUp},{id:"limits",icon:HardDrive}] as const;
-type Page="home"|typeof menus[number]["id"];
+type Page="home"|"usage"|"streaming"|"limits";
 const thumbQuotaLabel=(n:number)=>n===1024?"1 GB":n+" MB";
 const fmt=(n:number)=>n>=GIB?(n/GIB).toFixed(2)+" GB":n>=1024**2?(n/1024**2).toFixed(1)+" MB":n>=1024?(n/1024).toFixed(1)+" KB":n+" B";
 export default function CacheSection(){
  const account=useAuthStore(s=>s.phoneNumber);return isTauriRuntime()&&account?<CachePanel key={account} account={account}/>:null;
 }
 function CachePanel({account}:{account:string}){
+ const navigate=useNavigate();
  const {t}=useTranslation("settings");const label=(k:string)=>t("cacheV2."+k);
  const locked=useAppLockStore(s=>s.isLocked);const session=useAuthStore(s=>s.sessionString);const privacyRevision=useFolderPrivacy(s=>s.revision);
- const [page,setPage]=useState<Page>("home");const [totals,setTotals]=useState<Totals|null>(null);const [jobs,setJobs]=useState<Job[]>([]);const [error,setError]=useState(false);
- const [query,setQuery]=useState("");const [preview,setPreview]=useState<Job|null>(null);const [selected,setSelected]=useState<Group[]>(["thumb","temporary"]);
+ const [page,setPage]=useState<Page>("home");const [totals,setTotals]=useState<Totals|null>(null);const [error,setError]=useState(false);
+ const [selected,setSelected]=useState<Group[]>(["thumb","temporary"]);
  const [budget,setBudget]=useState(()=>mediaBudget(account)/GIB);const [draftBudget,setDraftBudget]=useState(budget);const [thumbBudget,setThumbBudget]=useState(()=>thumbnailLimit(account));const [draftThumbBudget,setDraftThumbBudget]=useState(thumbBudget);const [retention,setRetention]=useState(()=>readCacheRetention(account));const [draftRetention,setDraftRetention]=useState(retention.saved===retention.channel?retention.saved:Math.max(retention.saved,retention.channel));
- const [refresh,setRefresh]=useState(0);const [busy,setBusy]=useState(false);const busyRef=useRef(false);const confirm=useConfirmAction();const progress=useMediaPrefetch();
+ const [refresh,setRefresh]=useState(0);const [busy,setBusy]=useState(false);const busyRef=useRef(false);const confirm=useConfirmAction();
  const safe=()=>!document.hidden&&!useAppLockStore.getState().isLocked&&useAuthStore.getState().phoneNumber===account&&useAuthStore.getState().sessionString===session;
- useEffect(()=>{if(locked){setPage("home");setPreview(null);setJobs([]);setTotals(null);setQuery("");setSelected(["thumb","temporary"]);}},[locked,session]);
+ useEffect(()=>{if(locked){setPage("home");setTotals(null);setSelected(["thumb","temporary"]);}},[locked,session]);
  useEffect(()=>{if(locked||busy)return;let alive=true,inFlight=false;
   const update=async()=>{if(!alive||inFlight||!safe())return;inFlight=true;try{
    const a=cacheAccount(account);
-   const [g,thumb]=await Promise.all([invoke<{temporary:number;offline:number;offline_keys:string[]}>("media_cache_groups",{account:a}),invoke<number>("thumbnail_cache_size",{account:a})]);
-   const candidates=page==="offline"?offlineJobs(account).filter(j=>j.key&&g.offline_keys.includes(j.key)):[];
-   const complete:Job[]=[];
-   for(let i=0;i<candidates.length;i+=100){const batch=candidates.slice(i,i+100);const verified=await invoke<Record<string,number>>("verify_media_cache",{account:a,checkpoints:batch.map(j=>({key:j.key!,total:j.file.size,limit:j.file.size}))});complete.push(...batch.filter(j=>verified[j.key!]===j.file.size&&diskCacheAllowed(j.file)));}
-   if(alive&&safe()){setTotals({temporary:g.temporary,offline:g.offline,thumb});setJobs(complete);setError(false);}
-  }catch{if(alive&&safe()){setError(true);setTotals(null);setJobs([]);}}finally{inFlight=false;}};
-  void update();const timer=setInterval(()=>void update(),page==="offline"?10000:5000);return()=>{alive=false;clearInterval(timer);};
- },[account,session,locked,busy,refresh,privacyRevision,page]);
+   const [g,thumb]=await Promise.all([invoke<{temporary:number;offline:number}>("media_cache_groups",{account:a}),invoke<number>("thumbnail_cache_size",{account:a})]);
+   if(alive&&safe()){setTotals({temporary:g.temporary,offline:g.offline,thumb});setError(false);}
+  }catch{if(alive&&safe()){setError(true);setTotals(null);}}finally{inFlight=false;}};
+  void update();const timer=setInterval(()=>void update(),5000);return()=>{alive=false;clearInterval(timer);};
+ },[account,session,locked,busy,refresh,privacyRevision]);
  const total=totals?groups.reduce((n,g)=>n+totals[g.id],0):0;const chosen=totals?selected.reduce((n,g)=>n+totals[g],0):0;
  const run=async(fn:()=>Promise<void>)=>{if(!safe()||busyRef.current)return;busyRef.current=true;setBusy(true);try{await fn();}catch{if(safe())toast.error(label("failed"));}finally{busyRef.current=false;setBusy(false);setRefresh(v=>v+1);}};
  const clear=(ids:Group[])=>{if(!safe()||busy||confirm.busy||!totals)return;const snapshot=ids.filter(g=>totals[g]>0);const n=snapshot.reduce((sum,g)=>sum+totals[g],0);if(!n)return;
   confirm.request({title:label("clear"),description:t("cacheV2.clearSummary",{groups:snapshot.map(g=>label(g)).join(", "),size:fmt(n)})+" "+label("confirmClear")+(snapshot.includes("offline")?" "+label("offlineClearWarning"):""),label:label("clearSelected"),run:()=>run(async()=>{if(snapshot.includes("temporary")||snapshot.includes("offline")){closeMedia();await removeCachedMedia(account,snapshot.filter(g=>g!=="thumb"));}if(snapshot.includes("thumb")&&safe())await clearThumbnailDisk(account);setSelected(["thumb","temporary"]);})});};
- const remove=(j:Job)=>{if(!j.key||!diskCacheAllowed(j.file))return;confirm.request({title:label("removeFile"),description:j.file.name,label:label("clear"),run:()=>run(async()=>{if(!safe()||!diskCacheAllowed(j.file))return;closeMedia();await removeChannelFileCache(account,j.file,j.key!);})});};
  const selectBudget=(n:number)=>{if(n===budget||!safe()||busy||confirm.busy)return;confirm.request({title:label("limits"),description:label("budgetConfirm")+" "+n+" GB. "+label("limitHint"),label:t("storage.cacheUsage.apply"),destructive:false,run:()=>run(async()=>{setMediaBudget(account,n);setBudget(n);})});};
  const changeThumb=(n:number)=>{if(!safe()||busy||confirm.busy||n===thumbBudget)return;void run(async()=>{await setThumbnailLimit(account,n);setThumbBudget(n);});};
  const changeRetention=(n:number)=>{if(!safe()||busy||confirm.busy)return;try{const value={saved:n,channel:n};saveCacheRetention(account,value);setRetention(value);}catch{toast.error(label("failed"));}};
@@ -70,9 +66,9 @@ function CachePanel({account}:{account:string}){
  const retentionLabel=(n:number)=>n===0?label("neverExpire"):t("storage.cacheUsage.days",{count:n});
  if(locked)return null;
  return <div className="max-w-2xl space-y-3 select-none">
- {page!=="home"&&<div className="flex items-center gap-2"><Button type="button" variant="ghost" size="icon" aria-label={t("page.backToDrive")} onClick={()=>{setPage("home");setQuery("");setDraftBudget(budget);setDraftThumbBudget(thumbBudget);setDraftRetention(retention.saved===retention.channel?retention.saved:Math.max(retention.saved,retention.channel));setSelected(["thumb","temporary"]);}}><ArrowLeft className="size-5"/></Button><h3 className="text-base font-semibold flex-1">{label(page)}</h3><Button type="button" size="icon" variant="ghost" aria-label={t("storage.recalculate")} onClick={()=>setRefresh(v=>v+1)}><RefreshCw className="size-4"/></Button></div>}
+ {page!=="home"&&<div className="flex items-center gap-2"><Button type="button" variant="ghost" size="icon" aria-label={t("page.backToDrive")} onClick={()=>{setPage("home");setDraftBudget(budget);setDraftThumbBudget(thumbBudget);setDraftRetention(retention.saved===retention.channel?retention.saved:Math.max(retention.saved,retention.channel));setSelected(["thumb","temporary"]);}}><ArrowLeft className="size-5"/></Button><h3 className="text-base font-semibold flex-1">{label(page)}</h3><Button type="button" size="icon" variant="ghost" aria-label={t("storage.recalculate")} onClick={()=>setRefresh(v=>v+1)}><RefreshCw className="size-4"/></Button></div>}
  {error&&<p role="alert" className="text-sm text-destructive">{label("readFailed")}</p>}
- {page==="home"&&<><section className="rounded-2xl border border-border bg-card p-4 space-y-2"><p className="text-xs text-muted-foreground">{label("used")}</p><p className="text-2xl font-semibold tabular-nums">{amount(total)}</p>{bar}<p className="text-xs text-muted-foreground">{label("mediaLimit")}: {budget} GB · {label("thumbLimit")}: {thumbQuotaLabel(thumbBudget)}</p></section><section className="rounded-2xl border border-border bg-card divide-y divide-border overflow-hidden">{menus.map(({id,icon:Icon})=><button key={id} type="button" onClick={()=>{setPage(id);if(id==="limits"){setDraftBudget(budget);setDraftRetention(retention.saved===retention.channel?retention.saved:Math.max(retention.saved,retention.channel));}if(id==="usage"){setSelected(["thumb","temporary"]);setDraftThumbBudget(thumbBudget);}}} className="flex items-center w-full min-h-[50px] gap-3 px-3 text-left text-foreground"><Icon className="size-5 shrink-0"/><span className="flex-1 text-sm">{label(id)}</span><ChevronRight className="size-4 text-muted-foreground"/></button>)}</section></>}
+ {page==="home"&&<><section className="rounded-2xl border border-border bg-card p-4 space-y-2"><p className="text-xs text-muted-foreground">{label("used")}</p><p className="text-2xl font-semibold tabular-nums">{amount(total)}</p>{bar}<p className="text-xs text-muted-foreground">{label("mediaLimit")}: {budget} GB · {label("thumbLimit")}: {thumbQuotaLabel(thumbBudget)}</p></section><section className="rounded-2xl border border-border bg-card divide-y divide-border overflow-hidden">{menus.map(({id,icon:Icon})=><button key={id} type="button" onClick={()=>{if(id==="offline"){navigate("/drive/offline");return;}setPage(id);if(id==="limits"){setDraftBudget(budget);setDraftRetention(retention.saved===retention.channel?retention.saved:Math.max(retention.saved,retention.channel));}if(id==="usage"){setSelected(["thumb","temporary"]);setDraftThumbBudget(thumbBudget);}}} className="flex items-center w-full min-h-[50px] gap-3 px-3 text-left text-foreground"><Icon className="size-5 shrink-0"/><span className="flex-1 text-sm">{label(id)}</span><ChevronRight className="size-4 text-muted-foreground"/></button>)}</section></>}
  {page==="usage"&&<>
  <section className="rounded-2xl border border-border bg-card p-4 space-y-3">
   <div className="flex items-center gap-4">
@@ -94,11 +90,8 @@ function CachePanel({account}:{account:string}){
   <div className="divide-y divide-border border-y border-border">{groups.map(g=><label key={g.id} className={cn("min-h-[56px] px-3 py-2.5 flex items-center gap-3",!totals?.[g.id]&&"opacity-60")}><input type="checkbox" disabled={busy||!totals?.[g.id]} checked={!!totals?.[g.id]&&selected.includes(g.id)} onChange={e=>toggleGroup(g.id,e.target.checked)} className="size-5 shrink-0 accent-blue-600"/><span className="flex-1 min-w-0"><span className="block text-sm font-medium">{label(g.id)}</span><span className="block text-xs text-muted-foreground">{label(g.id==="offline"?"offlineClearHint":g.id==="thumb"?"thumbClearHint":"streamClearHint")}</span></span><span className="text-xs font-medium tabular-nums shrink-0">{amount(totals?.[g.id]??0)}</span></label>)}</div>
   <div className="p-3 space-y-2"><div className="flex items-center justify-between gap-2"><span className="text-xs text-muted-foreground">{label("free")}</span><span className="text-lg font-semibold tabular-nums">{amount(chosen)}</span></div><Button type="button" variant="destructive" className="w-full min-h-11 whitespace-normal break-words" disabled={!chosen||busy||confirm.busy} onClick={()=>clear(selected)}>{busy?label("clearing"):label("clearSelected")}</Button><p className="text-xs text-muted-foreground">{label("confirmClear")}</p></div>
  </section>
+ <ScopedSmartTools scope="cleanup"/>
  </>}
- {page==="offline"&&<><section className="rounded-2xl border border-border bg-card p-3 space-y-1"><p className="text-xl font-semibold">{amount(totals?.offline??0)}</p><p className="text-xs text-muted-foreground">{label("fileCount")} {jobs.length}</p><p className="text-xs text-muted-foreground">{label("offlineHint")}</p></section>
- {progress.files>progress.finished&&<div className="flex items-center gap-2 rounded-xl border p-2"><span className="flex-1 text-xs">{progress.finished}/{progress.files} · {fmt(progress.cached)}</span><Button type="button" size="icon" variant="ghost" onClick={progress.paused?resumeMediaPrefetch:pauseMediaPrefetch} aria-label={t(progress.paused?"storage.compact.cacheResume":"drive:media.pause")}>{progress.paused?<Play/>:<Pause/>}</Button></div>}
- <input value={query} onChange={e=>setQuery(e.target.value)} placeholder={label("search")} className="w-full min-h-11 px-3 rounded-xl border border-border bg-card text-sm"/>
- <div className="rounded-2xl border border-border bg-card divide-y divide-border">{jobs.filter(j=>diskCacheAllowed(j.file)&&j.file.name.toLowerCase().includes(query.toLowerCase())).map(j=><div key={j.key} className="flex items-center gap-2 p-3"><button type="button" disabled={!canStreamMedia(j.file)&&!j.file.mime.startsWith("image/")} onClick={()=>{if(!safe()||!diskCacheAllowed(j.file))return;if(canStreamMedia(j.file))playMedia(j.file,j.key);else setPreview(j);}} className="flex flex-1 min-w-0 items-center gap-2 text-left">{j.file.mime.startsWith("audio/")?<Music className="size-5 shrink-0 text-primary"/>:j.file.mime.startsWith("video/")?<Film className="size-5 shrink-0 text-primary"/>:<Image className="size-5 shrink-0 text-primary"/>}<span className="flex-1 min-w-0"><span className="block text-sm truncate">{j.file.name}</span><span className="flex items-center gap-1 text-xs text-muted-foreground">{fmt(j.file.size)}<Smartphone className="size-3 text-blue-500"/></span></span></button><Button size="icon" variant="ghost" className="text-destructive" disabled={busy} aria-label={label("removeFile")} onClick={()=>remove(j)}><Trash2 className="size-4"/></Button></div>)}{!jobs.some(j=>diskCacheAllowed(j.file)&&j.file.name.toLowerCase().includes(query.toLowerCase()))&&<p className="p-4 text-center text-xs text-muted-foreground">{label("empty")}</p>}</div></>}
  {page==="streaming"&&<><StreamingSection/><div className="rounded-xl border border-border bg-card p-3 flex items-center justify-between"><span className="text-sm">{label("temporary")}</span><strong>{amount(totals?.temporary??0)}</strong></div></>}
  {page==="limits"&&<>
  <section className="rounded-2xl border border-border bg-card p-4 space-y-4">
@@ -116,7 +109,6 @@ function CachePanel({account}:{account:string}){
  <div className="flex items-start gap-2 px-1"><ShieldCheck className="size-5 shrink-0 text-green-600"/><p className="text-xs text-muted-foreground">{label("limitHint")}</p></div>
  <button type="button" className="w-full flex items-center gap-3 px-3 min-h-[50px] rounded-xl border border-border bg-card text-sm text-left" onClick={()=>{setDraftThumbBudget(thumbBudget);setPage("usage");}}><Image className="size-5 text-amber-500"/><span className="flex-1">{label("thumbLimit")}</span><span className="text-muted-foreground">{thumbQuotaLabel(thumbBudget)}</span><ChevronRight className="size-4 text-muted-foreground"/></button>
  </>}
- {preview&&diskCacheAllowed(preview.file)&&createPortal(<FilePreviewModal file={preview.file} readOnly cacheOnlyActions cachedMediaKey={preview.key} onClose={()=>setPreview(null)}/>,document.body)}
  {confirm.dialog}
  </div>;
 }

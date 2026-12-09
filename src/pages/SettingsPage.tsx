@@ -1,5 +1,5 @@
 import { TerminalMark } from "@/components/layout/TerminalMark";
-import SmartToolsSection, { OfflineSyncSection } from "@/components/settings/SmartToolsSection";
+import { OfflineSyncSection } from "@/components/settings/SmartToolsSection";
 import LibraryBackupSection from "@/components/settings/LibraryBackupSection";
 import SecurityHistorySection from "@/components/settings/SecurityHistorySection";
 import { useState } from "react";
@@ -8,7 +8,7 @@ import { LogOut } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, ChevronRight, Smartphone, HardDrive, Database, Info, Shield, Lock, RefreshCw, Wrench } from "lucide-react";
+import { ArrowLeft, ChevronRight, Smartphone, HardDrive, Database, Info, Shield, Lock, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import TelegramAccountSection from "@/components/settings/TelegramAccountSection";
 import StorageSection from "@/components/settings/StorageSection";
@@ -51,16 +51,11 @@ export default function SettingsPage() {
         { id: "history", label: t("security.advanced.securityHistory"), icon: Shield, component: SecurityHistorySection },
       ],
     },
-    {
-      id: "more", label: t("nav.more"), icon: Info,
-      children: [
-        { id: "smart", label: t("nav.smartTools"), icon: Wrench, component: SmartToolsSection },
-        { id: "about", label: t("nav.about"), icon: Info, component: AboutSection },
-      ],
-    },
+    { id: "about", label: t("nav.about"), icon: Info, component: AboutSection },
   ];
 
-  const requested = params.get("section");
+  const rawSection = params.get("section");
+  const requested = rawSection === "smart" ? "security" : rawSection === "more" ? "about" : rawSection;
   const activeGroup = groups.find((group) => group.id === requested);
   const parent = groups.find((group) => group.children?.some((section) => section.id === requested));
   const activeSection = activeGroup ?? parent?.children?.find((section) => section.id === requested);
