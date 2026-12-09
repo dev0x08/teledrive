@@ -748,6 +748,7 @@ export function useFileActions() {
       };
 
       const targets = files.filter(isTargetOrInFolder);
+      if(guard&&(targets.length!==fileIdSet.size||targets.some(f=>!fileIdSet.has(f.id)||!f.trashed)||!guard()))throw Error("Guarded trash targets changed");
       const active = files.filter((f) => !isTargetOrInFolder(f));
 
       if (!await applyDeletion(channelId, active, targets, {

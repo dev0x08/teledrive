@@ -24,6 +24,7 @@ import DriveBrowserPage from "./pages/DriveBrowserPage";
 import RecentPage from "./pages/RecentPage";
 import StarredPage from "./pages/StarredPage";
 import TrashPage from "./pages/TrashPage";
+import { useAutomaticTrashRetention } from "./components/files/TrashRetention";
 import ArchivedPage from "./pages/ArchivedPage";
 import SearchPage from "./pages/SearchPage";
 import BackupsPage from "./pages/BackupsPage";
@@ -99,6 +100,7 @@ function App() {
   useChannelSmartSync();
   useSecurityMonitor();
   usePlaylistLifecycle();
+  useAutomaticTrashRetention();
   useEffect(()=>{const stop=initializeFolderPrivacy();const unsub=useAppLockStore.subscribe((n,p)=>{if(n.isLocked&&!p.isLocked)useFolderPrivacy.setState(s=>({unlocked:[],revision:s.revision+1}));});return()=>{unsub();stop();};},[]);
   useTheme(); // Initialize theme logic
   useAppLockWatcher(); // Inactivity, blur, and Cmd+L hotkey watcher
