@@ -111,6 +111,7 @@
   "backup": {
     "compact": {
       "intro": "Lưu bản sao tệp của thiết bị vào Telegram.",
+      "scopeTitle": "Phạm vi sao lưu",
       "iosNotice": "iPhone chưa hỗ trợ chọn thư mục ngoài ứng dụng để sao lưu tự động. Bạn vẫn có thể tải tệp và ảnh lên thủ công hoặc xem các bản sao lưu từ thiết bị khác.",
       "webNotice": "Sao lưu thư mục cần ứng dụng trên thiết bị.",
       "foldersHint": "Chọn tối đa 5 thư mục cần sao lưu.",
