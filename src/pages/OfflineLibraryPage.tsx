@@ -21,7 +21,7 @@ import {diskStatus,filterOfflineJobs,offlineIdentity,uniqueOfflineJobs,safeExpor
 import {toast} from "sonner";
 import {recordMediaVisit} from "@/lib/smart/collections";
 import {clearPlaylist} from "@/lib/smart/playlist";
-import {Download,RefreshCw,Play,Pause,FileImage,Trash2,Share2} from "lucide-react";
+import {Download,RefreshCw,Play,Pause,FileImage,FileAudio,FileVideo,File as GenericFileIcon,Trash2,Share2} from "lucide-react";
 const mb=(n:number)=>(Math.max(0,n)/1024**2).toFixed(1)+" MB";
 const PAGE=30;
 export default function OfflineLibraryPage(){
@@ -61,12 +61,44 @@ function Library({account}:{account:string}){
  const remove=(job:OfflineJob)=>{if(!job.key)return;const key=job.key;confirm.request({title:l("Xóa bản ngoại tuyến","Remove offline copy"),description:job.file.name+" — "+l("Không xóa tệp trên Telegram.","Does not delete Telegram content."),label:l("Xóa bản tải về","Remove download"),run:async()=>{assert(job);const player=useMediaPlayback.getState().file;if(player&&offlineIdentity(player)===offlineIdentity(job.file))closeMedia();await removeChannelFileCache(account,job.file,key);setRevision(n=>n+1);}});};
  if(locked)return null;
  if(!isTauriRuntime())return <section className="p-4">{l("Thư viện ngoại tuyến chỉ có trong ứng dụng native.","Offline library is available in the native app.")}</section>;
- return <section className="td-page space-y-4">
+ return <section className="td-page space-y-2.5">
  <header className="flex items-center justify-between gap-2"><h1 className="td-page-title">{l("Thư viện ngoại tuyến","Offline library")}</h1><Button variant="outline" size="icon" disabled={!!operation} onClick={()=>setRevision(n=>n+1)} aria-label={l("Kiểm tra lại","Recheck")}><RefreshCw className={"size-4 "+(checking?"animate-spin":"")}/></Button></header>
- <div className="td-panel p-4 space-y-2"><div className="flex justify-between text-sm"><span>{l("Hàng đợi","Queue")}: {rows.length}</span><span>{mb(rows.reduce((n,j)=>n+Math.min(j.next,j.file.size),0))}</span></div><p className="text-xs text-muted-foreground">{l("Dung lượng checkpoint. Trạng thái sẵn sàng được kiểm tra từ đĩa theo từng trang.","Checkpoint usage. Ready status is verified from disk per page.")}</p><Button variant="outline" size="sm" onClick={()=>{if(safe())queue.paused?resumeMediaPrefetch():pauseMediaPrefetch();}}>{queue.paused?<Play className="size-4"/>:<Pause className="size-4"/>}{queue.paused?l("Tiếp tục tải","Resume downloads"):l("Tạm dừng tải","Pause downloads")}</Button></div>
+ <div className="td-panel flex items-center gap-2.5 px-3 py-2">
+  <div className="min-w-0 flex-1">
+   <p className="text-sm font-semibold tabular-nums">{l("Hàng đợi","Queue")}: {rows.length}</p>
+   <p className="text-xs text-muted-foreground tabular-nums">{l("Đã tải (ước tính)","Downloaded (estimate)")}: {mb(rows.reduce((n,j)=>n+Math.min(j.next,j.file.size),0))}</p>
+  </div>
+  <Button variant="outline" size="sm" className="h-11 shrink-0 gap-1.5 px-2.5" aria-label={queue.paused?l("Tiếp tục tải","Resume downloads"):l("Tạm dừng tải","Pause downloads")} onClick={()=>{if(safe())queue.paused?resumeMediaPrefetch():pauseMediaPrefetch();}}>
+   {queue.paused?<Play className="size-4"/>:<Pause className="size-4"/>}
+   {queue.paused?l("Tiếp tục","Resume"):l("Tạm dừng","Pause")}
+  </Button>
+ </div>
  <div className="flex gap-2"><input className="td-search flex-1 min-w-0 h-11 px-3" value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}} placeholder={l("Tìm tệp đã tải","Find downloads")}/><OptionMenu label={l("Loại tệp","File type")} value={kind} options={[{value:"",label:l("Tất cả","All")},{value:"image/",label:l("Ảnh","Images")},{value:"audio/",label:l("Nhạc","Audio")},{value:"video/",label:l("Video","Video")}]} onChange={value=>{setKind(value);setPage(0);}} className="max-w-[40%]"/></div>
  {!visible.length&&<p className="text-center text-sm text-muted-foreground py-8">{l("Chưa có tệp ngoại tuyến khả dụng.","No available offline files.")}</p>}
- {visible.map(j=>{const id=offlineIdentity(j.file),status=diskStatus(j,verified,pinned),complete=status==="ready",busy=!!operation,previewable=canStreamMedia(j.file)||(/^image\/(jpeg|png|webp|gif|bmp|avif)$/i.test(j.file.mime)&&j.file.size<=32*1024**2);return <article key={id} className="td-panel p-4 space-y-2"><div className="flex items-start gap-2"><FileImage className="size-5 shrink-0 text-muted-foreground"/><div className="min-w-0 flex-1"><p className="font-medium text-sm break-all">{j.file.name}</p><p className="text-xs text-muted-foreground">{mb(j.file.size)} · {j.file.channelId==="me"?l("Tin nhắn đã lưu","Saved Messages"):j.file.channelId}</p></div><span className="text-xs shrink-0">{complete?l("Sẵn sàng","Ready"):status==="missing"?l("Thiếu dữ liệu","Missing"):status==="partial"?l("Chưa đủ","Partial"):l("Chưa kiểm tra","Unchecked")}</span></div><Progress value={operation?.id===id?operation.progress:complete?100:Math.min(99,100*(j.key&&verified[j.key]>=0?verified[j.key]:j.next)/Math.max(1,j.file.size))} className="h-1.5"/><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={busy||!complete||!previewable} onClick={()=>void open(j)}><Play className="size-4"/>{l("Mở","Open")}</Button><Button size="sm" variant="outline" disabled={busy||!complete} onClick={()=>void exportFile(j)}><Download className="size-4"/>{l("Lưu vào Tệp","Save to Files")}</Button><Button size="sm" variant="outline" disabled={busy||!complete||j.file.size>32*1024**2||!navigator.share} onClick={()=>void share(j)}><Share2 className="size-4"/>{l("Chia sẻ","Share")}</Button>{!complete&&<Button size="sm" variant="outline" disabled={busy} onClick={()=>{if(current(j)){setChannelCachePaused(account,j.file,!j.paused);setRevision(n=>n+1);}}}>{j.paused?l("Tiếp tục","Resume"):l("Dừng","Pause")}</Button>}<Button size="sm" variant="outline" disabled={busy||!j.key||confirm.busy} onClick={()=>remove(j)}><Trash2 className="size-4"/></Button></div></article>;})}
+ {visible.map(j=>{const id=offlineIdentity(j.file),status=diskStatus(j,verified,pinned),complete=status==="ready",busy=!!operation,previewable=canStreamMedia(j.file)||(/^image\/(jpeg|png|webp|gif|bmp|avif)$/i.test(j.file.mime)&&j.file.size<=32*1024**2);const FileIcon=j.file.mime.startsWith("audio/")?FileAudio:j.file.mime.startsWith("video/")?FileVideo:j.file.mime.startsWith("image/")?FileImage:GenericFileIcon;
+ const statusLabel=complete?l("Sẵn sàng","Ready"):status==="missing"?l("Thiếu dữ liệu","Missing"):status==="partial"?l("Chưa đủ","Partial"):l("Chưa kiểm tra","Unchecked");
+ const pauseLabel=j.paused?l("Tiếp tục","Resume"):l("Dừng","Pause");
+ const actionClass="min-w-0 flex-1 h-11 px-0 gap-1 rounded-lg";
+ return <article key={id} className="td-panel p-2.5 space-y-2">
+  <div className="flex items-start gap-2">
+   <FileIcon className="size-5 mt-0.5 shrink-0 text-primary"/>
+   <div className="min-w-0 flex-1">
+    <p className="font-medium text-sm line-clamp-2 break-all" title={j.file.name}>{j.file.name}</p>
+    <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+     <span className="tabular-nums shrink-0">{mb(j.file.size)}</span>
+     <span className="truncate" title={statusLabel}>{statusLabel}</span>
+    </div>
+   </div>
+  </div>
+  <Progress value={operation?.id===id?operation.progress:complete?100:Math.min(99,100*(j.key&&verified[j.key]>=0?verified[j.key]:j.next)/Math.max(1,j.file.size))} className="h-1.5"/>
+  <div className="flex flex-nowrap gap-1.5">
+   <Button size="sm" variant="outline" className={actionClass} title={l("Mở","Open")} aria-label={l("Mở","Open")} disabled={busy||!complete||!previewable} onClick={()=>void open(j)}><Play className="size-4"/><span className="hidden lg:inline">{l("Mở","Open")}</span></Button>
+   <Button size="sm" variant="outline" className={actionClass} title={l("Lưu vào Tệp","Save to Files")} aria-label={l("Lưu vào Tệp","Save to Files")} disabled={busy||!complete} onClick={()=>void exportFile(j)}><Download className="size-4"/><span className="hidden lg:inline">{l("Lưu","Save")}</span></Button>
+   <Button size="sm" variant="outline" className={actionClass} title={l("Chia sẻ","Share")} aria-label={l("Chia sẻ","Share")} disabled={busy||!complete||j.file.size>32*1024**2||!navigator.share} onClick={()=>void share(j)}><Share2 className="size-4"/><span className="hidden lg:inline">{l("Chia sẻ","Share")}</span></Button>
+   {!complete&&<Button size="sm" variant="outline" className={actionClass} title={pauseLabel} aria-label={pauseLabel} disabled={busy} onClick={()=>{if(current(j)){setChannelCachePaused(account,j.file,!j.paused);setRevision(n=>n+1);}}}>{j.paused?<Play className="size-4"/>:<Pause className="size-4"/>}<span className="hidden lg:inline">{pauseLabel}</span></Button>}
+   <Button size="sm" variant="outline" className={actionClass+" text-destructive"} title={l("Xóa bản ngoại tuyến","Remove offline copy")} aria-label={l("Xóa bản ngoại tuyến","Remove offline copy")} disabled={busy||!j.key||confirm.busy} onClick={()=>remove(j)}><Trash2 className="size-4"/><span className="hidden lg:inline">{l("Xóa","Remove")}</span></Button>
+  </div>
+ </article>;})}
  {pages>1&&<div className="flex justify-between items-center"><Button variant="outline" disabled={currentPage===0} onClick={()=>setPage(currentPage-1)}>{l("Trước","Previous")}</Button><span className="text-xs">{currentPage+1}/{pages}</span><Button variant="outline" disabled={currentPage+1===pages} onClick={()=>setPage(currentPage+1)}>{l("Sau","Next")}</Button></div>}
  {operation&&<Button variant="outline" onClick={()=>active.current?.abort()}>{l("Hủy xuất/chia sẻ","Cancel export/share")}</Button>}
  <Dialog open={!!image} onOpenChange={open=>{if(!open)clearImage();}}><DialogContent className="max-w-xl rounded-2xl"><DialogTitle className="break-all">{image?.name}</DialogTitle><DialogDescription>{l("Ảnh ngoại tuyến","Offline image")}</DialogDescription>{image&&<img src={image.url} alt={image.name} className="max-h-[65dvh] w-full object-contain"/>}</DialogContent></Dialog>{confirm.dialog}
