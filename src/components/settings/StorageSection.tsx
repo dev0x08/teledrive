@@ -1,4 +1,6 @@
 import { useState, useCallback,useMemo } from "react";
+import { isTauriRuntime } from "@/lib/runtime/bridge";
+import { ScopedSmartTools } from "./SmartToolsSection";
 import {useFolderPrivacy} from "@/lib/secure/folderPrivacy";
 import {useAppLockStore} from "@/stores/appLockStore";
 import {fileStats} from "@/lib/smart/fileManagement";
@@ -201,6 +203,7 @@ export default function StorageSection() {
         <p className="text-xs text-muted-foreground">{i18n.language.startsWith("vi")?"Dung lượng logic từ index; không phải bộ nhớ iPhone. Các nhóm sao lưu, phiên bản và mã hóa có thể chồng lấp. Không gồm thư mục bảo vệ.":"Logical index bytes, not device disk usage. Backup, version and encryption groups can overlap. Protected folders excluded."}</p>
       </details>}
       <p className="px-2 text-xs text-muted-foreground text-center">{t("storage.compact.limit")}</p>
+      {!isTauriRuntime() && <ScopedSmartTools scope="cleanup"/>}
     </div>
   );
 }

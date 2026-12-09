@@ -5,6 +5,7 @@ import { SUPPORTED_LANGUAGES } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { compactChoiceClass, compactChoiceGroup } from "./compactChoiceStyles";
 import SecuritySection from "./SecuritySection";
+import { ScopedSmartTools } from "./SmartToolsSection";
 
 const themes=[{value:"light",icon:Sun},{value:"dark",icon:Moon},{value:"system",icon:Smartphone}] as const;
 export default function SettingsSecuritySection(){
@@ -26,5 +27,6 @@ export default function SettingsSecuritySection(){
    </div>
   </section>
   <SecuritySection compact/>
+  <ScopedSmartTools scope="security"/>
  </div>;
 }
