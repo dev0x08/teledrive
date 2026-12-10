@@ -845,7 +845,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
                 if([o.tabSync start]){
                     o.syncButton.backgroundColor=UIColor.tertiarySystemFillColor;
                     o.syncButton.accessibilityValue=[o label:@"Đang đồng bộ" en:@"On"];
-                    [page.navigationController dismissViewControllerAnimated:YES completion:^{if([o canSyncTabs]){[o startTabSyncControlTimer];if(o.tabSync.controlsEnabled)[o.tabSync pollControlsFrom:o.web];}}];return;
+                    [page.navigationController dismissViewControllerAnimated:YES completion:^{if(o.tabSync.isActive&&o.regionVisible&&!o.closed){[o startTabSyncControlTimer];if([o canSyncTabs]&&o.tabSync.controlsEnabled)[o.tabSync pollControlsFrom:o.web];}}];return;
                 }
             }
         }else if(index==3){[o pauseTabSync];o.tabSync.navigationEnabled=!o.tabSync.navigationEnabled;}
