@@ -3,6 +3,8 @@
 #import <stdbool.h>
 #import <stdint.h>
 #import <math.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <Availability.h>
 
 static NSURL *TDHTTPS(NSString *raw) {
     NSURLComponents *parts=[NSURLComponents componentsWithString:raw];
@@ -26,7 +28,7 @@ static UIViewController *TDPresenter(void) {
     return nil;
 }
 
-@interface TDPrivateBrowser : UIViewController <WKNavigationDelegate,UITextFieldDelegate,WKUIDelegate>
+@interface TDPrivateBrowser : UIViewController <WKNavigationDelegate,UITextFieldDelegate,WKUIDelegate,UIDocumentPickerDelegate>
 @property(nonatomic,strong) WKWebView *web;
 @property(nonatomic,strong) UITextField *address;
 @property(nonatomic,strong) UILabel *status;
@@ -38,6 +40,18 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,strong) NSMutableArray<WKWebView *> *tabs;
 @property(nonatomic,strong) WKWebsiteDataStore *dataStore;
 @property(nonatomic,strong) WKProcessPool *processPool;
+@property(nonatomic,strong) UIDocumentPickerViewController *importPicker;
+@property(nonatomic,copy) NSString *importKind;
+@property(nonatomic,copy) NSString *importOrigin;
+@property(nonatomic,copy) NSString *scriptSource;
+@property(nonatomic,copy) NSString *scriptName;
+@property(nonatomic,copy) NSString *scriptOrigin;
+@property(nonatomic,assign) NSUInteger documentEpoch;
+@property(nonatomic,strong) id extensionController;
+@property(nonatomic,strong) id extensionContext;
+@property(nonatomic,strong) NSURL *extensionDirectory;
+@property(nonatomic,copy) NSString *extensionName;
+@property(nonatomic,assign) BOOL extensionLoading;
 @property(nonatomic,weak) WKWebView *recipeWeb;
 @property(nonatomic,strong) NSTimer *waitTimer;
 @property(nonatomic,assign) NSTimeInterval waitDeadline;
@@ -74,6 +88,13 @@ static TDPrivateBrowser *currentBrowser;
     self.tabs=[NSMutableArray array];
     self.dataStore=WKWebsiteDataStore.nonPersistentDataStore;
     self.processPool=[WKProcessPool new];
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
+    if(@available(iOS 18.4,*)){
+        WKWebExtensionControllerConfiguration *configuration=[WKWebExtensionControllerConfiguration nonPersistentConfiguration];
+        configuration.defaultWebsiteDataStore=self.dataStore;
+        self.extensionController=[[WKWebExtensionController alloc] initWithConfiguration:configuration];
+    }
+#endif
     self.webContainer=[UIView new];
     self.tabPicker=[[UISegmentedControl alloc] initWithItems:@[]];
     self.tabPicker.apportionsSegmentWidthsByContent=NO;
@@ -148,6 +169,7 @@ static TDPrivateBrowser *currentBrowser;
         if(self.waiting)[self pauseRecipe];
         else [self stopRecipe];
     }
+    self.documentEpoch++;
     self.web=tab;
     for(WKWebView *view in self.tabs)view.hidden=view!=tab;
     self.address.text=tab.URL.absoluteString?:@"";
@@ -157,6 +179,9 @@ static TDPrivateBrowser *currentBrowser;
     if(self.closed||self.tabs.count>=4)return;
     WKWebViewConfiguration *config=[WKWebViewConfiguration new];
     config.websiteDataStore=self.dataStore;
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
+    if(@available(iOS 18.4,*))config.webExtensionController=self.extensionController;
+#endif
     config.processPool=self.processPool;
     config.userContentController=[WKUserContentController new];
     config.preferences.javaScriptCanOpenWindowsAutomatically=NO;
@@ -197,7 +222,12 @@ static TDPrivateBrowser *currentBrowser;
     __weak typeof(self) weakSelf=self;
     void(^add)(NSString *,UIAlertActionStyle,BOOL,void(^)(TDPrivateBrowser *))=^(NSString *title,UIAlertActionStyle style,BOOL enabled,void(^run)(TDPrivateBrowser *)){
         UIAlertAction *action=[UIAlertAction actionWithTitle:title style:style handler:^(UIAlertAction *a){
-            (void)a;TDPrivateBrowser *owner=weakSelf;owner.toolsPopup=nil;if(owner&&!owner.closed&&run)run(owner);
+            (void)a;TDPrivateBrowser *owner=weakSelf;owner.toolsPopup=nil;if(owner&&!owner.closed&&run){
+                // Action-sheet dismissal must finish before opening a second native modal.
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,400*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+                    if(!owner.closed&&!owner.presentedViewController)run(owner);
+                });
+            }
         }];
         action.enabled=enabled;[menu addAction:action];
     };
@@ -207,6 +237,8 @@ static TDPrivateBrowser *currentBrowser;
     if(self.running)add([self label:@"Tạm dừng" en:@"Pause"],UIAlertActionStyleDefault,self.waiting,^(TDPrivateBrowser *o){[o pauseRecipe];});
     if(self.paused)add([self label:@"Tiếp tục" en:@"Resume"],UIAlertActionStyleDefault,self.web==self.recipeWeb,^(TDPrivateBrowser *o){[o resumeRecipe];});
     if(self.running||self.paused)add([self label:@"Dừng tác vụ" en:@"Stop task"],UIAlertActionStyleDestructive,YES,^(TDPrivateBrowser *o){[o stopRecipe];});
+    add([self label:@"Userscript" en:@"Userscript"],UIAlertActionStyleDefault,!self.running&&!self.paused,^(TDPrivateBrowser *o){[o showScriptTools];});
+    add([self label:@"Extension bên thứ ba" en:@"Third-party extension"],UIAlertActionStyleDefault,!self.running&&!self.paused,^(TDPrivateBrowser *o){[o showExtensionTools];});
     add([self label:@"Sao chép địa chỉ" en:@"Copy page address"],UIAlertActionStyleDefault,self.web.URL!=nil,^(TDPrivateBrowser *o){
         UIPasteboard.generalPasteboard.string=o.web.URL.absoluteString;
     });
@@ -220,6 +252,195 @@ static TDPrivateBrowser *currentBrowser;
     UIPopoverPresentationController *popover=menu.popoverPresentationController;
     if(popover){popover.sourceView=self.toolsButton;popover.sourceRect=self.toolsButton.bounds;}
     [self presentViewController:menu animated:YES completion:nil];
+}
+- (void)notice:(NSString *)message {
+    if(self.closed)return;
+    self.lastTaskStatus=message;[self refreshStatus];
+}
+- (void)showSubmenu:(UIAlertController *)menu {
+    if(self.closed||self.presentedViewController)return;
+    UIPopoverPresentationController *popover=menu.popoverPresentationController;
+    if(popover){popover.sourceView=self.toolsButton;popover.sourceRect=self.toolsButton.bounds;}
+    [self presentViewController:menu animated:YES completion:nil];
+}
+- (void)afterSheet:(void(^)(void))action {
+    __weak typeof(self) weakSelf=self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,400*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+        if(weakSelf&&!weakSelf.closed&&!weakSelf.presentedViewController)action();
+    });
+}
+- (void)showScriptTools {
+    UIAlertController *menu=[UIAlertController alertControllerWithTitle:@"Userscript"
+        message:self.scriptName?:[self label:@"Chưa nhập script" en:@"No imported script"] preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf=self;
+    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Nhập file .js" en:@"Import .js"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        [weakSelf afterSheet:^{[weakSelf pickImport:@"script"];}];
+    }]];
+    UIAlertAction *run=[UIAlertAction actionWithTitle:[self label:@"Xem và chạy thủ công" en:@"Review and run manually"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        [weakSelf afterSheet:^{[weakSelf confirmScript];}];
+    }];
+    run.enabled=self.scriptSource.length&&[self.scriptOrigin isEqualToString:TDOrigin(self.web.URL)]&&!self.web.loading;
+    [menu addAction:run];
+    if(self.scriptSource)[menu addAction:[UIAlertAction actionWithTitle:[self label:@"Gỡ script" en:@"Remove script"] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){
+        weakSelf.scriptSource=nil;weakSelf.scriptOrigin=nil;weakSelf.scriptName=nil;
+    }]];
+    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Đóng" en:@"Close"] style:UIAlertActionStyleCancel handler:nil]];
+    [self showSubmenu:menu];
+}
+- (void)showExtensionTools {
+    NSString *detail=self.extensionName?:[self label:@"Hỗ trợ extension CSS giới hạn theo website (iOS 18.4+)." en:@"Site-scoped CSS extensions (iOS 18.4+)."];
+    UIAlertController *menu=[UIAlertController alertControllerWithTitle:[self label:@"Extension bên thứ ba" en:@"Third-party extension"] message:detail preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf=self;
+    UIAlertAction *install=[UIAlertAction actionWithTitle:[self label:@"Nhập thư mục extension" en:@"Import extension folder"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        [weakSelf afterSheet:^{[weakSelf pickImport:@"extension"];}];
+    }];
+    install.enabled=self.extensionController!=nil&&!self.extensionLoading&&!self.extensionContext&&TDOrigin(self.web.URL).length>0;
+    [menu addAction:install];
+    if(self.extensionContext)[menu addAction:[UIAlertAction actionWithTitle:[self label:@"Gỡ extension" en:@"Remove extension"] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){
+        [weakSelf removeExtension];[weakSelf notice:[weakSelf label:@"Đã gỡ extension; tải lại trang để bỏ giao diện cũ." en:@"Extension removed; reload to clear existing styles."]];
+    }]];
+    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Đóng" en:@"Close"] style:UIAlertActionStyleCancel handler:nil]];
+    [self showSubmenu:menu];
+}
+- (void)pickImport:(NSString *)kind {
+    if(self.closed||self.importPicker||self.running||self.paused||!TDOrigin(self.web.URL).length)return;
+    self.importKind=kind;self.importOrigin=TDOrigin(self.web.URL);
+    NSArray *types=[kind isEqualToString:@"script"]?@[UTTypeJavaScript,UTTypePlainText]:@[UTTypeFolder];
+    UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc] initForOpeningContentTypes:types asCopy:NO];
+    picker.allowsMultipleSelection=NO;picker.delegate=self;self.importPicker=picker;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
+    if(controller==self.importPicker){self.importPicker=nil;self.importKind=nil;self.importOrigin=nil;}
+}
+static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
+    NSNumber *regular=nil,*size=nil,*link=nil;
+    if(![url getResourceValue:&regular forKey:NSURLIsRegularFileKey error:NULL]||!regular.boolValue||
+        ![url getResourceValue:&link forKey:NSURLIsSymbolicLinkKey error:NULL]||link.boolValue||
+        ![url getResourceValue:&size forKey:NSURLFileSizeKey error:NULL]||size.unsignedLongLongValue>limit)return nil;
+    NSFileHandle *handle=[NSFileHandle fileHandleForReadingFromURL:url error:NULL];
+    if(!handle)return nil;
+    NSData *data=[handle readDataUpToLength:limit+1 error:NULL];[handle closeFile];
+    return data.length<=limit?data:nil;
+}
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    if(controller!=self.importPicker||self.closed)return;
+    NSString *kind=self.importKind,*origin=self.importOrigin;
+    self.importPicker=nil;self.importKind=nil;self.importOrigin=nil;
+    NSURL *url=urls.firstObject;
+    if(!url||![origin isEqualToString:TDOrigin(self.web.URL)])return;
+    BOOL scoped=[url startAccessingSecurityScopedResource];
+    if([kind isEqualToString:@"script"]){
+        NSData *data=[url.pathExtension.lowercaseString isEqualToString:@"js"]?TDReadSmallFile(url,65536):nil;
+        NSString *source=data?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:nil;
+        if(source.length){
+            self.scriptSource=source;self.scriptName=url.lastPathComponent;self.scriptOrigin=origin;
+            [self notice:[self label:@"Đã nhập script; chỉ chạy sau khi xác nhận." en:@"Script imported; manual confirmation required."]];
+        }else [self notice:[self label:@"File JS không hợp lệ (tối đa 64 KB)." en:@"Invalid JS file (64 KB maximum)."]];
+    }else if([kind isEqualToString:@"extension"]){
+        [self importCSSFolder:url origin:origin];
+    }
+    if(scoped)[url stopAccessingSecurityScopedResource];
+}
+- (void)confirmScript {
+    if(self.closed||self.running||self.paused||self.web.loading||!self.scriptSource.length||
+       ![self.scriptOrigin isEqualToString:TDOrigin(self.web.URL)])return;
+    NSString *source=[self.scriptSource copy],*origin=[self.scriptOrigin copy];
+    WKWebView *tab=self.web;NSUInteger epoch=self.documentEpoch;
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:[self label:@"Chạy Userscript?" en:@"Run Userscript?"]
+        message:[NSString stringWithFormat:@"%@\n%@\n%@",self.scriptName,origin,[self label:@"Script có thể đọc và thay đổi nội dung trang. Chỉ chạy mã đã kiểm tra trên trang bạn được phép tự động hóa." en:@"Scripts can read and modify this page. Only run reviewed code on sites where you have permission."]] preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:[self label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf=self;
+    [alert addAction:[UIAlertAction actionWithTitle:[self label:@"Chạy một lần" en:@"Run once"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        TDPrivateBrowser *o=weakSelf;
+        if(!o||o.closed||o.web!=tab||tab.loading||o.documentEpoch!=epoch||![origin isEqualToString:TDOrigin(tab.URL)]||
+            UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
+        // Separate JS world, no native message handlers or GM/browser APIs.
+        [tab evaluateJavaScript:source inFrame:nil inContentWorld:[WKContentWorld worldWithName:@"TeleDriveReviewedScript"]
+            completionHandler:^(id result,NSError *error){
+                if(!o.closed&&o.web==tab&&o.documentEpoch==epoch)[o notice:error?[o label:@"Script báo lỗi" en:@"Script failed"]:[o label:@"Đã gửi script vào trang" en:@"Script evaluated"]];
+            }];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+- (void)removeExtension {
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
+    if(@available(iOS 18.4,*)){
+        if(self.extensionContext)[(WKWebExtensionController *)self.extensionController unloadExtensionContext:self.extensionContext error:NULL];
+    }
+#endif
+    self.extensionContext=nil;self.extensionName=nil;
+    if(self.extensionDirectory)[NSFileManager.defaultManager removeItemAtURL:self.extensionDirectory error:NULL];
+    self.extensionDirectory=nil;
+}
+- (void)importCSSFolder:(NSURL *)folder origin:(NSString *)origin {
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
+    if(@available(iOS 18.4,*)){
+        if(!self.extensionController||self.extensionContext||self.extensionLoading)return;
+        NSURL *page=self.web.URL;
+        if(!page.host.length||(page.port&&page.port.integerValue!=443))return;
+        NSString *match=[NSString stringWithFormat:@"https://%@/*",page.host.lowercaseString];
+        NSNumber *dir=nil,*link=nil;
+        if(![folder getResourceValue:&dir forKey:NSURLIsDirectoryKey error:NULL]||!dir.boolValue||
+           ![folder getResourceValue:&link forKey:NSURLIsSymbolicLinkKey error:NULL]||link.boolValue)return;
+        NSData *manifestData=TDReadSmallFile([folder URLByAppendingPathComponent:@"manifest.json"],32768);
+        id manifest=manifestData?[NSJSONSerialization JSONObjectWithData:manifestData options:0 error:NULL]:nil;
+        // Strict CSS-only subset: no background, JS, permissions, wildcards, remote resources or frames.
+        NSSet *allowed=[NSSet setWithArray:@[@"manifest_version",@"name",@"version",@"description",@"content_scripts"]];
+        BOOL valid=[manifest isKindOfClass:NSDictionary.class];
+        if(valid)for(NSString *key in [manifest allKeys])if(![allowed containsObject:key])valid=NO;
+        id name=valid?manifest[@"name"]:nil,version=valid?manifest[@"version"]:nil,rows=valid?manifest[@"content_scripts"]:nil;
+        valid=valid&&[manifest[@"manifest_version"] isEqual:@3]&&[name isKindOfClass:NSString.class]&&[name length]>0&&[name length]<=80&&
+            [version isKindOfClass:NSString.class]&&[version length]<=32&&[rows isKindOfClass:NSArray.class]&&[rows count]==1;
+        id row=valid?[rows firstObject]:nil;
+        valid=valid&&[row isKindOfClass:NSDictionary.class];
+        if(valid)for(NSString *key in [row allKeys])if(![@[@"matches",@"css"] containsObject:key])valid=NO;
+        id css=valid?row[@"css"]:nil;
+        valid=valid&&[row[@"matches"] isEqual:@[match]]&&[css isKindOfClass:NSArray.class]&&[css count]>=1&&[css count]<=5;
+        NSMutableDictionary<NSString *,NSData *> *resources=[NSMutableDictionary dictionary];
+        if(valid)for(id file in css){
+            if(![file isKindOfClass:NSString.class]||[file length]>100||
+                ![file isEqual:[file lastPathComponent]]||![file hasSuffix:@".css"]||[file hasPrefix:@"."]||
+                [file rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_- ."] invertedSet]].location!=NSNotFound){valid=NO;break;}
+            NSData *data=TDReadSmallFile([folder URLByAppendingPathComponent:file],65536);
+            NSString *style=data?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:nil;
+            if(!style.length){valid=NO;break;}
+            resources[file]=data;
+        }
+        if(!valid){[self notice:[self label:@"Extension không tương thích: chỉ manifest v3 CSS cho miền hiện tại." en:@"Unsupported extension: only manifest v3 CSS for the current host."]];return;}
+        NSDictionary *clean=@{@"manifest_version":@3,@"name":name,@"version":version,@"content_scripts":@[@{@"matches":@[match],@"css":[css copy]}]};
+        self.extensionLoading=YES;
+        // Keep only validated resources, never recursively copy an untrusted directory.
+        NSURL *target=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[@"td-extension-" stringByAppendingString:NSUUID.UUID.UUIDString]] isDirectory:YES];
+        BOOL ok=[NSFileManager.defaultManager createDirectoryAtURL:target withIntermediateDirectories:NO attributes:nil error:NULL];
+        if(ok)ok=[[NSJSONSerialization dataWithJSONObject:clean options:0 error:NULL] writeToURL:[target URLByAppendingPathComponent:@"manifest.json"] options:NSDataWritingAtomic error:NULL];
+        if(ok)for(NSString *file in resources)if(![resources[file] writeToURL:[target URLByAppendingPathComponent:file] options:NSDataWritingAtomic error:NULL]){ok=NO;break;}
+        if(!ok){self.extensionLoading=NO;[NSFileManager.defaultManager removeItemAtURL:target error:NULL];[self notice:[self label:@"Không nhập được extension" en:@"Extension import failed"]];return;}
+        __weak typeof(self) weakSelf=self;
+        [WKWebExtension extensionWithResourceBaseURL:target completionHandler:^(WKWebExtension *extension,NSError *error){
+            dispatch_async(dispatch_get_main_queue(),^{
+                TDPrivateBrowser *o=weakSelf;
+                if(!o||o.closed||error||!extension||extension.errors.count||extension.requestedPermissions.count||
+                    ![origin isEqualToString:TDOrigin(o.web.URL)]){
+                    if(o)o.extensionLoading=NO;[NSFileManager.defaultManager removeItemAtURL:target error:NULL];return;
+                }
+                WKWebExtensionContext *context=[[WKWebExtensionContext alloc] initForExtension:extension];
+                context.hasAccessToPrivateData=YES;
+                for(WKWebExtensionMatchPattern *pattern in extension.allRequestedMatchPatterns)
+                    [context setPermissionStatus:WKWebExtensionContextPermissionStatusGrantedExplicitly forMatchPattern:pattern];
+                NSError *loadError=nil;
+                if(![(WKWebExtensionController *)o.extensionController loadExtensionContext:context error:&loadError]){
+                    o.extensionLoading=NO;[NSFileManager.defaultManager removeItemAtURL:target error:NULL];
+                    [o notice:[o label:@"WebKit không tải được extension" en:@"WebKit could not load extension"]];return;
+                }
+                o.extensionDirectory=target;o.extensionContext=context;o.extensionName=name;o.extensionLoading=NO;
+                [o notice:[o label:@"Đã cài extension; tải lại trang để áp dụng." en:@"Extension installed; reload to apply."]];
+            });
+        }];
+        return;
+    }
+#endif
+    [self notice:[self label:@"Cần iOS và SDK 18.4 trở lên." en:@"Requires iOS and SDK 18.4 or later."]];
 }
 - (void)applicationResigned:(NSNotification *)notification {(void)notification;[self closeBrowser];}
 - (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
@@ -235,9 +456,10 @@ static TDPrivateBrowser *currentBrowser;
 - (void)closeBrowser {
     if(self.closed)return;
     self.closed=YES;[self stopRecipe];
-    self.toolsPopup=nil;
+    self.toolsPopup=nil;self.importPicker.delegate=nil;self.importPicker=nil;
+    [self removeExtension];self.scriptSource=nil;self.scriptOrigin=nil;self.scriptName=nil;
     for(WKWebView *tab in self.tabs){[tab stopLoading];tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab removeFromSuperview];}
-    [self.tabs removeAllObjects];self.web=nil;self.dataStore=nil;self.processPool=nil;
+    [self.tabs removeAllObjects];self.web=nil;self.dataStore=nil;self.processPool=nil;self.extensionController=nil;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     if(currentBrowser==self)currentBrowser=nil;
     UIViewController *host=self.presentingViewController;
@@ -345,6 +567,7 @@ static TDPrivateBrowser *currentBrowser;
     decisionHandler(allowed?WKNavigationActionPolicyAllow:WKNavigationActionPolicyCancel);
 }
 - (void)webView:(WKWebView *)web didStartProvisionalNavigation:(WKNavigation *)nav {
+    if(web==self.web)self.documentEpoch++;
     if(web==self.recipeWeb)[self stopRecipe];
     if(web==self.web&&!self.running&&!self.paused){self.lastTaskStatus=nil;[self refreshStatus];}
 }
