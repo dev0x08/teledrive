@@ -29,4 +29,5 @@ typedef NS_ENUM(NSUInteger, TDTabSyncAction) {
 - (void)mirrorScrollFrom:(WKWebView *)source;
 // Called only for an active foreground leader, after load or explicit start.
 - (void)pollControlsFrom:(WKWebView *)source;
+- (void)invalidateControlCapture;
 @end
