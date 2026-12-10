@@ -5,13 +5,14 @@ typedef NS_ENUM(NSUInteger, TDTabSyncAction) {
     TDTabSyncOpen, TDTabSyncReload, TDTabSyncBack, TDTabSyncForward
 };
 
-// Main-thread, in-memory group. No JS bridge, input mirroring or cookie access.
+// Main-thread, in-memory group. Isolated, opt-in UI state sync; no privileged page bridge.
 @interface TDTabSync : NSObject
 @property(nonatomic,weak,readonly) WKWebView *leader;
 @property(nonatomic,readonly,getter=isActive) BOOL active;
 @property(nonatomic,assign) BOOL navigationEnabled;
 @property(nonatomic,assign) BOOL scrollEnabled;
 @property(nonatomic,assign) BOOL linksEnabled;
+@property(nonatomic,assign) BOOL controlsEnabled;
 @property(nonatomic,readonly) NSUInteger targetCount;
 @property(nonatomic,readonly) NSArray<WKWebView *> *selectedTabs;
 - (void)setLeaderTab:(WKWebView *)tab;
@@ -26,4 +27,6 @@ typedef NS_ENUM(NSUInteger, TDTabSyncAction) {
 - (NSUInteger)mirrorAction:(TDTabSyncAction)action source:(WKWebView *)source URL:(NSURL *)url;
 - (NSUInteger)mirrorLinkFrom:(WKWebView *)source URL:(NSURL *)url;
 - (void)mirrorScrollFrom:(WKWebView *)source;
+// Called only for an active foreground leader, after load or explicit start.
+- (void)pollControlsFrom:(WKWebView *)source;
 @end
