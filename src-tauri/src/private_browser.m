@@ -226,6 +226,7 @@ static UIViewController *TDPresenter(void) {
 - (NSDictionary *)selectedRecipe;
 - (void)refreshRecipeLibrary:(TDBrowserList *)list;
 - (void)editRecipe:(NSDictionary *)record from:(TDBrowserList *)list;
+- (void)editRecipe:(NSDictionary *)record from:(TDBrowserList *)list tabOnly:(BOOL)tabOnly;
 - (void)editRecipeStep:(NSMutableArray *)steps index:(NSUInteger)index kind:(NSString *)kind list:(TDBrowserList *)list refresh:(void (^)(void))refresh;
 - (void)showRecipeRecord:(NSDictionary *)record from:(TDBrowserList *)list;
 - (void)resumeTabRecipe;
@@ -737,6 +738,9 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     list.title=[NSString stringWithFormat:@"%@ · %lu",[self label:@"Kịch bản tab" en:@"Tab recipes"],(unsigned long)(index==NSNotFound?0:index+1)];
     NSMutableArray *rows=[NSMutableArray arrayWithArray:@[
         @{@"title":self.web.URL.host?:[self label:@"Chưa mở website" en:@"No website"],@"detail":origin,@"disabled":@YES},
+        @{@"title":[self label:@"Chỉnh sửa Automation tab này" en:@"Edit this tab's automation"],
+          @"detail":[self selectedRecipe]?[NSString stringWithFormat:@"%@ · %lu %@",[self selectedRecipe][@"name"],(unsigned long)[[self selectedRecipe][@"steps"] count],[self label:@"bước" en:@"steps"]]:[self label:@"Chưa gán kịch bản · Tạo mới" en:@"No assigned recipe · Create one"],
+          @"disabled":@(!origin.length||!self.libraryURL||self.scriptInFlight)},
         @{@"title":[self label:@"Tạo kịch bản mới" en:@"New recipe"],@"disabled":@(!origin.length||self.recipeLibrary.count>=50||!self.libraryURL)},
         @{@"title":[self label:@"Chạy kịch bản đã gán" en:@"Run assigned recipe"],@"detail":[self selectedRecipe][@"name"]?:@"—",@"disabled":@(![self selectedRecipe]||self.scriptInFlight||self.web.loading)},
         @{@"title":[self label:@"Tiếp tục tác vụ tab này" en:@"Resume this tab"],@"disabled":@(!(self.paused&&self.recipeWeb==self.web)&&![self.pausedRecipes objectForKey:self.web])},
@@ -759,12 +763,13 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     list.onSelect=^(NSUInteger index){
         TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;
         if(!o||!page||o.closed||o.foregroundInactive||o.web!=tab)return;
-        if(index==1&&TDOrigin(tab.URL).length&&o.recipeLibrary.count<50)[o editRecipe:nil from:page];
-        else if(index==2&&[o selectedRecipe]){
+        if(index==1&&TDOrigin(tab.URL).length&&!o.scriptInFlight)[o editRecipe:[o selectedRecipe] from:page tabOnly:YES];
+        else if(index==2&&TDOrigin(tab.URL).length&&o.recipeLibrary.count<50)[o editRecipe:nil from:page];
+        else if(index==3&&[o selectedRecipe]){
             [o discardTabRecipe];[page.navigationController dismissViewControllerAnimated:YES completion:^{if(o.web==tab)[o startRecipe];}];
-        }else if(index==3){[page.navigationController dismissViewControllerAnimated:YES completion:^{if(o.web==tab)[o resumeTabRecipe];}];}
-        else if(index==4){[o discardTabRecipe];[o refreshRecipeLibrary:page];}
-        else if(index>=5&&index-5<o.recipeLibrary.count)[o showRecipeRecord:o.recipeLibrary[index-5] from:page];
+        }else if(index==4){[page.navigationController dismissViewControllerAnimated:YES completion:^{if(o.web==tab)[o resumeTabRecipe];}];}
+        else if(index==5){[o discardTabRecipe];[o refreshRecipeLibrary:page];}
+        else if(index>=6&&index-6<o.recipeLibrary.count)[o showRecipeRecord:o.recipeLibrary[index-6] from:page];
     };
     [self refreshRecipeLibrary:list];
     UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
@@ -808,17 +813,38 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [list presentViewController:menu animated:YES completion:nil];
 }
 - (void)editRecipe:(NSDictionary *)record from:(TDBrowserList *)list {
-    if(self.closed||self.foregroundInactive||(!record&&!TDOrigin(self.web.URL).length))return;
+    [self editRecipe:record from:list tabOnly:NO];
+}
+- (void)editRecipe:(NSDictionary *)record from:(TDBrowserList *)list tabOnly:(BOOL)tabOnly {
+    if(self.closed||self.foregroundInactive||self.clearingBrowserData||self.scriptInFlight||(!record&&!TDOrigin(self.web.URL).length))return;
     NSString *origin=record?record[@"origin"]:TDOrigin(self.web.URL);
+    if(tabOnly&&(!self.web||![origin isEqual:TDOrigin(self.web.URL)]))return;
     NSMutableArray *steps=record?[record[@"steps"] mutableCopy]:[NSMutableArray array];
+    NSUInteger tabIndex=[self.tabs indexOfObjectIdenticalTo:self.web];
+    BOOL shared=NO;
+    if(tabOnly&&record)for(WKWebView *t in self.tabs){
+        if(t!=self.web&&[[self.tabRecipes objectForKey:t] isEqual:record[@"id"]]){shared=YES;break;}
+    }
+    BOOL needsSlot=!record||shared;
+    if(needsSlot&&self.recipeLibrary.count>=50){
+        UIAlertController *full=[UIAlertController alertControllerWithTitle:[self label:@"Thư viện đã đầy" en:@"Recipe library full"]
+            message:[self label:@"Xóa một kịch bản không dùng trước khi tạo bản riêng cho tab." en:@"Delete an unused recipe before creating a separate tab recipe."] preferredStyle:UIAlertControllerStyleAlert];
+        [full addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+        [list presentViewController:full animated:YES completion:nil];return;
+    }
     __block NSString *name=record?record[@"name"]:[self label:@"Kịch bản mới" en:@"New recipe"];
+    if(shared){
+        NSString *suffix=[NSString stringWithFormat:@" · Tab %lu",(unsigned long)tabIndex+1];
+        if(name.length+suffix.length>80)name=[name substringToIndex:80-suffix.length];
+        name=[name stringByAppendingString:suffix];
+    }
     TDBrowserList *editor=[[TDBrowserList alloc] initWithStyle:UITableViewStyleInsetGrouped];
-    editor.title=[self label:@"Chỉnh sửa kịch bản" en:@"Edit recipe"];
+    editor.title=tabOnly?[NSString stringWithFormat:@"%@ %lu",[self label:@"Chỉnh sửa tab" en:@"Edit tab"],(unsigned long)tabIndex+1]:[self label:@"Chỉnh sửa kịch bản" en:@"Edit recipe"];
     __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakEditor=editor;__weak TDBrowserList *weakList=list;__weak WKWebView *tab=self.web;
     void (^refresh)(void)=^{
         TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakEditor;if(!o||!page)return;
         NSMutableArray *rows=[NSMutableArray arrayWithArray:@[@{@"title":[o label:@"Tên kịch bản" en:@"Recipe name"],@"detail":name},
-          @{@"title":origin,@"disabled":@YES}]];
+          @{@"title":origin,@"detail":tabOnly?[o label:@"Chỉ áp dụng thay đổi cho tab này" en:@"Changes apply only to this tab"]:[o label:@"Chỉnh sửa trong thư viện" en:@"Editing library recipe"],@"disabled":@YES}]];
         for(NSUInteger i=0;i<steps.count;i++){
             NSDictionary *step=steps[i];NSString *kind=step[@"kind"];
             NSString *title=[kind isEqual:@"wait"]?[o label:@"Chờ" en:@"Wait"]:[kind isEqual:@"scroll"]?[o label:@"Cuộn" en:@"Scroll"]:@"Click";
@@ -840,17 +866,40 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
         if(index>=2&&index<steps.count+2){[o editRecipeStep:steps index:index-2 kind:steps[index-2][@"kind"] list:page refresh:refresh];return;}
         if(index>=steps.count+2&&index<steps.count+5){if(steps.count<20)[o editRecipeStep:steps index:NSNotFound kind:@[@"wait",@"scroll",@"click"][index-steps.count-2] list:page refresh:refresh];return;}
         if(index!=steps.count+5)return;
+        if(o.clearingBrowserData||o.scriptInFlight)return;
+        if(tabOnly&&(!tab||o.web!=tab||![origin isEqual:TDOrigin(tab.URL)]||
+            (record&&![[o.tabRecipes objectForKey:tab] isEqual:record[@"id"]])))return;
         if(!TDValidRecipe(steps)||!name.length||name.length>80){
             UIAlertController *error=[UIAlertController alertControllerWithTitle:[o label:@"Kịch bản không hợp lệ" en:@"Invalid recipe"] message:[o label:@"1–20 bước; tổng thời gian chờ tối đa 600 giây." en:@"1–20 steps; total wait at most 600 seconds."] preferredStyle:UIAlertControllerStyleAlert];
             [error addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];[page presentViewController:error animated:YES completion:nil];return;
         }
         NSUInteger i=record?[o.recipeLibrary indexOfObject:record]:NSNotFound;
-        if((record&&i==NSNotFound)||(!record&&o.recipeLibrary.count>=50))return;
-        NSDictionary *saved=@{@"id":record?record[@"id"]:NSUUID.UUID.UUIDString,@"name":name,@"origin":origin,@"steps":[steps copy]};
-        if(record)o.recipeLibrary[i]=saved;else [o.recipeLibrary addObject:saved];
-        if(![o saveLibrary]){if(record)o.recipeLibrary[i]=record;else [o.recipeLibrary removeLastObject];[o notice:[o label:@"Không lưu được" en:@"Could not save"]];return;}
-        if(record)for(WKWebView *t in o.tabs)if([[o.tabRecipes objectForKey:t] isEqual:record[@"id"]]){if(t==o.recipeWeb)[o stopRecipe];[o.pausedRecipes removeObjectForKey:t];}
-        if(o.web==tab&&[origin isEqual:TDOrigin(tab.URL)]){[o discardTabRecipe];[o.tabRecipes setObject:saved[@"id"] forKey:tab];}
+        if(record&&i==NSNotFound)return;
+        // Copy on write when another live/restored tab references the same recipe.
+        // Never mutate or cancel that other tab's configuration/checkpoint.
+        BOOL fork=NO;
+        if(tabOnly&&record)for(WKWebView *t in o.tabs){
+            if(t!=tab&&[[o.tabRecipes objectForKey:t] isEqual:record[@"id"]]){fork=YES;break;}
+        }
+        BOOL insert=!record||fork;
+        if(insert&&o.recipeLibrary.count>=50){
+            UIAlertController *full=[UIAlertController alertControllerWithTitle:[o label:@"Thư viện đã đầy" en:@"Recipe library full"] message:[o label:@"Không đủ chỗ để lưu kịch bản riêng." en:@"No room for a separate recipe."] preferredStyle:UIAlertControllerStyleAlert];
+            [full addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];[page presentViewController:full animated:YES completion:nil];return;
+        }
+        NSDictionary *saved=@{@"id":insert?NSUUID.UUID.UUIDString:record[@"id"],@"name":name,@"origin":origin,@"steps":[steps copy]};
+        if(insert)[o.recipeLibrary addObject:saved];else o.recipeLibrary[i]=saved;
+        if(![o saveLibrary]){
+            if(insert)[o.recipeLibrary removeLastObject];else o.recipeLibrary[i]=record;
+            UIAlertController *error=[UIAlertController alertControllerWithTitle:[o label:@"Không lưu được kịch bản" en:@"Could not save recipe"] message:nil preferredStyle:UIAlertControllerStyleAlert];
+            [error addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];[page presentViewController:error animated:YES completion:nil];return;
+        }
+        if(record&&!fork)for(WKWebView *t in o.tabs)if([[o.tabRecipes objectForKey:t] isEqual:record[@"id"]]){
+            if(t==o.recipeWeb)[o stopRecipe];[o.pausedRecipes removeObjectForKey:t];
+        }
+        // A library edit of an existing unassigned recipe must not switch the tab.
+        if((tabOnly||!record)&&tab&&o.web==tab&&[origin isEqual:TDOrigin(tab.URL)]){
+            [o discardTabRecipe];[o.tabRecipes setObject:saved[@"id"] forKey:tab];
+        }
         [o saveTabSession];[o refreshRecipeLibrary:weakList];[page.navigationController popViewControllerAnimated:YES];
     };
     refresh();[list.navigationController pushViewController:editor animated:YES];
