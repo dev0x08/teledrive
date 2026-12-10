@@ -15,6 +15,27 @@ static NSURL *TDHTTPS(NSString *raw) {
     return parts.URL;
 }
 static const NSUInteger TDMaxTabs=8;
+// Recipes are data, never arbitrary executable JavaScript.
+static BOOL TDValidRecipe(id steps) {
+    if(![steps isKindOfClass:NSArray.class]||[steps count]<1||[steps count]>20)return NO;
+    NSUInteger total=0;
+    for(id step in steps){
+        if(![step isKindOfClass:NSDictionary.class]||[step count]!=2)return NO;
+        NSString *kind=step[@"kind"];
+        if([kind isEqual:@"wait"]||[kind isEqual:@"scroll"]){
+            BOOL wait=[kind isEqual:@"wait"];id value=step[wait?@"seconds":@"pixels"];
+            if(![value isKindOfClass:NSNumber.class]||CFGetTypeID((__bridge CFTypeRef)value)==CFBooleanGetTypeID())return NO;
+            double n=[value doubleValue];if(!isfinite(n)||floor(n)!=n)return NO;
+            if(wait){if(n<1||n>120)return NO;total+=(NSUInteger)n;}
+            else if(n==0||n< -4000||n>4000)return NO;
+        }else if([kind isEqual:@"click"]){
+            id selector=step[@"selector"];
+            if(![selector isKindOfClass:NSString.class]||![selector stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length||
+               [selector length]>250||[selector rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location!=NSNotFound)return NO;
+        }else return NO;
+    }
+    return total<=600;
+}
 // Fixed HTTPS provider allowlist. Search preferences never change the recipe's approved origin.
 static NSArray<NSDictionary<NSString *,NSString *> *> *TDSearchEngines(void) {
     return @[
@@ -198,6 +219,19 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,copy) NSString *importOrigin;
 @property(nonatomic,copy) NSString *accountScope;
 @property(nonatomic,strong) NSURL *libraryURL;
+@property(nonatomic,strong) NSMutableArray<NSDictionary *> *recipeLibrary;
+@property(nonatomic,strong) NSMapTable<WKWebView *,NSString *> *tabRecipes;
+@property(nonatomic,strong) NSMapTable<WKWebView *,NSDictionary *> *pausedRecipes;
+- (NSDictionary *)recipeForID:(NSString *)identifier;
+- (NSDictionary *)selectedRecipe;
+- (void)refreshRecipeLibrary:(TDBrowserList *)list;
+- (void)editRecipe:(NSDictionary *)record from:(TDBrowserList *)list;
+- (void)editRecipeStep:(NSMutableArray *)steps index:(NSUInteger)index kind:(NSString *)kind list:(TDBrowserList *)list refresh:(void (^)(void))refresh;
+- (void)showRecipeRecord:(NSDictionary *)record from:(TDBrowserList *)list;
+- (void)resumeTabRecipe;
+- (void)discardTabRecipe;
+- (void)stopScriptExecution;
+- (void)editImportedRecord:(NSDictionary *)record file:(NSString *)file;
 @property(nonatomic,strong) NSMutableArray<NSDictionary *> *scriptLibrary;
 @property(nonatomic,strong) NSMutableArray<NSDictionary *> *extensionLibrary;
 @property(nonatomic,copy) NSString *activeExtensionID;
@@ -300,6 +334,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self loadLibrary];
     [self loadBrowserPreferences];
     self.scriptLogs=[NSMutableDictionary dictionary];
+    self.tabRecipes=[NSMapTable weakToStrongObjectsMapTable];self.pausedRecipes=[NSMapTable weakToStrongObjectsMapTable];
     self.tabs=[NSMutableArray array];
     self.tabPreviews=[NSMapTable weakToStrongObjectsMapTable];
     self.failedPageURLs=[NSMapTable weakToStrongObjectsMapTable];
@@ -447,6 +482,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     if(self.regionVisible){
         [self hideAddressSuggestions];
         [self saveTabSession];
+        [self.pausedRecipes removeAllObjects];
         [self cancelPageDialog];
         self.documentEpoch++;
         if(self.running||self.paused)[self stopRecipe];
@@ -605,10 +641,12 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self.address resignFirstResponder];[self hideAddressSuggestions];
     [self cancelPageDialog];
     [self capturePreview:self.web];
-    if(self.running){
-        if(self.waiting)[self pauseRecipe];
-        else [self stopRecipe];
-    }
+    // Park only a wait checkpoint; no background actions or automatic resume.
+    if(self.running&&self.waiting)[self pauseRecipe];
+    if(self.paused&&self.waiting&&self.recipeWeb==self.web){
+        [self.pausedRecipes setObject:@{@"steps":self.steps,@"origin":self.approvedOrigin,@"index":@(self.stepIndex),@"remaining":@(self.waitRemaining)} forKey:self.web];
+        [self finish:nil];
+    }else if(self.running||self.paused)[self stopRecipe];
     self.documentEpoch++;
     if(!self.running&&!self.paused){
         NSURL *failedURL=[self.failedPageURLs objectForKey:tab];
@@ -672,17 +710,168 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self.failedPageURLs removeObjectForKey:tab];
     [self.pendingGetURLs removeObjectForKey:tab];
     [self.restorableURLs removeObjectForKey:tab];[self.deferredURLs removeObjectForKey:tab];
+    [self.tabRecipes removeObjectForKey:tab];[self.pausedRecipes removeObjectForKey:tab];
     [self.tabs removeObjectAtIndex:index];
     if(wasActive){self.web=nil;[self showTab:self.tabs[MIN(index,self.tabs.count-1)]];if(overview)[self showTabOverview];}
     else [self refreshTabs];
     [self saveTabSession];
 }
+- (NSDictionary *)recipeForID:(NSString *)identifier {
+    if(!identifier.length)return nil;
+    for(NSDictionary *recipe in self.recipeLibrary)if([recipe[@"id"] isEqual:identifier])return recipe;
+    return nil;
+}
+- (NSDictionary *)selectedRecipe {
+    NSDictionary *recipe=[self recipeForID:[self.tabRecipes objectForKey:self.web]];
+    return [recipe[@"origin"] isEqualToString:TDOrigin(self.web.URL)]?recipe:nil;
+}
+- (void)refreshRecipeLibrary:(TDBrowserList *)list {
+    NSString *origin=TDOrigin(self.web.URL);
+    NSUInteger index=[self.tabs indexOfObjectIdenticalTo:self.web];
+    list.title=[NSString stringWithFormat:@"%@ · %lu",[self label:@"Kịch bản tab" en:@"Tab recipes"],(unsigned long)(index==NSNotFound?0:index+1)];
+    NSMutableArray *rows=[NSMutableArray arrayWithArray:@[
+        @{@"title":self.web.URL.host?:[self label:@"Chưa mở website" en:@"No website"],@"detail":origin,@"disabled":@YES},
+        @{@"title":[self label:@"Tạo kịch bản mới" en:@"New recipe"],@"disabled":@(!origin.length||self.recipeLibrary.count>=50||!self.libraryURL)}
+    ]];
+    for(NSDictionary *record in self.recipeLibrary){
+        BOOL selected=[record[@"id"] isEqual:[self.tabRecipes objectForKey:self.web]];
+        [rows addObject:@{@"title":record[@"name"],@"detail":[NSString stringWithFormat:@"%@ · %lu %@",record[@"origin"],(unsigned long)[record[@"steps"] count],[self label:@"bước" en:@"steps"]],@"checked":@(selected)}];
+    }
+    list.rows=rows;[list.tableView reloadData];
+}
 - (void)showRecipeEditor {
     if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||[self activeBrowserModal])return;
-    // A fixed, parameter-free signal to the trusted host WKWebView only.
-    // Never inject into the browser's arbitrary website or pass website data.
     [self.address resignFirstResponder];
-    [self.hostWeb evaluateJavaScript:@"window.dispatchEvent(new Event('teledrive:open-browser-recipe'))" completionHandler:nil];
+    if(self.running&&self.waiting)[self pauseRecipe];
+    TDBrowserList *list=[[TDBrowserList alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    list.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:list action:@selector(done)];
+    __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakList=list;__weak WKWebView *tab=self.web;
+    list.onClose=^{[weakList.navigationController dismissViewControllerAnimated:YES completion:nil];};
+    list.onSelect=^(NSUInteger index){
+        TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;
+        if(!o||!page||o.closed||o.foregroundInactive||o.web!=tab)return;
+        if(index==1&&TDOrigin(tab.URL).length&&o.recipeLibrary.count<50)[o editRecipe:nil from:page];
+        else if(index>=2&&index-2<o.recipeLibrary.count)[o showRecipeRecord:o.recipeLibrary[index-2] from:page];
+    };
+    [self refreshRecipeLibrary:list];
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
+    nav.modalPresentationStyle=UIModalPresentationFormSheet;[self presentBrowserModal:nav];
+}
+- (void)showRecipeRecord:(NSDictionary *)record from:(TDBrowserList *)list {
+    UIAlertController *menu=[UIAlertController alertControllerWithTitle:record[@"name"] message:record[@"origin"] preferredStyle:UIAlertControllerStyleAlert];
+    __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakList=list;__weak WKWebView *tab=self.web;
+    BOOL same=[record[@"origin"] isEqualToString:TDOrigin(tab.URL)];
+    UIAlertAction *assign=[UIAlertAction actionWithTitle:[self label:@"Gán cho tab này" en:@"Assign to this tab"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        (void)a;TDPrivateBrowser *o=weakSelf;if(!o||o.closed||o.foregroundInactive||o.web!=tab||![record[@"origin"] isEqualToString:TDOrigin(tab.URL)]||![o.recipeLibrary containsObject:record])return;
+        [o discardTabRecipe];[o.tabRecipes setObject:record[@"id"] forKey:tab];[o saveTabSession];[o refreshRecipeLibrary:weakList];
+    }];
+    assign.enabled=same;[menu addAction:assign];
+    UIAlertAction *run=[UIAlertAction actionWithTitle:[self label:@"Chạy trên tab này" en:@"Run on this tab"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        (void)a;TDPrivateBrowser *o=weakSelf;if(!o||o.closed||o.foregroundInactive||o.web!=tab||![record[@"origin"] isEqualToString:TDOrigin(tab.URL)]||![o.recipeLibrary containsObject:record])return;
+        [o discardTabRecipe];[o.tabRecipes setObject:record[@"id"] forKey:tab];[o saveTabSession];
+        [weakList.navigationController dismissViewControllerAnimated:YES completion:^{if(o.web==tab)[o startRecipe];}];
+    }];
+    run.enabled=same&&!self.scriptInFlight&&!tab.loading;[menu addAction:run];
+    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Chỉnh sửa" en:@"Edit"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        (void)a;TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;if(!o||!page)return;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,350*NSEC_PER_MSEC),dispatch_get_main_queue(),^{if(!o.closed&&!o.foregroundInactive&&page.view.window)[o editRecipe:record from:page];});
+    }]];
+    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Bỏ gán khỏi tab" en:@"Unassign from tab"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        (void)a;TDPrivateBrowser *o=weakSelf;if(o.web!=tab)return;
+        if([[o.tabRecipes objectForKey:tab] isEqual:record[@"id"]]){[o discardTabRecipe];[o.tabRecipes removeObjectForKey:tab];[o saveTabSession];[o refreshRecipeLibrary:weakList];}
+    }]];
+    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Xóa kịch bản" en:@"Delete recipe"] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){
+        (void)a;TDPrivateBrowser *o=weakSelf;NSUInteger i=[o.recipeLibrary indexOfObject:record];if(!o||i==NSNotFound)return;
+        [o.recipeLibrary removeObjectAtIndex:i];if(![o saveLibrary]){[o.recipeLibrary insertObject:record atIndex:i];[o notice:[o label:@"Không lưu được" en:@"Could not save"]];return;}
+        for(WKWebView *t in o.tabs)if([[o.tabRecipes objectForKey:t] isEqual:record[@"id"]]){
+            if(t==o.recipeWeb)[o stopRecipe];[o.pausedRecipes removeObjectForKey:t];[o.tabRecipes removeObjectForKey:t];
+        }
+        [o saveTabSession];[o refreshRecipeLibrary:weakList];
+    }]];
+    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
+    [list presentViewController:menu animated:YES completion:nil];
+}
+- (void)editRecipe:(NSDictionary *)record from:(TDBrowserList *)list {
+    if(self.closed||self.foregroundInactive||(!record&&!TDOrigin(self.web.URL).length))return;
+    NSString *origin=record?record[@"origin"]:TDOrigin(self.web.URL);
+    NSMutableArray *steps=record?[record[@"steps"] mutableCopy]:[NSMutableArray array];
+    __block NSString *name=record?record[@"name"]:[self label:@"Kịch bản mới" en:@"New recipe"];
+    TDBrowserList *editor=[[TDBrowserList alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    editor.title=[self label:@"Chỉnh sửa kịch bản" en:@"Edit recipe"];
+    __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakEditor=editor;__weak TDBrowserList *weakList=list;__weak WKWebView *tab=self.web;
+    void (^refresh)(void)=^{
+        TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakEditor;if(!o||!page)return;
+        NSMutableArray *rows=[NSMutableArray arrayWithArray:@[@{@"title":[o label:@"Tên kịch bản" en:@"Recipe name"],@"detail":name},
+          @{@"title":origin,@"disabled":@YES}]];
+        for(NSUInteger i=0;i<steps.count;i++){
+            NSDictionary *step=steps[i];NSString *kind=step[@"kind"];
+            NSString *title=[kind isEqual:@"wait"]?[o label:@"Chờ" en:@"Wait"]:[kind isEqual:@"scroll"]?[o label:@"Cuộn" en:@"Scroll"]:@"Click";
+            NSString *detail=[kind isEqual:@"wait"]?[NSString stringWithFormat:@"%@ s",step[@"seconds"]]:[kind isEqual:@"scroll"]?[NSString stringWithFormat:@"%@ px",step[@"pixels"]]:step[@"selector"];
+            [rows addObject:@{@"title":[NSString stringWithFormat:@"%lu. %@",(unsigned long)i+1,title],@"detail":detail}];
+        }
+        [rows addObjectsFromArray:@[@{@"title":[o label:@"+ Chờ" en:@"+ Wait"],@"disabled":@(steps.count>=20)},@{@"title":[o label:@"+ Cuộn" en:@"+ Scroll"],@"disabled":@(steps.count>=20)},@{@"title":@"+ Click",@"disabled":@(steps.count>=20)},@{@"title":[o label:@"Lưu kịch bản" en:@"Save recipe"]}]];
+        page.rows=rows;[page.tableView reloadData];
+    };
+    editor.onSelect=^(NSUInteger index){
+        TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakEditor;if(!o||!page||o.closed||o.foregroundInactive)return;
+        if(index==0){
+            UIAlertController *alert=[UIAlertController alertControllerWithTitle:[o label:@"Tên kịch bản" en:@"Recipe name"] message:nil preferredStyle:UIAlertControllerStyleAlert];
+            [alert addTextFieldWithConfigurationHandler:^(UITextField *field){field.text=name;}];
+            __weak UIAlertController *weakAlert=alert;
+            [alert addAction:[UIAlertAction actionWithTitle:[o label:@"Lưu" en:@"Save"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){(void)a;NSString *value=[weakAlert.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];if(value.length&&value.length<=80){name=value;refresh();}}]];
+            [alert addAction:[UIAlertAction actionWithTitle:[o label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];[page presentViewController:alert animated:YES completion:nil];return;
+        }
+        if(index>=2&&index<steps.count+2){[o editRecipeStep:steps index:index-2 kind:steps[index-2][@"kind"] list:page refresh:refresh];return;}
+        if(index>=steps.count+2&&index<steps.count+5){if(steps.count<20)[o editRecipeStep:steps index:NSNotFound kind:@[@"wait",@"scroll",@"click"][index-steps.count-2] list:page refresh:refresh];return;}
+        if(index!=steps.count+5)return;
+        if(!TDValidRecipe(steps)||!name.length||name.length>80){
+            UIAlertController *error=[UIAlertController alertControllerWithTitle:[o label:@"Kịch bản không hợp lệ" en:@"Invalid recipe"] message:[o label:@"1–20 bước; tổng thời gian chờ tối đa 600 giây." en:@"1–20 steps; total wait at most 600 seconds."] preferredStyle:UIAlertControllerStyleAlert];
+            [error addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];[page presentViewController:error animated:YES completion:nil];return;
+        }
+        NSUInteger i=record?[o.recipeLibrary indexOfObject:record]:NSNotFound;
+        if((record&&i==NSNotFound)||(!record&&o.recipeLibrary.count>=50))return;
+        NSDictionary *saved=@{@"id":record?record[@"id"]:NSUUID.UUID.UUIDString,@"name":name,@"origin":origin,@"steps":[steps copy]};
+        if(record)o.recipeLibrary[i]=saved;else [o.recipeLibrary addObject:saved];
+        if(![o saveLibrary]){if(record)o.recipeLibrary[i]=record;else [o.recipeLibrary removeLastObject];[o notice:[o label:@"Không lưu được" en:@"Could not save"]];return;}
+        if(record)for(WKWebView *t in o.tabs)if([[o.tabRecipes objectForKey:t] isEqual:record[@"id"]]){if(t==o.recipeWeb)[o stopRecipe];[o.pausedRecipes removeObjectForKey:t];}
+        if(o.web==tab&&[origin isEqual:TDOrigin(tab.URL)]){[o discardTabRecipe];[o.tabRecipes setObject:saved[@"id"] forKey:tab];}
+        [o saveTabSession];[o refreshRecipeLibrary:weakList];[page.navigationController popViewControllerAnimated:YES];
+    };
+    refresh();[list.navigationController pushViewController:editor animated:YES];
+}
+- (void)editRecipeStep:(NSMutableArray *)steps index:(NSUInteger)index kind:(NSString *)kind list:(TDBrowserList *)list refresh:(void (^)(void))refresh {
+    BOOL existing=index!=NSNotFound&&index<steps.count;BOOL wait=[kind isEqual:@"wait"],scroll=[kind isEqual:@"scroll"];
+    NSString *key=wait?@"seconds":scroll?@"pixels":@"selector";
+    NSString *title=wait?[self label:@"Chờ (1–120 giây)" en:@"Wait (1–120 seconds)"]:scroll?[self label:@"Cuộn (-4000…4000 px)" en:@"Scroll (-4000…4000 px)"]:[self label:@"CSS selector (xác nhận từng click)" en:@"CSS selector (confirm each click)"];
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:title message:nil preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *field){field.text=existing?[steps[index][key] description]:wait?@"30":scroll?@"400":@"";field.keyboardType=wait?UIKeyboardTypeNumberPad:scroll?UIKeyboardTypeNumbersAndPunctuation:UIKeyboardTypeDefault;field.autocorrectionType=UITextAutocorrectionTypeNo;field.autocapitalizationType=UITextAutocapitalizationTypeNone;}];
+    __weak UIAlertController *weakAlert=alert;
+    [alert addAction:[UIAlertAction actionWithTitle:[self label:@"Lưu bước" en:@"Save step"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        (void)a;NSString *text=[weakAlert.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];id value=text;
+        if(wait||scroll){NSScanner *scanner=[NSScanner scannerWithString:text?:@""];NSInteger n=0;if(![scanner scanInteger:&n]||!scanner.isAtEnd)return;value=@(n);}
+        NSDictionary *step=@{@"kind":kind,key:value?:@""};if(!TDValidRecipe(@[step]))return;
+        if(existing)steps[index]=step;else if(steps.count<20)[steps addObject:step];refresh();
+    }]];
+    if(existing){
+        if(index>0)[alert addAction:[UIAlertAction actionWithTitle:[self label:@"Di chuyển lên" en:@"Move up"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){(void)a;[steps exchangeObjectAtIndex:index withObjectAtIndex:index-1];refresh();}]];
+        if(index+1<steps.count)[alert addAction:[UIAlertAction actionWithTitle:[self label:@"Di chuyển xuống" en:@"Move down"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){(void)a;[steps exchangeObjectAtIndex:index withObjectAtIndex:index+1];refresh();}]];
+        [alert addAction:[UIAlertAction actionWithTitle:[self label:@"Xóa bước" en:@"Delete step"] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){(void)a;[steps removeObjectAtIndex:index];refresh();}]];
+    }
+    [alert addAction:[UIAlertAction actionWithTitle:[self label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
+    [list presentViewController:alert animated:YES completion:nil];
+}
+- (void)discardTabRecipe {
+    if(self.web==self.recipeWeb)[self stopRecipe];
+    [self.pausedRecipes removeObjectForKey:self.web];
+}
+- (void)resumeTabRecipe {
+    if(self.paused&&self.web==self.recipeWeb){[self resumeRecipe];return;}
+    NSDictionary *checkpoint=[self.pausedRecipes objectForKey:self.web];
+    if(!checkpoint||self.running||self.paused||self.scriptInFlight||self.web.loading||self.closed||!self.regionVisible||self.foregroundInactive||
+       ![checkpoint[@"origin"] isEqual:TDOrigin(self.web.URL)])return;
+    self.steps=checkpoint[@"steps"];self.approvedOrigin=checkpoint[@"origin"];self.stepIndex=[checkpoint[@"index"] unsignedIntegerValue];
+    self.waitRemaining=[checkpoint[@"remaining"] doubleValue];self.recipeWeb=self.web;self.waiting=YES;self.paused=YES;
+    [self.pausedRecipes removeObjectForKey:self.web];[self resumeRecipe];
 }
 - (void)loadBrowserPreferences {
     self.historyEntries=[NSMutableArray array];self.historyEnabled=YES;self.restoreTabsEnabled=YES;
@@ -962,12 +1151,11 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
         }];
         action.enabled=enabled;[menu addAction:action];
     };
-    BOOL canStart=!self.running&&!self.paused&&!self.scriptInFlight&&!self.web.loading&&self.steps.count>0&&
-        [TDOrigin(self.web.URL) isEqualToString:TDOrigin(self.initialURL)];
+    BOOL canStart=!self.running&&!self.paused&&!self.scriptInFlight&&!self.web.loading&&[self selectedRecipe]!=nil;
     add([self label:@"Chạy Auto" en:@"Run Auto"],UIAlertActionStyleDefault,canStart,^(TDPrivateBrowser *o){[o startRecipe];});
     if(self.running)add([self label:@"Tạm dừng" en:@"Pause"],UIAlertActionStyleDefault,self.waiting,^(TDPrivateBrowser *o){[o pauseRecipe];});
-    if(self.paused)add([self label:@"Tiếp tục" en:@"Resume"],UIAlertActionStyleDefault,self.web==self.recipeWeb,^(TDPrivateBrowser *o){[o resumeRecipe];});
-    if(self.running||self.paused)add([self label:@"Dừng tác vụ" en:@"Stop task"],UIAlertActionStyleDestructive,YES,^(TDPrivateBrowser *o){[o stopRecipe];});
+    if(self.paused||[self.pausedRecipes objectForKey:self.web])add([self label:@"Tiếp tục" en:@"Resume"],UIAlertActionStyleDefault,YES,^(TDPrivateBrowser *o){[o resumeTabRecipe];});
+    if(self.running||self.paused||[self.pausedRecipes objectForKey:self.web])add([self label:@"Dừng tác vụ" en:@"Stop task"],UIAlertActionStyleDestructive,YES,^(TDPrivateBrowser *o){[o discardTabRecipe];});
     add([self label:@"Userscript" en:@"Userscript"],UIAlertActionStyleDefault,!self.running&&!self.paused&&!self.scriptInFlight,^(TDPrivateBrowser *o){[o showScriptTools];});
     add([self label:@"Extension bên thứ ba" en:@"Third-party extension"],UIAlertActionStyleDefault,!self.running&&!self.paused&&!self.scriptInFlight,^(TDPrivateBrowser *o){[o showExtensionTools];});
     add([self label:@"Sao chép địa chỉ" en:@"Copy page address"],UIAlertActionStyleDefault,self.web.URL!=nil,^(TDPrivateBrowser *o){
@@ -1039,12 +1227,14 @@ static NSDictionary *TDMetadata(NSString *source) {
     }
     NSArray *rows=[state[@"tabs"] isKindOfClass:NSArray.class]?state[@"tabs"]:nil;
     if(!self.restoreTabsEnabled||!rows.count||rows.count>TDMaxTabs){[self createTab:[self configuredHomeURL]];return;}
+    NSArray *assigned=[state[@"recipes"] isKindOfClass:NSArray.class]?state[@"recipes"]:@[];
     self.restoringTabs=YES;
     for(id row in rows){
         WKWebView *tab=[self attachTabWithConfiguration:[self newTabConfiguration]];
         if(!tab)break;
         NSURL *url=[row isKindOfClass:NSString.class]&&[row length]<=8192?TDHTTPS(row):nil;
         if(url){[self.restorableURLs setObject:url forKey:tab];[self.deferredURLs setObject:url forKey:tab];}
+        NSUInteger i=self.tabs.count-1;if(i<assigned.count&&[assigned[i] isKindOfClass:NSString.class]&&[self recipeForID:assigned[i]])[self.tabRecipes setObject:assigned[i] forKey:tab];
     }
     self.restoringTabs=NO;
     if(!self.tabs.count){[self createTab:[self configuredHomeURL]];return;}
@@ -1056,19 +1246,21 @@ static NSDictionary *TDMetadata(NSString *source) {
     NSUInteger selected=[self.tabs indexOfObjectIdenticalTo:self.web];
     if(selected==NSNotFound)return;
     NSMutableArray *rows=[NSMutableArray arrayWithCapacity:self.tabs.count];
+    NSMutableArray *assigned=[NSMutableArray arrayWithCapacity:self.tabs.count];
     for(WKWebView *tab in self.tabs){
         NSURL *url=[self.restorableURLs objectForKey:tab];
         NSString *raw=url.absoluteString;
         [rows addObject:raw.length&&raw.length<=8192?(id)raw:NSNull.null];
+        [assigned addObject:[self.tabRecipes objectForKey:tab]?: (id)NSNull.null];
     }
-    NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"tabs":rows,@"selected":@(selected)} options:0 error:NULL];
+    NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"tabs":rows,@"selected":@(selected),@"recipes":assigned} options:0 error:NULL];
     if(data&&data.length<=131072){
         NSData *existing=[NSData dataWithContentsOfURL:self.tabSessionURL options:0 error:NULL];
         if(![data isEqualToData:existing])[data writeToURL:self.tabSessionURL options:NSDataWritingAtomic|NSDataWritingFileProtectionComplete error:NULL];
     }
 }
 - (void)loadLibrary {
-    self.scriptLibrary=[NSMutableArray array];self.extensionLibrary=[NSMutableArray array];
+    self.scriptLibrary=[NSMutableArray array];self.extensionLibrary=[NSMutableArray array];self.recipeLibrary=[NSMutableArray array];
     NSURL *root=[NSFileManager.defaultManager URLForDirectory:NSApplicationSupportDirectory inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:NULL];
     if(!root||self.accountScope.length!=64)return;
     NSURL *dir=[root URLByAppendingPathComponent:@"TeleDriveBrowserLibrary" isDirectory:YES];
@@ -1084,6 +1276,13 @@ static NSDictionary *TDMetadata(NSString *source) {
     if(![object isKindOfClass:NSDictionary.class]||![object[@"scripts"] isKindOfClass:NSArray.class]||![object[@"extensions"] isKindOfClass:NSArray.class]){
         // Never replace unreadable/corrupt protected storage with an empty library.
         self.libraryURL=nil;return;
+    }
+    if([object[@"recipes"] isKindOfClass:NSArray.class])for(id row in object[@"recipes"]){
+        if(self.recipeLibrary.count>=50)break;
+        if(![row isKindOfClass:NSDictionary.class]||![row[@"id"] isKindOfClass:NSString.class]||![[NSUUID alloc] initWithUUIDString:row[@"id"]]||
+           ![row[@"name"] isKindOfClass:NSString.class]||![row[@"name"] length]||[row[@"name"] length]>80||
+           ![row[@"origin"] isKindOfClass:NSString.class]||![TDOrigin(TDHTTPS(row[@"origin"])) isEqual:row[@"origin"]]||!TDValidRecipe(row[@"steps"]))continue;
+        [self.recipeLibrary addObject:row];
     }
     for(NSString *key in @[@"scripts",@"extensions"]){
         id rows=object[key];if(![rows isKindOfClass:NSArray.class])continue;
@@ -1102,7 +1301,7 @@ static NSDictionary *TDMetadata(NSString *source) {
 }
 - (BOOL)saveLibrary {
     if(!self.libraryURL)return NO;
-    NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"scripts":self.scriptLibrary,@"extensions":self.extensionLibrary} options:0 error:NULL];
+    NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"scripts":self.scriptLibrary,@"extensions":self.extensionLibrary,@"recipes":self.recipeLibrary} options:0 error:NULL];
     return data&&data.length<=12*1024*1024&&[data writeToURL:self.libraryURL options:NSDataWritingAtomic|NSDataWritingFileProtectionComplete error:NULL];
 }
 - (void)showScriptTools {
@@ -1619,6 +1818,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(self.closed)return;
     [self saveTabSession];
     self.foregroundInactive=YES;
+    [self.pausedRecipes removeAllObjects];
     [self.address resignFirstResponder];[self hideAddressSuggestions];
     [self cancelPageDialog];
     // Preserve the document and data store. Cancel recipe callbacks and prevent script result
@@ -1861,11 +2061,10 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
        UIApplication.sharedApplication.applicationState==UIApplicationStateActive;
 }
 - (void)startRecipe {
-    if(self.running||self.paused||self.scriptInFlight||self.web.loading||!self.steps.count||self.closed||self.foregroundInactive)return;
-    if(![TDOrigin(self.web.URL) isEqualToString:TDOrigin(self.initialURL)]){
-        self.status.text=[self label:@"Chỉ chạy trên miền HTTPS đã chọn ban đầu" en:@"Run only on the original approved HTTPS origin"];return;
-    }
-    self.approvedOrigin=TDOrigin(self.web.URL);if(!self.approvedOrigin.length)return;
+    if(self.running||self.paused||self.scriptInFlight||self.web.loading||self.closed||!self.regionVisible||self.foregroundInactive||[self activeBrowserModal])return;
+    NSDictionary *recipe=[self selectedRecipe];if(!recipe||!TDValidRecipe(recipe[@"steps"]))return;
+    [self.pausedRecipes removeObjectForKey:self.web];self.steps=[recipe[@"steps"] copy];
+    self.approvedOrigin=recipe[@"origin"];if(!self.approvedOrigin.length)return;
     self.recipeWeb=self.web;self.running=YES;self.stepIndex=0;
     [self advance:++self.generation];
 }
@@ -1960,6 +2159,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 - (void)webView:(WKWebView *)web didStartProvisionalNavigation:(WKNavigation *)nav {
     [self.tabPreviews removeObjectForKey:web];
     if(web==self.web){self.documentEpoch++;self.autoScriptQueue=nil;}
+    [self.pausedRecipes removeObjectForKey:web];
     if(web==self.recipeWeb)[self stopRecipe];
     if(web==self.web&&!self.running&&!self.paused){self.lastTaskStatus=nil;[self refreshStatus];}
 }
@@ -2074,14 +2274,11 @@ int32_t td_open_private_browser(const char *rawURL,const char *rawRecipe,bool vi
             if(currentBrowser){
                 TDPrivateBrowser *browser=currentBrowser;
                 if(browser.vi!=vi)[browser updateLanguage:vi];
-                if(![browser.steps isEqual:steps]){
-                    if(browser.running||browser.paused)[browser stopRecipe];
-                    browser.steps=steps;
-                }
+                // Layout updates must never overwrite a tab-selected recipe or running snapshot.
                 result=[browser setRegion:fraction]?1:0;return;
             }
             UIViewController *host=TDPresenter();if(!host||!TDHostWeb(host.view)||host.isBeingDismissed||[host isKindOfClass:UIAlertController.class])return;
-            TDPrivateBrowser *browser=[TDPrivateBrowser new];browser.initialURL=url;browser.steps=steps;browser.vi=vi;browser.accountScope=scope;
+            TDPrivateBrowser *browser=[TDPrivateBrowser new];browser.initialURL=url;browser.steps=@[];browser.vi=vi;browser.accountScope=scope;
             currentBrowser=browser;
             [browser attachToHost:host];result=[browser setRegion:fraction]?1:0;
             if(!result)[browser closeBrowser];
