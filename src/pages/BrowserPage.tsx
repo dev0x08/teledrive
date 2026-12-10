@@ -1,8 +1,9 @@
 import {useEffect,useState,useRef} from "react";
 import {useTranslation} from "react-i18next";
 import {invoke} from "@tauri-apps/api/core";
-import {Globe,Plus,Trash2,Play,Shield,ArrowUpDown,Clock,MousePointerClick} from "lucide-react";
+import {Globe,Plus,Trash2,Play,Shield,ArrowUpDown,Clock,MousePointerClick,Puzzle} from "lucide-react";
 import {Button} from "@/components/ui/button";
+import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from "@/components/ui/dialog";
 import {getPlatform} from "@/lib/platform";
 import {isTauriRuntime} from "@/lib/runtime/bridge";
 import {useAuthStore} from "@/stores/authStore";
@@ -14,6 +15,7 @@ export default function BrowserPage(){
  const {i18n}=useTranslation(),vi=i18n.language.startsWith("vi"),l=(a:string,b:string)=>vi?a:b;
  const account=useAuthStore(s=>s.phoneNumber),session=useAuthStore(s=>s.sessionString),locked=useAppLockStore(s=>s.isLocked);
  const [url,setUrl]=useState(""),[steps,setSteps]=useState<Step[]>([]),[busy,setBusy]=useState(false);
+ const [toolsOpen,setToolsOpen]=useState(false);
  const mounted=useRef(false);
  const supported=isTauriRuntime()&&getPlatform()==="ios";
  useEffect(()=>{
@@ -48,7 +50,11 @@ export default function BrowserPage(){
    <input id="browser-address" className="td-search w-full min-h-11 px-3 text-sm" placeholder="https://example.com" inputMode="url" autoCapitalize="none" autoCorrect="off" value={url} onChange={e=>setUrl(e.target.value)}/>
    <Button className="w-full" variant="outline" disabled={!url.trim()||busy} onClick={()=>void open([])}>{l("Mở trình duyệt","Open browser")}</Button>
   </div>
-  <div className="td-panel p-3 space-y-3">
+  <Button variant="outline" className="w-full justify-start gap-2" onClick={()=>setToolsOpen(true)}><Puzzle className="size-4 text-primary"/>{l("Tiện ích mở rộng","Extensions")}<span className="ml-auto text-xs text-muted-foreground">{steps.length}/20</span></Button>
+  <Dialog open={toolsOpen} onOpenChange={setToolsOpen}>
+   <DialogContent className="w-[calc(100%-24px)] max-w-sm max-h-[85dvh] overflow-y-auto p-4">
+    <DialogHeader><DialogTitle>{l("Tiện ích mở rộng","Extensions")}</DialogTitle><DialogDescription>{l("Công cụ tích hợp · Automation","Built-in tools · Automation")}</DialogDescription></DialogHeader>
+   <div className="space-y-3">
    <div className="flex items-center justify-between"><h2 className="text-sm font-semibold">Automation</h2><span className="text-xs text-muted-foreground">{steps.length}/20</span></div>
    {steps.map((s,i)=><div key={i} className="flex items-center gap-2 border-b border-border pb-2">
     <span className="text-xs text-muted-foreground tabular-nums">{i+1}</span>
@@ -64,9 +70,11 @@ export default function BrowserPage(){
     <Button variant="outline" size="sm" className="h-11 px-1" disabled={steps.length>=20} onClick={()=>add({kind:"scroll",pixels:400})}><Plus className="size-3"/>{l("Cuộn","Scroll")}</Button>
     <Button variant="outline" size="sm" className="h-11 px-1" disabled={steps.length>=20} onClick={()=>add({kind:"click",selector:""})}><Plus className="size-3"/>Click</Button>
    </div>
-   <Button className="w-full" disabled={!url.trim()||!steps.length||busy} onClick={()=>void open(steps)}><Play className="size-4"/>{l("Mở kịch bản Auto","Open Auto recipe")}</Button>
-   <p className="text-xs text-muted-foreground">{l("Chạy trong trang đã chọn; xác nhận từng click. Dừng khi đổi trang hoặc rời ứng dụng. Chỉ dùng trên trang bạn được phép tự động hóa.","Runs on the selected page; confirm each click. Stops on navigation or leaving the app. Use only on sites where automation is permitted.")}</p>
-  </div>
-  <div className="flex items-start gap-2 px-1 text-xs text-muted-foreground"><Shield className="size-4 shrink-0 text-primary"/>{l("Phiên riêng tư, không kết nối dữ liệu Telegram. VPN chưa được tích hợp.","Private session, isolated from Telegram data. VPN not yet integrated.")}</div>
+   <Button className="w-full" disabled={!url.trim()||!steps.length||busy} onClick={()=>{setToolsOpen(false);void open(steps);}}><Play className="size-4"/>{l("Mở kịch bản Auto","Open Auto recipe")}</Button>
+   <p className="text-xs text-muted-foreground">{l("Chạy trong trang đã chọn; xác nhận từng click. Có thể tạm dừng khi chờ. Chỉ dùng trên trang bạn được phép tự động hóa.","Runs on the selected page; confirm each click. Waiting can be paused. Use only on sites where automation is permitted.")}</p>
+   </div>
+   </DialogContent>
+  </Dialog>
+  <div className="flex items-start gap-2 px-1 text-xs text-muted-foreground"><Shield className="size-4 shrink-0 text-primary"/>{l("Tối đa 4 tab riêng tư, dùng chung phiên trong trình duyệt.","Up to 4 private tabs sharing one browser session.")}</div>
  </section>;
 }

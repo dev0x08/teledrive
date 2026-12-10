@@ -2,6 +2,7 @@
 #import <WebKit/WebKit.h>
 #import <stdbool.h>
 #import <stdint.h>
+#import <math.h>
 
 static NSURL *TDHTTPS(NSString *raw) {
     NSURLComponents *parts=[NSURLComponents componentsWithString:raw];
@@ -29,8 +30,22 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,strong) WKWebView *web;
 @property(nonatomic,strong) UITextField *address;
 @property(nonatomic,strong) UILabel *status;
-@property(nonatomic,strong) UIButton *startButton;
-@property(nonatomic,strong) UIButton *stopButton;
+@property(nonatomic,strong) UIButton *toolsButton;
+@property(nonatomic,strong) UIView *webContainer;
+@property(nonatomic,strong) UISegmentedControl *tabPicker;
+@property(nonatomic,strong) UIButton *addTabButton;
+@property(nonatomic,strong) UIButton *closeTabButton;
+@property(nonatomic,strong) NSMutableArray<WKWebView *> *tabs;
+@property(nonatomic,strong) WKWebsiteDataStore *dataStore;
+@property(nonatomic,strong) WKProcessPool *processPool;
+@property(nonatomic,weak) WKWebView *recipeWeb;
+@property(nonatomic,strong) NSTimer *waitTimer;
+@property(nonatomic,assign) NSTimeInterval waitDeadline;
+@property(nonatomic,assign) NSTimeInterval waitRemaining;
+@property(nonatomic,assign) BOOL waiting;
+@property(nonatomic,assign) BOOL paused;
+@property(nonatomic,strong) UIAlertController *toolsPopup;
+@property(nonatomic,copy) NSString *lastTaskStatus;
 @property(nonatomic,strong) NSURL *initialURL;
 @property(nonatomic,copy) NSArray<NSDictionary *> *steps;
 @property(nonatomic,copy) NSString *approvedOrigin;
@@ -56,12 +71,20 @@ static TDPrivateBrowser *currentBrowser;
     [super viewDidLoad];
     self.view.backgroundColor=UIColor.systemBackgroundColor;
     self.view.tintColor=[UIColor colorWithRed:0.03 green:0.36 blue:0.24 alpha:1];
-    WKWebViewConfiguration *config=[WKWebViewConfiguration new];
-    config.websiteDataStore=WKWebsiteDataStore.nonPersistentDataStore;
-    config.userContentController=[WKUserContentController new];
-    config.preferences.javaScriptCanOpenWindowsAutomatically=NO;
-    self.web=[[WKWebView alloc] initWithFrame:CGRectZero configuration:config];
-    self.web.navigationDelegate=self;self.web.UIDelegate=self;
+    self.tabs=[NSMutableArray array];
+    self.dataStore=WKWebsiteDataStore.nonPersistentDataStore;
+    self.processPool=[WKProcessPool new];
+    self.webContainer=[UIView new];
+    self.tabPicker=[[UISegmentedControl alloc] initWithItems:@[]];
+    self.tabPicker.apportionsSegmentWidthsByContent=NO;
+    [self.tabPicker addTarget:self action:@selector(selectTab) forControlEvents:UIControlEventValueChanged];
+    [self.tabPicker.heightAnchor constraintGreaterThanOrEqualToConstant:36].active=YES;
+    self.addTabButton=[self button:@"+" action:@selector(addTab)];
+    self.addTabButton.accessibilityLabel=[self label:@"Tab mới" en:@"New tab"];
+    self.closeTabButton=[self button:@"×" action:@selector(closeTab)];
+    self.closeTabButton.accessibilityLabel=[self label:@"Đóng tab" en:@"Close tab"];
+    for(UIButton *button in @[self.addTabButton,self.closeTabButton])
+        [button.widthAnchor constraintEqualToConstant:44].active=YES;
     self.address=[UITextField new];self.address.borderStyle=UITextBorderStyleRoundedRect;
     self.address.keyboardType=UIKeyboardTypeURL;self.address.autocapitalizationType=UITextAutocapitalizationTypeNone;
     self.address.autocorrectionType=UITextAutocorrectionTypeNo;self.address.returnKeyType=UIReturnKeyGo;
@@ -71,17 +94,18 @@ static TDPrivateBrowser *currentBrowser;
     self.status=[UILabel new];self.status.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     self.status.textColor=UIColor.secondaryLabelColor;self.status.numberOfLines=2;
     self.status.text=[self label:@"Trình duyệt riêng tư" en:@"Private browser"];
-    self.startButton=[self button:[self label:@"Chạy Auto" en:@"Run Auto"] action:@selector(startRecipe)];
-    self.stopButton=[self button:[self label:@"Dừng" en:@"Stop"] action:@selector(stopRecipe)];
-    self.stopButton.enabled=NO;self.startButton.enabled=NO;
+    self.toolsButton=[self button:@"" action:@selector(showTools)];
+    [self.toolsButton setImage:[UIImage systemImageNamed:@"puzzlepiece.extension"]?:[UIImage systemImageNamed:@"ellipsis.circle"] forState:UIControlStateNormal];
+    self.toolsButton.accessibilityLabel=[self label:@"Tiện ích mở rộng" en:@"Extensions and tools"];
     UIStackView *navigation=[[UIStackView alloc] initWithArrangedSubviews:@[
         [self button:@"‹" action:@selector(back)], [self button:@"›" action:@selector(forward)],
         [self button:[self label:@"Tải lại" en:@"Reload"] action:@selector(reload)],
+        self.toolsButton,
         [self button:[self label:@"Đóng" en:@"Close"] action:@selector(closeBrowser)]]];
     navigation.distribution=UIStackViewDistributionFillEqually;
-    UIStackView *actions=[[UIStackView alloc] initWithArrangedSubviews:@[self.startButton,self.stopButton]];
-    actions.distribution=UIStackViewDistributionFillEqually;
-    UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[navigation,self.address,self.status,self.web,actions]];
+    UIStackView *tabBar=[[UIStackView alloc] initWithArrangedSubviews:@[self.tabPicker,self.addTabButton,self.closeTabButton]];
+    tabBar.spacing=4;tabBar.alignment=UIStackViewAlignmentCenter;
+    UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[tabBar,self.address,self.status,self.webContainer,navigation]];
     stack.axis=UILayoutConstraintAxisVertical;stack.spacing=4;stack.translatesAutoresizingMaskIntoConstraints=NO;
     [self.view addSubview:stack];UILayoutGuide *safe=self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
@@ -90,17 +114,119 @@ static TDPrivateBrowser *currentBrowser;
         [stack.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:8],
         [stack.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-8]
     ]];
-    [self.web setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisVertical];
-    [self.web setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisVertical];
+    [self.webContainer setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisVertical];
+    [self.webContainer setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisVertical];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(applicationResigned:) name:UIApplicationWillResignActiveNotification object:nil];
-    [self.web loadRequest:[NSURLRequest requestWithURL:self.initialURL]];
+    [self createTab:self.initialURL];
+}
+- (void)refreshTabs {
+    [self.tabPicker removeAllSegments];
+    for(NSUInteger i=0;i<self.tabs.count;i++){
+        WKWebView *tab=self.tabs[i];
+        NSString *title=tab.URL.host;
+        if(!title.length)title=[NSString stringWithFormat:@"%@ %lu",[self label:@"Tab" en:@"Tab"],(unsigned long)i+1];
+        if(title.length>12)title=[[title substringToIndex:11] stringByAppendingString:@"…"];
+        [self.tabPicker insertSegmentWithTitle:title atIndex:i animated:NO];
+    }
+    NSUInteger index=[self.tabs indexOfObjectIdenticalTo:self.web];
+    self.tabPicker.selectedSegmentIndex=index==NSNotFound?UISegmentedControlNoSegment:(NSInteger)index;
+    self.addTabButton.enabled=self.tabs.count<4;
+    self.closeTabButton.enabled=self.tabs.count>1;
+}
+- (void)refreshStatus {
+    if(self.running||self.paused){
+        self.status.hidden=NO;
+        self.status.text=self.lastTaskStatus?:[self label:@"Đang chạy" en:@"Running"];
+    }else{
+        self.status.hidden=!self.lastTaskStatus.length;
+        self.status.text=self.lastTaskStatus;
+    }
+}
+- (void)showTab:(WKWebView *)tab {
+    if(!tab||tab==self.web)return;
+    if(self.running){
+        if(self.waiting)[self pauseRecipe];
+        else [self stopRecipe];
+    }
+    self.web=tab;
+    for(WKWebView *view in self.tabs)view.hidden=view!=tab;
+    self.address.text=tab.URL.absoluteString?:@"";
+    [self refreshTabs];[self refreshStatus];
+}
+- (void)createTab:(NSURL *)url {
+    if(self.closed||self.tabs.count>=4)return;
+    WKWebViewConfiguration *config=[WKWebViewConfiguration new];
+    config.websiteDataStore=self.dataStore;
+    config.processPool=self.processPool;
+    config.userContentController=[WKUserContentController new];
+    config.preferences.javaScriptCanOpenWindowsAutomatically=NO;
+    WKWebView *tab=[[WKWebView alloc] initWithFrame:CGRectZero configuration:config];
+    tab.navigationDelegate=self;tab.UIDelegate=self;
+    tab.translatesAutoresizingMaskIntoConstraints=NO;tab.hidden=YES;
+    [self.tabs addObject:tab];[self.webContainer addSubview:tab];
+    [NSLayoutConstraint activateConstraints:@[
+        [tab.leadingAnchor constraintEqualToAnchor:self.webContainer.leadingAnchor],
+        [tab.trailingAnchor constraintEqualToAnchor:self.webContainer.trailingAnchor],
+        [tab.topAnchor constraintEqualToAnchor:self.webContainer.topAnchor],
+        [tab.bottomAnchor constraintEqualToAnchor:self.webContainer.bottomAnchor]
+    ]];
+    [self showTab:tab];
+    if(url)[tab loadRequest:[NSURLRequest requestWithURL:url]];
+    else [self.address becomeFirstResponder];
+}
+- (void)addTab {[self createTab:nil];}
+- (void)selectTab {
+    NSInteger index=self.tabPicker.selectedSegmentIndex;
+    if(index>=0&&(NSUInteger)index<self.tabs.count)[self showTab:self.tabs[(NSUInteger)index]];
+}
+- (void)closeTab {
+    if(self.tabs.count<=1||!self.web)return;
+    WKWebView *tab=self.web;
+    if(tab==self.recipeWeb)[self stopRecipe];
+    NSUInteger index=[self.tabs indexOfObjectIdenticalTo:tab];
+    if(index==NSNotFound)return;
+    [tab stopLoading];tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab removeFromSuperview];
+    [self.tabs removeObjectAtIndex:index];self.web=nil;
+    [self showTab:self.tabs[MIN(index,self.tabs.count-1)]];
+}
+- (void)showTools {
+    if(self.closed||self.presentedViewController)return;
+    UIAlertController *menu=[UIAlertController alertControllerWithTitle:[self label:@"Tiện ích mở rộng" en:@"Extensions"]
+        message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    self.toolsPopup=menu;
+    __weak typeof(self) weakSelf=self;
+    void(^add)(NSString *,UIAlertActionStyle,BOOL,void(^)(TDPrivateBrowser *))=^(NSString *title,UIAlertActionStyle style,BOOL enabled,void(^run)(TDPrivateBrowser *)){
+        UIAlertAction *action=[UIAlertAction actionWithTitle:title style:style handler:^(UIAlertAction *a){
+            (void)a;TDPrivateBrowser *owner=weakSelf;owner.toolsPopup=nil;if(owner&&!owner.closed&&run)run(owner);
+        }];
+        action.enabled=enabled;[menu addAction:action];
+    };
+    BOOL canStart=!self.running&&!self.paused&&!self.web.loading&&self.steps.count>0&&
+        [TDOrigin(self.web.URL) isEqualToString:TDOrigin(self.initialURL)];
+    add([self label:@"Chạy Auto" en:@"Run Auto"],UIAlertActionStyleDefault,canStart,^(TDPrivateBrowser *o){[o startRecipe];});
+    if(self.running)add([self label:@"Tạm dừng" en:@"Pause"],UIAlertActionStyleDefault,self.waiting,^(TDPrivateBrowser *o){[o pauseRecipe];});
+    if(self.paused)add([self label:@"Tiếp tục" en:@"Resume"],UIAlertActionStyleDefault,self.web==self.recipeWeb,^(TDPrivateBrowser *o){[o resumeRecipe];});
+    if(self.running||self.paused)add([self label:@"Dừng tác vụ" en:@"Stop task"],UIAlertActionStyleDestructive,YES,^(TDPrivateBrowser *o){[o stopRecipe];});
+    add([self label:@"Sao chép địa chỉ" en:@"Copy page address"],UIAlertActionStyleDefault,self.web.URL!=nil,^(TDPrivateBrowser *o){
+        UIPasteboard.generalPasteboard.string=o.web.URL.absoluteString;
+    });
+    add([self label:@"Phóng to trang" en:@"Zoom in"],UIAlertActionStyleDefault,self.web.URL!=nil,^(TDPrivateBrowser *o){
+        o.web.pageZoom=MIN(2.0,o.web.pageZoom+0.1);
+    });
+    add([self label:@"Thu nhỏ trang" en:@"Zoom out"],UIAlertActionStyleDefault,self.web.URL!=nil,^(TDPrivateBrowser *o){
+        o.web.pageZoom=MAX(0.7,o.web.pageZoom-0.1);
+    });
+    add([self label:@"Đóng" en:@"Close"],UIAlertActionStyleCancel,YES,nil);
+    UIPopoverPresentationController *popover=menu.popoverPresentationController;
+    if(popover){popover.sourceView=self.toolsButton;popover.sourceRect=self.toolsButton.bounds;}
+    [self presentViewController:menu animated:YES completion:nil];
 }
 - (void)applicationResigned:(NSNotification *)notification {(void)notification;[self closeBrowser];}
 - (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
 - (void)finish:(NSString *)message {
-    self.running=NO;self.generation++;self.stopButton.enabled=NO;
-    self.startButton.enabled=!self.web.loading&&self.steps.count>0&&!self.closed;
-    self.status.text=message;
+    self.running=NO;self.paused=NO;self.waiting=NO;self.generation++;
+    [self.waitTimer invalidate];self.waitTimer=nil;self.waitRemaining=0;self.recipeWeb=nil;
+    self.lastTaskStatus=message;[self refreshStatus];
 }
 - (void)stopRecipe {
     [self finish:[self label:@"Đã dừng" en:@"Stopped"]];
@@ -108,42 +234,79 @@ static TDPrivateBrowser *currentBrowser;
 }
 - (void)closeBrowser {
     if(self.closed)return;
-    self.closed=YES;[self stopRecipe];[self.web stopLoading];self.web.navigationDelegate=nil;self.web.UIDelegate=nil;
+    self.closed=YES;[self stopRecipe];
+    [self.toolsPopup dismissViewControllerAnimated:NO completion:nil];self.toolsPopup=nil;
+    for(WKWebView *tab in self.tabs){[tab stopLoading];tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab removeFromSuperview];}
+    [self.tabs removeAllObjects];self.web=nil;self.dataStore=nil;self.processPool=nil;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     if(currentBrowser==self)currentBrowser=nil;
     UIViewController *host=self.presentingViewController;
     [host dismissViewControllerAnimated:NO completion:nil];
 }
-- (void)back {[self stopRecipe];if(self.web.canGoBack)[self.web goBack];}
-- (void)forward {[self stopRecipe];if(self.web.canGoForward)[self.web goForward];}
-- (void)reload {[self stopRecipe];[self.web reload];}
+- (void)stopForActiveNavigation {if(self.web==self.recipeWeb)[self stopRecipe];}
+- (void)back {[self stopForActiveNavigation];if(self.web.canGoBack)[self.web goBack];}
+- (void)forward {[self stopForActiveNavigation];if(self.web.canGoForward)[self.web goForward];}
+- (void)reload {[self stopForActiveNavigation];[self.web reload];}
 - (BOOL)textFieldShouldReturn:(UITextField *)field {
     NSURL *url=TDHTTPS(field.text?:@"");if(!url){self.status.text=[self label:@"Chỉ hỗ trợ HTTPS" en:@"HTTPS only"];return NO;}
-    [self stopRecipe];[field resignFirstResponder];[self.web loadRequest:[NSURLRequest requestWithURL:url]];return YES;
+    [self stopForActiveNavigation];[field resignFirstResponder];[self.web loadRequest:[NSURLRequest requestWithURL:url]];return YES;
 }
 - (BOOL)valid:(NSUInteger)token {
-    return self.running&&!self.closed&&self.generation==token&&!self.web.loading&&
+    return self.running&&!self.paused&&!self.closed&&self.generation==token&&self.web==self.recipeWeb&&!self.web.loading&&
        [TDOrigin(self.web.URL) isEqualToString:self.approvedOrigin]&&
        UIApplication.sharedApplication.applicationState==UIApplicationStateActive;
 }
 - (void)startRecipe {
-    if(self.running||self.web.loading||!self.steps.count||self.closed)return;
+    if(self.running||self.paused||self.web.loading||!self.steps.count||self.closed)return;
     if(![TDOrigin(self.web.URL) isEqualToString:TDOrigin(self.initialURL)]){
         self.status.text=[self label:@"Chỉ chạy trên miền HTTPS đã chọn ban đầu" en:@"Run only on the original approved HTTPS origin"];return;
     }
     self.approvedOrigin=TDOrigin(self.web.URL);if(!self.approvedOrigin.length)return;
-    self.running=YES;self.stepIndex=0;self.startButton.enabled=NO;self.stopButton.enabled=YES;
+    self.recipeWeb=self.web;self.running=YES;self.stepIndex=0;
     [self advance:++self.generation];
+}
+- (void)updateWaitStatus:(NSTimeInterval)remaining {
+    NSInteger seconds=(NSInteger)ceil(MAX(0,remaining));
+    self.lastTaskStatus=[NSString stringWithFormat:@"%@ %lu/%lu · %@ %02ld:%02ld",
+        [self label:@"Bước" en:@"Step"],(unsigned long)self.stepIndex,(unsigned long)self.steps.count,
+        self.paused?[self label:@"Tạm dừng" en:@"Paused"]:[self label:@"Chờ" en:@"Wait"],
+        (long)(seconds/60),(long)(seconds%60)];
+    [self refreshStatus];
+}
+- (void)beginWait:(NSTimeInterval)seconds token:(NSUInteger)token {
+    [self.waitTimer invalidate];self.waiting=YES;
+    self.waitDeadline=NSProcessInfo.processInfo.systemUptime+MAX(0,seconds);
+    [self updateWaitStatus:seconds];
+    __weak typeof(self) weakSelf=self;
+    self.waitTimer=[NSTimer timerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *timer){
+        TDPrivateBrowser *owner=weakSelf;
+        if(!owner||![owner valid:token]){[timer invalidate];return;}
+        NSTimeInterval left=owner.waitDeadline-NSProcessInfo.processInfo.systemUptime;
+        if(left<=0){
+            [timer invalidate];owner.waitTimer=nil;owner.waiting=NO;[owner advance:token];
+        }else [owner updateWaitStatus:left];
+    }];
+    [[NSRunLoop mainRunLoop] addTimer:self.waitTimer forMode:NSRunLoopCommonModes];
+}
+- (void)pauseRecipe {
+    if(!self.running||!self.waiting)return;
+    self.waitRemaining=MAX(0,self.waitDeadline-NSProcessInfo.processInfo.systemUptime);
+    [self.waitTimer invalidate];self.waitTimer=nil;
+    self.running=NO;self.paused=YES;self.generation++;
+    [self updateWaitStatus:self.waitRemaining];
+}
+- (void)resumeRecipe {
+    if(!self.paused||!self.waiting||self.web!=self.recipeWeb||self.web.loading||
+        ![TDOrigin(self.web.URL) isEqualToString:self.approvedOrigin])return;
+    self.running=YES;self.paused=NO;[self beginWait:self.waitRemaining token:++self.generation];
 }
 - (void)advance:(NSUInteger)token {
     if(![self valid:token]){if(self.running&&self.generation==token)[self stopRecipe];return;}
     if(self.stepIndex>=self.steps.count){[self finish:[self label:@"Hoàn tất kịch bản" en:@"Recipe complete"]];return;}
     NSDictionary *step=self.steps[self.stepIndex++];
-    self.status.text=[NSString stringWithFormat:@"%@ %lu/%lu",[self label:@"Bước" en:@"Step"],(unsigned long)self.stepIndex,(unsigned long)self.steps.count];
+    self.lastTaskStatus=[NSString stringWithFormat:@"%@ %lu/%lu",[self label:@"Bước" en:@"Step"],(unsigned long)self.stepIndex,(unsigned long)self.steps.count];[self refreshStatus];
     if([step[@"kind"] isEqual:@"wait"]){
-        self.status.text=[self.status.text stringByAppendingFormat:@" · %@ %@s",[self label:@"Chờ" en:@"Wait"],step[@"seconds"]];
-        __weak typeof(self) weakSelf=self;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)([step[@"seconds"] doubleValue]*NSEC_PER_SEC)),dispatch_get_main_queue(),^{[weakSelf advance:token];});
+        [self beginWait:[step[@"seconds"] doubleValue] token:token];
     }else if([step[@"kind"] isEqual:@"scroll"]){
         [self.web callAsyncJavaScript:@"window.scrollBy(0,pixels); return true;" arguments:@{@"pixels":step[@"pixels"]}
             inFrame:nil inContentWorld:WKContentWorld.defaultClientWorld completionHandler:^(id result,NSError *error){
@@ -176,25 +339,27 @@ static TDPrivateBrowser *currentBrowser;
     NSURL *url=action.request.URL;
     // Never open native/app/file schemes or give arbitrary websites access to the host app.
     BOOL allowed=TDHTTPS(url.absoluteString?:@"")!=nil;
-    if(action.targetFrame.isMainFrame||!action.targetFrame){if(self.running)[self stopRecipe];}
+    if(web==self.recipeWeb&&(action.targetFrame.isMainFrame||!action.targetFrame)){[self stopRecipe];}
     decisionHandler(allowed?WKNavigationActionPolicyAllow:WKNavigationActionPolicyCancel);
 }
 - (void)webView:(WKWebView *)web didStartProvisionalNavigation:(WKNavigation *)nav {
-    if(self.running)[self stopRecipe];self.startButton.enabled=NO;self.status.text=[self label:@"Đang tải…" en:@"Loading…"];
+    if(web==self.recipeWeb)[self stopRecipe];
+    if(web==self.web&&!self.running&&!self.paused){self.lastTaskStatus=nil;[self refreshStatus];}
 }
 - (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)nav {
-    self.address.text=web.URL.absoluteString;
-    self.startButton.enabled=self.steps.count>0&&[TDOrigin(web.URL) isEqualToString:TDOrigin(self.initialURL)];
-    self.status.text=[self label:@"Sẵn sàng · HTTPS" en:@"Ready · HTTPS"];
+    if(web==self.web)self.address.text=web.URL.absoluteString;
+    [self refreshTabs];[self refreshStatus];
 }
 - (void)webView:(WKWebView *)web didFailProvisionalNavigation:(WKNavigation *)nav withError:(NSError *)error {
-    [self finish:[self label:@"Không tải được trang" en:@"Page load failed"]];self.startButton.enabled=NO;
+    if(web==self.recipeWeb)[self finish:[self label:@"Không tải được trang" en:@"Page load failed"]];
+    else if(web==self.web&&!self.running&&!self.paused){self.lastTaskStatus=[self label:@"Không tải được trang" en:@"Page load failed"];[self refreshStatus];}
 }
 - (void)webView:(WKWebView *)web didFailNavigation:(WKNavigation *)nav withError:(NSError *)error {
     [self webView:web didFailProvisionalNavigation:nav withError:error];
 }
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)web {
-    [self finish:[self label:@"Trang đã dừng; hãy tải lại" en:@"Page stopped; reload to continue"]];self.startButton.enabled=NO;
+    if(web==self.recipeWeb)[self finish:[self label:@"Trang đã dừng; hãy tải lại" en:@"Page stopped; reload to continue"]];
+    else if(web==self.web&&!self.running&&!self.paused){self.lastTaskStatus=[self label:@"Trang đã dừng; hãy tải lại" en:@"Page stopped; reload to continue"];[self refreshStatus];}
 }
 - (WKWebView *)webView:(WKWebView *)web createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration forNavigationAction:(WKNavigationAction *)action windowFeatures:(WKWindowFeatures *)features {
     // Do not open unmanaged windows or automatically follow popup destinations.
