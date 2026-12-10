@@ -92,9 +92,10 @@ static TDPrivateBrowser *currentBrowser;
     ]];
     [self.web setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisVertical];
     [self.web setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisVertical];
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(closeBrowser) name:UIApplicationWillResignActiveNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(applicationResigned:) name:UIApplicationWillResignActiveNotification object:nil];
     [self.web loadRequest:[NSURLRequest requestWithURL:self.initialURL]];
 }
+- (void)applicationResigned:(NSNotification *)notification {(void)notification;[self closeBrowser];}
 - (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
 - (void)finish:(NSString *)message {
     self.running=NO;self.generation++;self.stopButton.enabled=NO;
@@ -110,7 +111,8 @@ static TDPrivateBrowser *currentBrowser;
     self.closed=YES;[self stopRecipe];[self.web stopLoading];self.web.navigationDelegate=nil;self.web.UIDelegate=nil;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     if(currentBrowser==self)currentBrowser=nil;
-    [self dismissViewControllerAnimated:NO completion:nil];
+    UIViewController *host=self.presentingViewController;
+    [host dismissViewControllerAnimated:NO completion:nil];
 }
 - (void)back {[self stopRecipe];if(self.web.canGoBack)[self.web goBack];}
 - (void)forward {[self stopRecipe];if(self.web.canGoForward)[self.web goForward];}
@@ -140,7 +142,8 @@ static TDPrivateBrowser *currentBrowser;
     self.status.text=[NSString stringWithFormat:@"%@ %lu/%lu",[self label:@"Bước" en:@"Step"],(unsigned long)self.stepIndex,(unsigned long)self.steps.count];
     if([step[@"kind"] isEqual:@"wait"]){
         self.status.text=[self.status.text stringByAppendingFormat:@" · %@ %@s",[self label:@"Chờ" en:@"Wait"],step[@"seconds"]];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)([step[@"seconds"] doubleValue]*NSEC_PER_SEC)),dispatch_get_main_queue(),^{[self advance:token];});
+        __weak typeof(self) weakSelf=self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)([step[@"seconds"] doubleValue]*NSEC_PER_SEC)),dispatch_get_main_queue(),^{[weakSelf advance:token];});
     }else if([step[@"kind"] isEqual:@"scroll"]){
         [self.web callAsyncJavaScript:@"window.scrollBy(0,pixels); return true;" arguments:@{@"pixels":step[@"pixels"]}
             inFrame:nil inContentWorld:WKContentWorld.defaultClientWorld completionHandler:^(id result,NSError *error){
@@ -204,7 +207,7 @@ int32_t td_open_private_browser(const char *rawURL,const char *rawRecipe,bool vi
         NSString *urlString=rawURL?[NSString stringWithUTF8String:rawURL]:nil;
         NSURL *url=TDHTTPS(urlString?:@"");
         NSData *data=rawRecipe?[[NSString stringWithUTF8String:rawRecipe] dataUsingEncoding:NSUTF8StringEncoding]:nil;
-        id steps=data?[NSJSONSerialization JSONObjectWithData:data options:0 error:nil]:nil;
+        id steps=data?[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]:nil;
         if(!url||![steps isKindOfClass:NSArray.class])return 0;
         __block int32_t result=0;
         void(^open)(void)=^{
