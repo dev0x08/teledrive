@@ -69,6 +69,12 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,assign) NSUInteger stepIndex;
 @property(nonatomic,assign) BOOL closed;
 @property(nonatomic,strong) UIAlertController *pendingConfirmation;
+- (BOOL)removeExtension;
+- (void)showScriptTools;
+- (void)showExtensionTools;
+- (void)pickImport:(NSString *)kind;
+- (void)confirmScript;
+- (void)importCSSFolder:(NSURL *)folder origin:(NSString *)origin;
 @end
 static TDPrivateBrowser *currentBrowser;
 @implementation TDPrivateBrowser
@@ -276,7 +282,7 @@ static TDPrivateBrowser *currentBrowser;
     [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Nhập file .js" en:@"Import .js"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
         [weakSelf afterSheet:^{[weakSelf pickImport:@"script"];}];
     }]];
-    UIAlertAction *run=[UIAlertAction actionWithTitle:[self label:@"Xem và chạy thủ công" en:@"Review and run manually"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+    UIAlertAction *run=[UIAlertAction actionWithTitle:[self label:@"Chạy thủ công" en:@"Run manually"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
         [weakSelf afterSheet:^{[weakSelf confirmScript];}];
     }];
     run.enabled=self.scriptSource.length&&[self.scriptOrigin isEqualToString:TDOrigin(self.web.URL)]&&!self.web.loading;
@@ -297,7 +303,7 @@ static TDPrivateBrowser *currentBrowser;
     install.enabled=self.extensionController!=nil&&!self.extensionLoading&&!self.extensionContext&&TDOrigin(self.web.URL).length>0;
     [menu addAction:install];
     if(self.extensionContext)[menu addAction:[UIAlertAction actionWithTitle:[self label:@"Gỡ extension" en:@"Remove extension"] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){
-        [weakSelf removeExtension];[weakSelf notice:[weakSelf label:@"Đã gỡ extension; tải lại trang để bỏ giao diện cũ." en:@"Extension removed; reload to clear existing styles."]];
+        BOOL removed=[weakSelf removeExtension];[weakSelf notice:removed?[weakSelf label:@"Đã gỡ extension; tải lại trang để bỏ giao diện cũ." en:@"Extension removed; reload to clear existing styles."]:[weakSelf label:@"Không gỡ được; đóng trình duyệt để kết thúc phiên." en:@"Could not unload; close the browser to end the session."]];
     }]];
     [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Đóng" en:@"Close"] style:UIAlertActionStyleCancel handler:nil]];
     [self showSubmenu:menu];
@@ -363,15 +369,22 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
-- (void)removeExtension {
+- (BOOL)removeExtension {
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
     if(@available(iOS 18.4,*)){
-        if(self.extensionContext)[(WKWebExtensionController *)self.extensionController unloadExtensionContext:self.extensionContext error:NULL];
+        if(self.extensionContext){
+            WKWebExtensionContext *context=self.extensionContext;
+            for(WKWebExtensionMatchPattern *pattern in context.extension.allRequestedMatchPatterns)
+                [context setPermissionStatus:WKWebExtensionContextPermissionStatusDeniedExplicitly forMatchPattern:pattern];
+            BOOL unloaded=[(WKWebExtensionController *)self.extensionController unloadExtensionContext:context error:NULL];
+            if(!unloaded&&!self.closed)return NO;
+        }
     }
 #endif
     self.extensionContext=nil;self.extensionName=nil;
     if(self.extensionDirectory)[NSFileManager.defaultManager removeItemAtURL:self.extensionDirectory error:NULL];
     self.extensionDirectory=nil;
+    return YES;
 }
 - (void)importCSSFolder:(NSURL *)folder origin:(NSString *)origin {
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
@@ -422,7 +435,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
                 TDPrivateBrowser *o=weakSelf;
                 if(!o||o.closed||error||!extension||extension.errors.count||extension.requestedPermissions.count||
                     ![origin isEqualToString:TDOrigin(o.web.URL)]){
-                    if(o)o.extensionLoading=NO;[NSFileManager.defaultManager removeItemAtURL:target error:NULL];return;
+                    if(o){o.extensionLoading=NO;if(!o.closed)[o notice:[o label:@"Extension không hợp lệ hoặc trang đã thay đổi." en:@"Invalid extension or page changed."]];}[NSFileManager.defaultManager removeItemAtURL:target error:NULL];return;
                 }
                 WKWebExtensionContext *context=[[WKWebExtensionContext alloc] initForExtension:extension];
                 context.hasAccessToPrivateData=YES;
