@@ -6,6 +6,14 @@ fn main() {
         ] {
             println!("cargo:rustc-link-lib=framework={framework}");
         }
+        println!("cargo:rustc-link-lib=z");
+        println!("cargo:rerun-if-changed=src/browser_archive.h");
+        println!("cargo:rerun-if-changed=src/browser_gm_runtime.mjs");
+        let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
+        let js = std::fs::read_to_string("src/browser_gm_runtime.mjs").expect("browser GM runtime");
+        let js = js.replacen("export function createBrowserRuntime", "function createBrowserRuntime", 1);
+        let escaped = js.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\r', "\\r");
+        std::fs::write(out.join("browser_gm_generated.h"), format!("#define TD_BROWSER_GM_RUNTIME @\"{}\"\n", escaped)).expect("generate browser runtime header");
         for (source, library) in [
             ("src/background_prefetch.m", "teledrive_background_prefetch"),
             ("src/network_status.m", "teledrive_network_status"),
@@ -14,10 +22,12 @@ fn main() {
             ("src/ios_backup.m", "teledrive_ios_backup"),
             ("src/smart_ocr.m", "teledrive_smart_ocr"),
             ("src/private_browser.m", "teledrive_private_browser"),
+            ("src/browser_archive.m", "teledrive_browser_archive"),
         ] {
             println!("cargo:rerun-if-changed={source}");
             cc::Build::new()
                 .file(source)
+                .include(&out)
                 .flag("-fobjc-arc")
                 .flag("-fblocks")
                 .compile(library);

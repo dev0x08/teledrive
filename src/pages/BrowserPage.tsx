@@ -28,7 +28,7 @@ export default function BrowserPage(){
  const add=(step:Step)=>setSteps(old=>old.length<20?[...old,step]:old);
  const update=(index:number,step:Step)=>setSteps(old=>old.map((s,i)=>i===index?step:s));
  const open=async(recipe:Step[])=>{
-  if(busy||locked||!supported)return;
+  if(busy||locked||!supported||!account)return;
   const raw=url.trim();
   let target:URL;
   try{target=new URL(raw.includes("://")?raw:"https://"+raw);if(target.protocol!=="https:"||target.username||target.password)throw Error();}
@@ -36,7 +36,7 @@ export default function BrowserPage(){
   if(recipe.some(s=>s.kind==="click"&&!s.selector.trim())||recipe.reduce((n,s)=>n+(s.kind==="wait"?s.seconds:0),0)>600){toast.error(l("Kiểm tra kịch bản (tối đa 10 phút chờ)","Check recipe (maximum 10 minutes waiting)"));return;}
   setBusy(true);
   try{
-   await invoke("open_private_browser",{url:target.href,steps:recipe,vietnamese:vi});
+   await invoke("open_private_browser",{url:target.href,steps:recipe,vietnamese:vi,account});
    const a=useAuthStore.getState();
    if(!mounted.current||a.phoneNumber!==account||a.sessionString!==session||!a.isAuthenticated||useAppLockStore.getState().isLocked)await invoke("close_private_browser");
   }catch{if(mounted.current)toast.error(l("Không mở được trình duyệt","Could not open browser"));}

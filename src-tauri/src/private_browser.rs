@@ -27,19 +27,22 @@ fn validate(url: &str, steps: &[Step]) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn open_private_browser(url: String, steps: serde_json::Value, vietnamese: bool) -> Result<(), String> {
+pub async fn open_private_browser(url: String, steps: serde_json::Value, vietnamese: bool, account: String) -> Result<(), String> {
     let steps: Vec<Step> = serde_json::from_value(steps).map_err(|_| "Invalid recipe")?;
     validate(&url, &steps)?;
+    if account.is_empty() || account.len() > 128 { return Err("Invalid browser account".into()); }
     #[cfg(target_os = "ios")]
     {
         tauri::async_runtime::spawn_blocking(move || {
             use std::ffi::{CString, c_char};
+            use sha2::{Digest, Sha256};
+            let scope = CString::new(format!("{:x}", Sha256::digest(format!("teledrive-browser-v1:{}", account).as_bytes()))).map_err(|_| "Invalid scope")?;
             extern "C" {
-                fn td_open_private_browser(url: *const c_char, recipe: *const c_char, vi: bool) -> i32;
+                fn td_open_private_browser(url: *const c_char, recipe: *const c_char, vi: bool, scope: *const c_char) -> i32;
             }
             let url = CString::new(url).map_err(|_| "Invalid URL")?;
             let recipe = CString::new(serde_json::to_string(&steps).map_err(|_| "Invalid recipe")?).map_err(|_| "Invalid recipe")?;
-            if unsafe { td_open_private_browser(url.as_ptr(), recipe.as_ptr(), vietnamese) } == 1 {
+            if unsafe { td_open_private_browser(url.as_ptr(), recipe.as_ptr(), vietnamese, scope.as_ptr()) } == 1 {
                 Ok(())
             } else { Err("Browser unavailable or invalid URL".into()) }
         }).await.map_err(|e| e.to_string())?
