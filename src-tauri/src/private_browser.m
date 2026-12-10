@@ -151,6 +151,8 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,strong) UIButton *settingsButton;
 @property(nonatomic,strong) UIButton *syncButton;
 @property(nonatomic,strong) TDTabSync *tabSync;
+@property(nonatomic,strong) NSTimer *tabSyncControlTimer;
+- (void)startTabSyncControlTimer;
 - (void)showTabSync;
 - (void)refreshTabSync:(TDBrowserList *)list;
 - (void)pauseTabSync;
@@ -523,6 +525,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 - (void)presentBrowserModal:(UIViewController *)modal {
     if(self.closed||!self.regionVisible||self.foregroundInactive||!self.embeddedHost||self.embeddedHost.presentedViewController)return;
     [self.address resignFirstResponder];[self hideAddressSuggestions];
+    [self.tabSync invalidateControlCapture];
     self.browserModal=modal;
     [self.embeddedHost presentViewController:modal animated:YES completion:nil];
 }
@@ -775,7 +778,18 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     return self.tabSync.isActive&&self.web==self.tabSync.leader&&self.regionVisible&&!self.closed&&!self.foregroundInactive&&!self.clearingBrowserData&&
         !self.running&&!self.paused&&!self.scriptInFlight&&![self activeBrowserModal]&&UIApplication.sharedApplication.applicationState==UIApplicationStateActive;
 }
+- (void)startTabSyncControlTimer {
+    [self.tabSyncControlTimer invalidate];self.tabSyncControlTimer=nil;
+    if(!self.tabSync.controlsEnabled)return;
+    __weak typeof(self) weakSelf=self;
+    self.tabSyncControlTimer=[NSTimer timerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *timer){
+        TDPrivateBrowser *owner=weakSelf;if(!owner||owner.closed||!owner.tabSync.isActive){[timer invalidate];return;}
+        if([owner canSyncTabs])[owner.tabSync pollControlsFrom:owner.web];
+    }];
+    [[NSRunLoop mainRunLoop] addTimer:self.tabSyncControlTimer forMode:NSRunLoopCommonModes];
+}
 - (void)pauseTabSync {
+    [self.tabSyncControlTimer invalidate];self.tabSyncControlTimer=nil;
     [self.tabSync pause];
     self.syncButton.backgroundColor=UIColor.clearColor;
     self.syncButton.accessibilityValue=[self label:@"Tắt" en:@"Off"];
@@ -802,6 +816,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
       @{@"title":[self label:@"Điều hướng & tải lại" en:@"Navigation & reload"],@"toggle":@(self.tabSync.navigationEnabled)},
       @{@"title":[self label:@"Cuộn trang tương ứng" en:@"Mirror scrolling"],@"toggle":@(self.tabSync.scrollEnabled)},
       @{@"title":[self label:@"Mở liên kết cùng website" en:@"Mirror same-site links"],@"detail":[self label:@"Chỉ liên kết HTTPS thông thường, không biểu mẫu." en:@"Ordinary HTTPS links only, no forms."],@"toggle":@(self.tabSync.linksEnabled)},
+      @{@"title":[self label:@"Đồng bộ điều khiển giao diện" en:@"Mirror UI controls"],@"detail":[self label:@"Checkbox, radio, dropdown, mở/thu gọn trên trang có khai báo hỗ trợ; không sao chép click." en:@"Opt-in checkbox, radio, dropdown and disclosure state; no click replay."],@"toggle":@(self.tabSync.controlsEnabled)},
       @{@"title":[self label:@"Chọn tất cả tab phụ" en:@"Select all followers"]},
       @{@"title":[self label:@"Hủy nhóm đồng bộ" en:@"Clear group"],@"destructive":@YES}
     ]];
@@ -830,15 +845,16 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
                 if([o.tabSync start]){
                     o.syncButton.backgroundColor=UIColor.tertiarySystemFillColor;
                     o.syncButton.accessibilityValue=[o label:@"Đang đồng bộ" en:@"On"];
-                    [page.navigationController dismissViewControllerAnimated:YES completion:nil];return;
+                    [page.navigationController dismissViewControllerAnimated:YES completion:^{if([o canSyncTabs]){[o startTabSyncControlTimer];if(o.tabSync.controlsEnabled)[o.tabSync pollControlsFrom:o.web];}}];return;
                 }
             }
         }else if(index==3){[o pauseTabSync];o.tabSync.navigationEnabled=!o.tabSync.navigationEnabled;}
         else if(index==4){[o pauseTabSync];o.tabSync.scrollEnabled=!o.tabSync.scrollEnabled;}
         else if(index==5){[o pauseTabSync];o.tabSync.linksEnabled=!o.tabSync.linksEnabled;}
-        else if(index==6){[o pauseTabSync];[o.tabSync selectAllFrom:o.tabs];}
-        else if(index==7){[o.tabSync reset];[o pauseTabSync];[o.tabSync setLeaderTab:o.web];}
-        else if(index>=8&&index-8<o.tabs.count){[o pauseTabSync];[o.tabSync toggleTarget:o.tabs[index-8]];}
+        else if(index==6){[o pauseTabSync];o.tabSync.controlsEnabled=!o.tabSync.controlsEnabled;}
+        else if(index==7){[o pauseTabSync];[o.tabSync selectAllFrom:o.tabs];}
+        else if(index==8){[o.tabSync reset];[o pauseTabSync];[o.tabSync setLeaderTab:o.web];}
+        else if(index>=9&&index-9<o.tabs.count){[o pauseTabSync];[o.tabSync toggleTarget:o.tabs[index-9]];}
         [o refreshTabSync:page];
     };
     [self refreshTabSync:list];
@@ -2131,7 +2147,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(self.closed)return;
     [self saveTabSession];
     [self.address resignFirstResponder];[self hideAddressSuggestions];
-    [self.tabSync reset];
+    [self pauseTabSync];[self.tabSync reset];
     self.closed=YES;self.autoScriptQueue=nil;[self cancelPageDialog];self.scriptInFlight=NO;self.scriptRunToken++;[self stopRecipe];
     self.toolsPopup=nil;self.importPicker.delegate=nil;self.importPicker=nil;
     [self removeExtension];self.scriptID=nil;self.scriptSource=nil;self.scriptOrigin=nil;self.scriptName=nil;[self.scriptLogs removeAllObjects];
@@ -2439,7 +2455,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 }
 - (void)webView:(WKWebView *)web didStartProvisionalNavigation:(WKNavigation *)nav {
     [self.tabPreviews removeObjectForKey:web];
-    if(web==self.web){self.documentEpoch++;self.autoScriptQueue=nil;}
+    if(web==self.web){self.documentEpoch++;self.autoScriptQueue=nil;[self.tabSync invalidateControlCapture];}
     [self.pausedRecipes removeObjectForKey:web];
     if(web==self.recipeWeb)[self stopRecipe];
     if(web==self.web&&!self.running&&!self.paused){self.lastTaskStatus=nil;[self refreshStatus];}
