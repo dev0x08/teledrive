@@ -4,6 +4,7 @@
 #import <stdint.h>
 #import <math.h>
 #import "browser_archive.h"
+#import "browser_tab_sync.h"
 #import "browser_gm_generated.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <Availability.h>
@@ -148,6 +149,14 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,strong) UIButton *toolsButton;
 @property(nonatomic,strong) UIButton *recipeButton;
 @property(nonatomic,strong) UIButton *settingsButton;
+@property(nonatomic,strong) UIButton *syncButton;
+@property(nonatomic,strong) TDTabSync *tabSync;
+- (void)showTabSync;
+- (void)refreshTabSync:(TDBrowserList *)list;
+- (void)pauseTabSync;
+- (BOOL)canSyncTabs;
+- (void)syncPan:(UIPanGestureRecognizer *)pan;
+- (void)mirrorTabAction:(TDTabSyncAction)action URL:(NSURL *)url;
 @property(nonatomic,strong) UIButton *homeButton;
 @property(nonatomic,copy) NSString *searchEngineID;
 @property(nonatomic,strong) NSURL *homepageURL;
@@ -339,6 +348,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self loadLibrary];
     [self loadBrowserPreferences];
     self.scriptLogs=[NSMutableDictionary dictionary];
+    self.tabSync=[TDTabSync new];
     self.tabRecipes=[NSMapTable weakToStrongObjectsMapTable];self.pausedRecipes=[NSMapTable weakToStrongObjectsMapTable];
     self.suppressAutomaticOnce=[NSHashTable weakObjectsHashTable];
     self.tabs=[NSMutableArray array];
@@ -395,6 +405,8 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     self.homeButton=[self toolbarIcon:@"house" fallback:@"house" action:@selector(goHome) filled:YES];
     self.toolsButton=[self toolbarIcon:@"puzzlepiece.extension" fallback:@"puzzlepiece" action:@selector(showTools) filled:YES];
     self.recipeButton=[self toolbarIcon:@"list.bullet.rectangle" fallback:@"list.bullet" action:@selector(showRecipeEditor) filled:YES];
+    self.syncButton=[self button:@"" action:@selector(showTabSync)];
+    [self.syncButton setImage:[UIImage systemImageNamed:@"rectangle.2.swap"]?:[UIImage systemImageNamed:@"square.on.square"] forState:UIControlStateNormal];
     self.settingsButton=[self button:@"" action:@selector(showBrowserSettings)];
     [self.settingsButton setImage:[UIImage systemImageNamed:@"gearshape"] forState:UIControlStateNormal];
     UIButton *reloadButton=[self toolbarIcon:@"arrow.clockwise" fallback:@"arrow.clockwise" action:@selector(reload) filled:NO];
@@ -443,7 +455,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     UIButton *forwardButton=[self button:@"" action:@selector(forward)];
     [forwardButton setImage:[UIImage systemImageNamed:@"chevron.right"] forState:UIControlStateNormal];
     self.forwardButton=forwardButton;
-    UIStackView *navigation=[[UIStackView alloc] initWithArrangedSubviews:@[backButton,forwardButton,self.tabPicker,self.settingsButton]];
+    UIStackView *navigation=[[UIStackView alloc] initWithArrangedSubviews:@[backButton,forwardButton,self.tabPicker,self.syncButton,self.settingsButton]];
     navigation.distribution=UIStackViewDistributionFillEqually;
     UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[addressBar,self.status,self.webContainer,navigation]];
     stack.axis=UILayoutConstraintAxisVertical;stack.spacing=4;stack.translatesAutoresizingMaskIntoConstraints=NO;
@@ -486,6 +498,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 - (void)hideRegion {
     if(self.closed)return;
     if(self.regionVisible){
+        [self pauseTabSync];
         [self hideAddressSuggestions];
         [self saveTabSession];
         [self.pausedRecipes removeAllObjects];
@@ -519,6 +532,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     self.toolsButton.accessibilityLabel=[self label:@"Tiện ích mở rộng" en:@"Extensions and tools"];
     self.recipeButton.accessibilityLabel=[self label:@"Kịch bản" en:@"Recipe"];
 
+    self.syncButton.accessibilityLabel=[self label:@"Đồng bộ tab" en:@"Tab synchronization"];
     self.settingsButton.accessibilityLabel=[self label:@"Cài đặt trình duyệt" en:@"Browser settings"];
     self.reloadButton.accessibilityLabel=[self label:@"Tải lại" en:@"Reload"];
     self.backButton.accessibilityLabel=[self label:@"Quay lại" en:@"Back"];
@@ -644,6 +658,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     if(!tab||![self.tabs containsObject:tab])return;
     [self hideTabOverview];
     if(tab==self.web)return;
+    if(self.tabSync.isActive&&tab!=self.tabSync.leader)[self pauseTabSync];
     [self.address resignFirstResponder];[self hideAddressSuggestions];
     [self cancelPageDialog];
     [self capturePreview:self.web];
@@ -692,6 +707,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     // Retain WebKit's native pan/pinch behavior. Do not override site viewport rules.
     tab.scrollView.scrollEnabled=YES;
     tab.scrollView.pinchGestureRecognizer.enabled=YES;
+    [tab.scrollView.panGestureRecognizer addTarget:self action:@selector(syncPan:)];
     tab.translatesAutoresizingMaskIntoConstraints=NO;tab.hidden=YES;
     [self.tabs addObject:tab];[self.webContainer addSubview:tab];
     [NSLayoutConstraint activateConstraints:@[
@@ -716,6 +732,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self.failedPageURLs removeObjectForKey:tab];
     [self.pendingGetURLs removeObjectForKey:tab];
     [self.restorableURLs removeObjectForKey:tab];[self.deferredURLs removeObjectForKey:tab];
+    [self.tabSync removeTab:tab];[self pauseTabSync];
     [self.tabRecipes removeObjectForKey:tab];[self.pausedRecipes removeObjectForKey:tab];
     if(tab==self.executingScriptWeb){self.scriptRunToken++;self.scriptInFlight=NO;self.executingScriptWeb=nil;self.autoScriptQueue=nil;}
     [self.tabs removeObjectAtIndex:index];
@@ -751,6 +768,80 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
         [rows addObject:@{@"title":record[@"name"],@"detail":[NSString stringWithFormat:@"%@ · %lu %@",record[@"origin"],(unsigned long)[record[@"steps"] count],[self label:@"bước" en:@"steps"]],@"checked":@(selected)}];
     }
     list.rows=rows;[list.tableView reloadData];
+}
+- (BOOL)canSyncTabs {
+    return self.tabSync.isActive&&self.web==self.tabSync.leader&&self.regionVisible&&!self.closed&&!self.foregroundInactive&&!self.clearingBrowserData&&
+        !self.running&&!self.paused&&!self.scriptInFlight&&![self activeBrowserModal]&&UIApplication.sharedApplication.applicationState==UIApplicationStateActive;
+}
+- (void)pauseTabSync {
+    [self.tabSync pause];
+    self.syncButton.backgroundColor=UIColor.clearColor;
+    self.syncButton.accessibilityValue=[self label:@"Tắt" en:@"Off"];
+}
+- (void)mirrorTabAction:(TDTabSyncAction)action URL:(NSURL *)url {
+    if(![self canSyncTabs])return;
+    NSUInteger count=[self.tabSync mirrorAction:action source:self.web URL:url];
+    if(action==TDTabSyncOpen&&count)for(WKWebView *tab in self.tabSync.selectedTabs)[self.deferredURLs removeObjectForKey:tab];
+    if(self.tabSync.navigationEnabled&&count<self.tabSync.targetCount){
+        [self notice:[NSString stringWithFormat:@"%@ %lu/%lu",[self label:@"Đồng bộ" en:@"Synced"],(unsigned long)count,(unsigned long)self.tabSync.targetCount]];
+    }
+}
+- (void)syncPan:(UIPanGestureRecognizer *)pan {
+    if(![self canSyncTabs]||pan!=self.web.scrollView.panGestureRecognizer)return;
+    if(pan.state==UIGestureRecognizerStateChanged||pan.state==UIGestureRecognizerStateEnded)[self.tabSync mirrorScrollFrom:self.web];
+}
+- (void)refreshTabSync:(TDBrowserList *)list {
+    NSUInteger leader=[self.tabs indexOfObjectIdenticalTo:self.tabSync.leader];
+    NSString *leaderText=leader==NSNotFound?@"—":[NSString stringWithFormat:@"Tab %lu · %@",(unsigned long)leader+1,self.tabSync.leader.URL.host?:@"—"];
+    NSMutableArray *rows=[NSMutableArray arrayWithArray:@[
+      @{@"title":[self label:@"Tab điều khiển" en:@"Leader tab"],@"detail":leaderText,@"disabled":@YES},
+      @{@"title":[self label:@"Dùng tab hiện tại làm chính" en:@"Make current tab leader"]},
+      @{@"title":self.tabSync.isActive?[self label:@"Tạm dừng đồng bộ" en:@"Pause synchronization"]:[self label:@"Bật đồng bộ nhóm" en:@"Start synchronization"],@"detail":[NSString stringWithFormat:@"%lu %@",(unsigned long)self.tabSync.targetCount,[self label:@"tab phụ" en:@"followers"]],@"disabled":@(!self.tabSync.targetCount||self.tabSync.leader!=self.web||self.running||self.paused||self.scriptInFlight)},
+      @{@"title":[self label:@"Điều hướng & tải lại" en:@"Navigation & reload"],@"toggle":@(self.tabSync.navigationEnabled)},
+      @{@"title":[self label:@"Cuộn trang tương ứng" en:@"Mirror scrolling"],@"toggle":@(self.tabSync.scrollEnabled)},
+      @{@"title":[self label:@"Mở liên kết cùng website" en:@"Mirror same-site links"],@"detail":[self label:@"Chỉ liên kết HTTPS thông thường, không biểu mẫu." en:@"Ordinary HTTPS links only, no forms."],@"toggle":@(self.tabSync.linksEnabled)},
+      @{@"title":[self label:@"Chọn tất cả tab phụ" en:@"Select all followers"]},
+      @{@"title":[self label:@"Hủy nhóm đồng bộ" en:@"Clear group"],@"destructive":@YES}
+    ]];
+    for(WKWebView *tab in self.tabs){
+        NSUInteger i=[self.tabs indexOfObjectIdenticalTo:tab];
+        NSString *title=[NSString stringWithFormat:@"Tab %lu · %@",(unsigned long)i+1,tab.title.length?tab.title:(tab.URL.host?:[self label:@"Tab mới" en:@"New tab"])];
+        [rows addObject:@{@"title":title,@"detail":tab==self.tabSync.leader?[self label:@"Tab chính" en:@"Leader"]:tab.URL.host?:@"—",@"disabled":@(tab==self.tabSync.leader),@"checked":@(tab==self.tabSync.leader||[self.tabSync containsTarget:tab])}];
+    }
+    list.rows=rows;[list.tableView reloadData];
+}
+- (void)showTabSync {
+    if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||[self activeBrowserModal])return;
+    [self.address resignFirstResponder];
+    if(!self.tabSync.leader)[self.tabSync setLeaderTab:self.web];
+    TDBrowserList *list=[[TDBrowserList alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    list.title=[self label:@"Đồng bộ tab" en:@"Tab synchronization"];
+    list.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:list action:@selector(done)];
+    __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakList=list;
+    list.onClose=^{[weakList.navigationController dismissViewControllerAnimated:YES completion:nil];};
+    list.onSelect=^(NSUInteger index){
+        TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;if(!o||!page||o.closed||o.foregroundInactive||o.clearingBrowserData)return;
+        if(index==1){[o pauseTabSync];[o.tabSync setLeaderTab:o.web];}
+        else if(index==2){
+            if(o.tabSync.isActive)[o pauseTabSync];
+            else if(o.tabSync.leader==o.web&&!o.running&&!o.paused&&!o.scriptInFlight){
+                if([o.tabSync start]){
+                    o.syncButton.backgroundColor=UIColor.tertiarySystemFillColor;
+                    o.syncButton.accessibilityValue=[o label:@"Đang đồng bộ" en:@"On"];
+                    [page.navigationController dismissViewControllerAnimated:YES completion:nil];return;
+                }
+            }
+        }else if(index==3){[o pauseTabSync];o.tabSync.navigationEnabled=!o.tabSync.navigationEnabled;}
+        else if(index==4){[o pauseTabSync];o.tabSync.scrollEnabled=!o.tabSync.scrollEnabled;}
+        else if(index==5){[o pauseTabSync];o.tabSync.linksEnabled=!o.tabSync.linksEnabled;}
+        else if(index==6){[o pauseTabSync];[o.tabSync selectAllFrom:o.tabs];}
+        else if(index==7){[o.tabSync reset];[o pauseTabSync];[o.tabSync setLeaderTab:o.web];}
+        else if(index>=8&&index-8<o.tabs.count){[o pauseTabSync];[o.tabSync toggleTarget:o.tabs[index-8]];}
+        [o refreshTabSync:page];
+    };
+    [self refreshTabSync:list];
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
+    nav.modalPresentationStyle=UIModalPresentationFormSheet;[self presentBrowserModal:nav];
 }
 - (void)showRecipeEditor {
     if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||[self activeBrowserModal])return;
@@ -931,6 +1022,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 }
 - (void)resumeTabRecipe {
     if(self.closed||!self.regionVisible||self.foregroundInactive||[self activeBrowserModal])return;
+    [self pauseTabSync];
     if(self.paused&&self.web==self.recipeWeb){[self resumeRecipe];return;}
     NSDictionary *checkpoint=[self.pausedRecipes objectForKey:self.web];
     if(!checkpoint||self.running||self.paused||self.scriptInFlight||self.web.loading||self.closed||!self.regionVisible||self.foregroundInactive||
@@ -1167,6 +1259,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 }
 - (void)clearWebsiteData:(BOOL)all from:(TDBrowserList *)list {
     if(self.closed||self.foregroundInactive||self.clearingBrowserData)return;
+    [self.tabSync reset];[self pauseTabSync];
     self.clearingBrowserData=YES;list.tableView.userInteractionEnabled=NO;
     list.navigationController.modalInPresentation=YES;
     if(!TDClearingProfiles)TDClearingProfiles=[NSMutableSet set];
@@ -1691,7 +1784,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 }
 - (void)queueAutomaticScriptsForWeb:(WKWebView *)web {
     self.autoScriptQueue=nil;
-    if(web!=self.web||self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||
+    if(web!=self.web||self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.tabSync.isActive||
        self.scriptInFlight||self.running||self.paused||self.address.isFirstResponder||[self activeBrowserModal]||
        UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
     self.autoScriptEpoch=self.documentEpoch;
@@ -1755,6 +1848,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
         [self notice:[self label:@"Script yêu cầu tài nguyên/quyền mạng chưa hỗ trợ." en:@"Script requests unsupported resources/network privileges."]];return;
     }
     __weak typeof(self) weakSelf=self;
+        [o pauseTabSync];
         o.scriptInFlight=YES;o.executingScriptWeb=tab;NSUInteger token=++o.scriptRunToken;
         NSDictionary *stored=[record[@"values"] isKindOfClass:NSDictionary.class]?record[@"values"]:@{};
         NSData *storedJSON=[NSJSONSerialization dataWithJSONObject:stored options:0 error:NULL];
@@ -1995,6 +2089,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(self.closed)return;
     [self saveTabSession];
     self.foregroundInactive=YES;
+    [self pauseTabSync];
     [self.pausedRecipes removeAllObjects];
     [self.address resignFirstResponder];[self hideAddressSuggestions];
     [self cancelPageDialog];
@@ -2034,6 +2129,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(self.closed)return;
     [self saveTabSession];
     [self.address resignFirstResponder];[self hideAddressSuggestions];
+    [self.tabSync reset];
     self.closed=YES;self.autoScriptQueue=nil;[self cancelPageDialog];self.scriptInFlight=NO;self.scriptRunToken++;[self stopRecipe];
     self.toolsPopup=nil;self.importPicker.delegate=nil;self.importPicker=nil;
     [self removeExtension];self.scriptID=nil;self.scriptSource=nil;self.scriptOrigin=nil;self.scriptName=nil;[self.scriptLogs removeAllObjects];
@@ -2052,8 +2148,8 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     self.embeddedHost=nil;
 }
 - (void)stopForActiveNavigation {if(self.web==self.recipeWeb)[self stopRecipe];}
-- (void)back {[self.address resignFirstResponder];[self hideAddressSuggestions];[self stopForActiveNavigation];if(self.web.canGoBack)[self.web goBack];}
-- (void)forward {[self.address resignFirstResponder];[self hideAddressSuggestions];[self stopForActiveNavigation];if(self.web.canGoForward)[self.web goForward];}
+- (void)back {[self.address resignFirstResponder];[self hideAddressSuggestions];[self stopForActiveNavigation];if(self.web.canGoBack){[self mirrorTabAction:TDTabSyncBack URL:nil];[self.web goBack];}}
+- (void)forward {[self.address resignFirstResponder];[self hideAddressSuggestions];[self stopForActiveNavigation];if(self.web.canGoForward){[self mirrorTabAction:TDTabSyncForward URL:nil];[self.web goForward];}}
 // FIX: A failed provisional load has no committed page for WebKit to reload.
 - (void)reload {
     [self.address resignFirstResponder];[self hideAddressSuggestions];
@@ -2062,7 +2158,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     [self.web stopLoading];
     NSURL *failedURL=[self.failedPageURLs objectForKey:self.web];
     if(failedURL)[self.web loadRequest:[NSURLRequest requestWithURL:failedURL]];
-    else [self.web reload];
+    else {[self mirrorTabAction:TDTabSyncReload URL:nil];[self.web reload];}
 }
 // Local omnibox suggestions. No network access, page injection or speculative navigation.
 - (NSArray<NSDictionary *> *)addressMatches:(NSString *)input {
@@ -2126,6 +2222,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     [self cancelPageDialog];[self stopForActiveNavigation];
     [self.address resignFirstResponder];
     self.address.text=url.absoluteString;
+    [self mirrorTabAction:TDTabSyncOpen URL:url];
     [self.web loadRequest:[NSURLRequest requestWithURL:url]];
 }
 - (UIButton *)suggestionButton:(NSString *)title detail:(NSString *)detail icon:(NSString *)icon url:(NSURL *)url {
@@ -2240,6 +2337,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 - (void)startRecipe {
     if(self.running||self.paused||self.scriptInFlight||self.web.loading||self.closed||!self.regionVisible||self.foregroundInactive||[self activeBrowserModal])return;
     NSDictionary *recipe=[self selectedRecipe];if(!recipe||!TDValidRecipe(recipe[@"steps"]))return;
+    [self pauseTabSync];
     [self.pausedRecipes removeObjectForKey:self.web];self.steps=[recipe[@"steps"] copy];
     self.approvedOrigin=recipe[@"origin"];if(!self.approvedOrigin.length)return;
     self.recipeWeb=self.web;self.running=YES;self.stepIndex=0;
@@ -2332,6 +2430,9 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
         if([action.request.HTTPMethod isEqualToString:@"GET"])[self.pendingGetURLs setObject:url forKey:web];
         else [self.pendingGetURLs removeObjectForKey:web];
     }
+    if(allowed&&action.targetFrame.isMainFrame&&action.navigationType==WKNavigationTypeLinkActivated&&[action.request.HTTPMethod isEqual:@"GET"]&&web==self.web&&[self canSyncTabs]){
+        [self.tabSync mirrorLinkFrom:web URL:url];
+    }
     decisionHandler(allowed?WKNavigationActionPolicyAllow:WKNavigationActionPolicyCancel);
 }
 - (void)webView:(WKWebView *)web didStartProvisionalNavigation:(WKNavigation *)nav {
@@ -2346,7 +2447,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     // Only restore a successfully completed GET; never replay a POST body.
     if([self.pendingGetURLs objectForKey:web]){
         NSURL *url=TDHTTPS(web.URL.absoluteString?:@"");
-        if(url){[self.restorableURLs setObject:url forKey:web];[self recordVisit:web];}
+        if(url){[self.restorableURLs setObject:url forKey:web];[self.tabSync recordGET:web];[self recordVisit:web];}
     }
     [self.pendingGetURLs removeObjectForKey:web];
     [self saveTabSession];
