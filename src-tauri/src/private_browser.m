@@ -316,10 +316,17 @@ static NSDictionary *TDMetadata(NSString *source) {
     NSURL *dir=[root URLByAppendingPathComponent:@"TeleDriveBrowserLibrary" isDirectory:YES];
     if(![NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:@{NSFileProtectionKey:NSFileProtectionComplete} error:NULL])return;
     self.libraryURL=[dir URLByAppendingPathComponent:[self.accountScope stringByAppendingString:@".json"]];
+    if(![NSFileManager.defaultManager fileExistsAtPath:self.libraryURL.path])return;
+    NSNumber *size=nil;
+    if(![self.libraryURL getResourceValue:&size forKey:NSURLFileSizeKey error:NULL]||size.unsignedLongLongValue>12*1024*1024){
+        self.libraryURL=nil;return;
+    }
     NSData *data=[NSData dataWithContentsOfURL:self.libraryURL options:NSDataReadingMappedIfSafe error:NULL];
-    if(data.length>12*1024*1024)return;
     id object=data?[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]:nil;
-    if(![object isKindOfClass:NSDictionary.class])return;
+    if(![object isKindOfClass:NSDictionary.class]||![object[@"scripts"] isKindOfClass:NSArray.class]||![object[@"extensions"] isKindOfClass:NSArray.class]){
+        // Never replace unreadable/corrupt protected storage with an empty library.
+        self.libraryURL=nil;return;
+    }
     for(NSString *key in @[@"scripts",@"extensions"]){
         id rows=object[key];if(![rows isKindOfClass:NSArray.class])continue;
         NSMutableArray *out=[key isEqualToString:@"scripts"]?self.scriptLibrary:self.extensionLibrary;
@@ -347,7 +354,7 @@ static NSDictionary *TDMetadata(NSString *source) {
     UIAlertAction *import=[UIAlertAction actionWithTitle:[self label:@"Nhập file .js / .user.js" en:@"Import .js / .user.js"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
         [weakSelf afterSheet:^{[weakSelf pickImport:@"script"];}];
     }];
-    import.enabled=self.scriptLibrary.count<12;[menu addAction:import];
+    import.enabled=self.libraryURL!=nil&&self.scriptLibrary.count<12;[menu addAction:import];
     for(NSDictionary *record in self.scriptLibrary){
         NSString *title=[NSString stringWithFormat:@"%@ %@",[record[@"enabled"] boolValue]?@"●":@"○",record[@"name"]];
         [menu addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
@@ -407,7 +414,7 @@ static NSDictionary *TDMetadata(NSString *source) {
     UIAlertAction *install=[UIAlertAction actionWithTitle:[self label:@"Nhập thư mục extension" en:@"Import extension folder"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
         [weakSelf afterSheet:^{[weakSelf pickImport:@"extension"];}];
     }];
-    install.enabled=self.extensionController!=nil&&!self.extensionLoading&&self.extensionLibrary.count<12&&TDOrigin(self.web.URL).length>0;
+    install.enabled=self.libraryURL!=nil&&self.extensionController!=nil&&!self.extensionLoading&&self.extensionLibrary.count<12&&TDOrigin(self.web.URL).length>0;
     [menu addAction:install];
     for(NSDictionary *record in self.extensionLibrary){
         NSString *title=[NSString stringWithFormat:@"%@ %@",[record[@"id"] isEqual:self.activeExtensionID]?@"●":@"○",record[@"name"]];
