@@ -282,9 +282,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self.toolsButton.widthAnchor constraintEqualToConstant:44].active=YES;
     self.recipeButton=[self button:@"" action:@selector(showRecipeEditor)];
     [self.recipeButton setImage:[UIImage systemImageNamed:@"list.bullet.rectangle"] forState:UIControlStateNormal];
-    self.recipeButton.titleLabel.font=[UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
-    self.recipeButton.titleLabel.adjustsFontSizeToFitWidth=YES;
-    [self.recipeButton.widthAnchor constraintEqualToConstant:78].active=YES;
+    [self.recipeButton.widthAnchor constraintEqualToConstant:44].active=YES;
     self.settingsButton=[self button:@"" action:@selector(showBrowserSettings)];
     [self.settingsButton setImage:[UIImage systemImageNamed:@"gearshape"] forState:UIControlStateNormal];
     UIButton *reloadButton=[self button:@"" action:@selector(reload)];
@@ -379,7 +377,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     self.address.placeholder=[self label:@"Tìm kiếm hoặc nhập địa chỉ" en:@"Search or enter address"];
     self.toolsButton.accessibilityLabel=[self label:@"Tiện ích mở rộng" en:@"Extensions and tools"];
     self.recipeButton.accessibilityLabel=[self label:@"Kịch bản" en:@"Recipe"];
-    [self.recipeButton setTitle:[self label:@" Kịch bản" en:@" Recipe"] forState:UIControlStateNormal];
+
     self.settingsButton.accessibilityLabel=[self label:@"Cài đặt trình duyệt" en:@"Browser settings"];
     self.reloadButton.accessibilityLabel=[self label:@"Tải lại" en:@"Reload"];
     self.backButton.accessibilityLabel=[self label:@"Quay lại" en:@"Back"];
@@ -587,7 +585,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self.hostWeb evaluateJavaScript:@"window.dispatchEvent(new Event('teledrive:open-browser-recipe'))" completionHandler:nil];
 }
 - (void)loadBrowserPreferences {
-    self.historyEntries=[NSMutableArray array];self.historyEnabled=NO;self.restoreTabsEnabled=YES;
+    self.historyEntries=[NSMutableArray array];self.historyEnabled=YES;self.restoreTabsEnabled=YES;
     NSURL *root=[NSFileManager.defaultManager URLForDirectory:NSApplicationSupportDirectory inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:NULL];
     NSURL *dir=[root URLByAppendingPathComponent:@"TeleDriveBrowserHistory" isDirectory:YES];
     if(!dir||![NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:@{NSFileProtectionKey:NSFileProtectionComplete} error:NULL])return;
@@ -599,7 +597,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     NSData *data=[NSData dataWithContentsOfURL:self.historyURL options:0 error:NULL];
     id state=data?[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]:nil;
     if(![state isKindOfClass:NSDictionary.class]||![state[@"entries"] isKindOfClass:NSArray.class]){self.historyURL=nil;return;}
-    self.historyEnabled=[state[@"enabled"] isKindOfClass:NSNumber.class]&&[state[@"enabled"] boolValue];
+    if([state[@"enabled"] isKindOfClass:NSNumber.class])self.historyEnabled=[state[@"enabled"] boolValue];
     if([state[@"restore"] isKindOfClass:NSNumber.class])self.restoreTabsEnabled=[state[@"restore"] boolValue];
     for(id row in state[@"entries"]){
         if(self.historyEntries.count>=500)break;
