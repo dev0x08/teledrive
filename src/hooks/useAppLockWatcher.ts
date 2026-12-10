@@ -120,7 +120,7 @@ export function useAppLockWatcher() {
     };
 
     const handleFocus = () => {
-      document.documentElement.classList.remove("teledrive-privacy-shield");
+      document.documentElement.classList.toggle("teledrive-privacy-shield", document.hidden);
     };
 
     const onVisibility = () => { if (document.hidden) handleBlur(); else handleFocus(); };
