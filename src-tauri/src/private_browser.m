@@ -79,7 +79,6 @@ static UIViewController *TDPresenter(void) {
 - (void)closeSpecificTab:(WKWebView *)tab;
 - (WKWebView *)attachTabWithConfiguration:(WKWebViewConfiguration *)config;
 @property(nonatomic,strong) UIButton *addTabButton;
-@property(nonatomic,strong) UIButton *closeTabButton;
 @property(nonatomic,strong) NSMutableArray<WKWebView *> *tabs;
 @property(nonatomic,strong) WKWebsiteDataStore *dataStore;
 @property(nonatomic,strong) WKProcessPool *processPool;
@@ -172,10 +171,8 @@ static TDPrivateBrowser *currentBrowser;
     [self.tabPicker setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     self.addTabButton=[self button:@"+" action:@selector(addTab)];
     self.addTabButton.accessibilityLabel=[self label:@"Tab mới" en:@"New tab"];
-    self.closeTabButton=[self button:@"×" action:@selector(closeTab)];
-    self.closeTabButton.accessibilityLabel=[self label:@"Đóng tab" en:@"Close tab"];
-    for(UIButton *button in @[self.addTabButton,self.closeTabButton])
-        [button.widthAnchor constraintEqualToConstant:44].active=YES;
+    [self.addTabButton.widthAnchor constraintEqualToConstant:44].active=YES;
+    [self.tabPicker setImage:[UIImage systemImageNamed:@"square.on.square"] forState:UIControlStateNormal];
     self.address=[UITextField new];self.address.borderStyle=UITextBorderStyleRoundedRect;
     self.address.placeholder=[self label:@"Tìm kiếm hoặc nhập địa chỉ" en:@"Search or enter address"];
     self.address.keyboardType=UIKeyboardTypeWebSearch;self.address.autocapitalizationType=UITextAutocapitalizationTypeNone;
@@ -190,13 +187,30 @@ static TDPrivateBrowser *currentBrowser;
     [self.toolsButton setImage:[UIImage systemImageNamed:@"puzzlepiece.extension"]?:[UIImage systemImageNamed:@"ellipsis.circle"] forState:UIControlStateNormal];
     self.toolsButton.accessibilityLabel=[self label:@"Tiện ích mở rộng" en:@"Extensions and tools"];
     [self.toolsButton.widthAnchor constraintEqualToConstant:44].active=YES;
-    UIStackView *navigation=[[UIStackView alloc] initWithArrangedSubviews:@[
-        [self button:@"‹" action:@selector(back)], [self button:@"›" action:@selector(forward)],
-        [self button:[self label:@"Tải lại" en:@"Reload"] action:@selector(reload)]]];
+    UIButton *reloadButton=[self button:@"" action:@selector(reload)];
+    [reloadButton setImage:[UIImage systemImageNamed:@"arrow.clockwise"] forState:UIControlStateNormal];
+    reloadButton.accessibilityLabel=[self label:@"Tải lại" en:@"Reload"];
+    [reloadButton.widthAnchor constraintEqualToConstant:44].active=YES;
+    UIView *urlAccessory=[[UIView alloc] initWithFrame:CGRectMake(0,0,44,44)];
+    reloadButton.frame=urlAccessory.bounds;
+    reloadButton.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+    [urlAccessory addSubview:reloadButton];
+    self.address.rightView=urlAccessory;
+    self.address.rightViewMode=UITextFieldViewModeAlways;
+    // Keep a single accessible reload control, not a conflicting clear-text accessory.
+    self.address.clearButtonMode=UITextFieldViewModeNever;
+    [self.address setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView *addressBar=[[UIStackView alloc] initWithArrangedSubviews:@[self.address,self.toolsButton]];
+    addressBar.alignment=UIStackViewAlignmentCenter;addressBar.spacing=4;
+    UIButton *backButton=[self button:@"" action:@selector(back)];
+    [backButton setImage:[UIImage systemImageNamed:@"chevron.left"] forState:UIControlStateNormal];
+    backButton.accessibilityLabel=[self label:@"Quay lại" en:@"Back"];
+    UIButton *forwardButton=[self button:@"" action:@selector(forward)];
+    [forwardButton setImage:[UIImage systemImageNamed:@"chevron.right"] forState:UIControlStateNormal];
+    forwardButton.accessibilityLabel=[self label:@"Tiến tới" en:@"Forward"];
+    UIStackView *navigation=[[UIStackView alloc] initWithArrangedSubviews:@[backButton,forwardButton,self.tabPicker]];
     navigation.distribution=UIStackViewDistributionFillEqually;
-    UIStackView *tabBar=[[UIStackView alloc] initWithArrangedSubviews:@[self.tabPicker,self.addTabButton,self.closeTabButton,self.toolsButton]];
-    tabBar.spacing=4;tabBar.alignment=UIStackViewAlignmentCenter;
-    UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[tabBar,self.address,self.status,self.webContainer,navigation]];
+    UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[addressBar,self.status,self.webContainer,navigation]];
     stack.axis=UILayoutConstraintAxisVertical;stack.spacing=4;stack.translatesAutoresizingMaskIntoConstraints=NO;
     [self.view addSubview:stack];UILayoutGuide *safe=self.view.layoutMarginsGuide;
     self.view.insetsLayoutMarginsFromSafeArea=NO;self.view.layoutMargins=UIEdgeInsetsZero;
@@ -257,10 +271,9 @@ static TDPrivateBrowser *currentBrowser;
     [self.embeddedHost presentViewController:modal animated:YES completion:nil];
 }
 - (void)refreshTabs {
-    NSString *title=self.web.URL.host?:[self label:@"Tab mới" en:@"New tab"];
-    [self.tabPicker setTitle:[NSString stringWithFormat:@"%@  ·  %lu",title,(unsigned long)self.tabs.count] forState:UIControlStateNormal];
+    [self.tabPicker setTitle:[NSString stringWithFormat:@" %lu",(unsigned long)self.tabs.count] forState:UIControlStateNormal];
+    self.tabPicker.accessibilityLabel=[NSString stringWithFormat:@"%@, %lu",[self label:@"Quản lý tab" en:@"Manage tabs"],(unsigned long)self.tabs.count];
     self.addTabButton.enabled=self.tabs.count<TDMaxTabs;
-    self.closeTabButton.enabled=self.tabs.count>1;
     if(self.tabOverview)[self rebuildTabOverview];
 }
 - (void)capturePreview:(WKWebView *)tab {
@@ -312,6 +325,15 @@ static TDPrivateBrowser *currentBrowser;
         [grid.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-8],
         [grid.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-16]
     ]];
+    // Add and close tabs inside the overview, not on the main URL row.
+    UILabel *heading=[UILabel new];
+    heading.text=[self label:@"Quản lý tab" en:@"Manage tabs"];
+    heading.font=[UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+    UIButton *done=[self button:[self label:@"Xong" en:@"Done"] action:@selector(hideTabOverview)];
+    [done.widthAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;
+    UIStackView *overviewHeader=[[UIStackView alloc] initWithArrangedSubviews:@[heading,self.addTabButton,done]];
+    overviewHeader.alignment=UIStackViewAlignmentCenter;overviewHeader.spacing=4;
+    [grid addArrangedSubview:overviewHeader];
     __weak typeof(self) weakSelf=self;
     for(NSUInteger i=0;i<self.tabs.count;i+=2){
         UIStackView *row=[UIStackView new];row.spacing=10;row.distribution=UIStackViewDistributionFillEqually;
@@ -389,6 +411,9 @@ static TDPrivateBrowser *currentBrowser;
     if(self.closed||self.foregroundInactive||self.tabs.count>=TDMaxTabs)return nil;
     WKWebView *tab=[[WKWebView alloc] initWithFrame:CGRectZero configuration:config];
     tab.navigationDelegate=self;tab.UIDelegate=self;
+    // Retain WebKit's native pan/pinch behavior. Do not override site viewport rules.
+    tab.scrollView.scrollEnabled=YES;
+    tab.scrollView.pinchGestureRecognizer.enabled=YES;
     tab.translatesAutoresizingMaskIntoConstraints=NO;tab.hidden=YES;
     [self.tabs addObject:tab];[self.webContainer addSubview:tab];
     [NSLayoutConstraint activateConstraints:@[
@@ -440,12 +465,6 @@ static TDPrivateBrowser *currentBrowser;
     add([self label:@"Extension bên thứ ba" en:@"Third-party extension"],UIAlertActionStyleDefault,!self.running&&!self.paused&&!self.scriptInFlight,^(TDPrivateBrowser *o){[o showExtensionTools];});
     add([self label:@"Sao chép địa chỉ" en:@"Copy page address"],UIAlertActionStyleDefault,self.web.URL!=nil,^(TDPrivateBrowser *o){
         UIPasteboard.generalPasteboard.string=o.web.URL.absoluteString;
-    });
-    add([self label:@"Phóng to trang" en:@"Zoom in"],UIAlertActionStyleDefault,self.web.URL!=nil,^(TDPrivateBrowser *o){
-        o.web.pageZoom=MIN(2.0,o.web.pageZoom+0.1);
-    });
-    add([self label:@"Thu nhỏ trang" en:@"Zoom out"],UIAlertActionStyleDefault,self.web.URL!=nil,^(TDPrivateBrowser *o){
-        o.web.pageZoom=MAX(0.7,o.web.pageZoom-0.1);
     });
     add([self label:@"Đóng" en:@"Close"],UIAlertActionStyleCancel,YES,nil);
     UIPopoverPresentationController *popover=menu.popoverPresentationController;
@@ -1012,7 +1031,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 - (void)stopForActiveNavigation {if(self.web==self.recipeWeb)[self stopRecipe];}
 - (void)back {[self stopForActiveNavigation];if(self.web.canGoBack)[self.web goBack];}
 - (void)forward {[self stopForActiveNavigation];if(self.web.canGoForward)[self.web goForward];}
-- (void)reload {[self stopForActiveNavigation];[self.web reload];}
+- (void)reload {[self hideTabOverview];[self stopForActiveNavigation];[self.web reload];}
 - (BOOL)textFieldShouldReturn:(UITextField *)field {
     NSURL *url=TDAddress(field.text?:@"");if(!url){[self notice:[self label:@"Địa chỉ không hợp lệ hoặc không phải HTTPS" en:@"Invalid address or not HTTPS"]];return NO;}
     [self hideTabOverview];
