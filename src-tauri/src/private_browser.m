@@ -265,11 +265,38 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [button.heightAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;
     return button;
 }
+// Browser toolbar: semantic adaptive colors, shared geometry and icon weights.
+- (UIButton *)toolbarIcon:(NSString *)symbol fallback:(NSString *)fallback action:(SEL)action filled:(BOOL)filled {
+    UIButton *button=[self button:@"" action:action];
+    UIImageSymbolConfiguration *symbols=[UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIImageSymbolWeightMedium scale:UIImageSymbolScaleMedium];
+    UIImage *image=[UIImage systemImageNamed:symbol withConfiguration:symbols]?:[UIImage systemImageNamed:fallback withConfiguration:symbols];
+    [button setImage:image forState:UIControlStateNormal];
+    button.imageView.contentMode=UIViewContentModeScaleAspectFit;
+    button.contentHorizontalAlignment=UIControlContentHorizontalAlignmentCenter;
+    button.contentVerticalAlignment=UIControlContentVerticalAlignmentCenter;
+    button.layer.cornerRadius=12;
+    button.layer.cornerCurve=kCACornerCurveContinuous;
+    button.clipsToBounds=YES;
+    if(filled)button.backgroundColor=[UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits){
+        return traits.userInterfaceStyle==UIUserInterfaceStyleDark?
+          [UIColor colorWithRed:0.13 green:0.22 blue:0.18 alpha:1]:
+          [UIColor colorWithRed:0.91 green:0.95 blue:0.93 alpha:1];
+    }];
+    NSLayoutConstraint *width=[button.widthAnchor constraintEqualToConstant:44];
+    width.priority=999; width.active=YES;
+    [button setContentHuggingPriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
+    [button setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
+    return button;
+}
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor=UIColor.systemBackgroundColor;
     self.view.clipsToBounds=YES;
-    self.view.tintColor=[UIColor colorWithRed:0.03 green:0.36 blue:0.24 alpha:1];
+    self.view.tintColor=[UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits){
+        return traits.userInterfaceStyle==UIUserInterfaceStyleDark?
+          [UIColor colorWithRed:0.45 green:0.82 blue:0.64 alpha:1]:
+          [UIColor colorWithRed:0.03 green:0.36 blue:0.24 alpha:1];
+    }];
     [self loadLibrary];
     [self loadBrowserPreferences];
     self.scriptLogs=[NSMutableDictionary dictionary];
@@ -308,7 +335,13 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     self.addTabButton=[self button:@"+" action:@selector(addTab)];
     [self.addTabButton.widthAnchor constraintEqualToConstant:44].active=YES;
     [self.tabPicker setImage:[UIImage systemImageNamed:@"square.on.square"] forState:UIControlStateNormal];
-    self.address=[UITextField new];self.address.borderStyle=UITextBorderStyleRoundedRect;
+    self.address=[UITextField new];self.address.borderStyle=UITextBorderStyleNone;
+    self.address.font=[UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+    self.address.textColor=UIColor.labelColor;
+    self.address.backgroundColor=UIColor.clearColor;
+    self.address.textAlignment=NSTextAlignmentLeft;
+    self.address.adjustsFontSizeToFitWidth=NO;
+    self.address.translatesAutoresizingMaskIntoConstraints=NO;
     self.address.keyboardType=UIKeyboardTypeWebSearch;self.address.autocapitalizationType=UITextAutocapitalizationTypeNone;
     self.address.autocorrectionType=UITextAutocorrectionTypeNo;self.address.returnKeyType=UIReturnKeyGo;
     self.address.delegate=self;self.address.text=self.initialURL.absoluteString;
@@ -318,32 +351,51 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     self.status=[UILabel new];self.status.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     self.status.textColor=UIColor.secondaryLabelColor;self.status.numberOfLines=2;
     self.status.text=[self label:@"Trình duyệt riêng tư" en:@"Private browser"];
-    self.homeButton=[self button:@"" action:@selector(goHome)];
-    [self.homeButton setImage:[UIImage systemImageNamed:@"house"] forState:UIControlStateNormal];
-    [self.homeButton.widthAnchor constraintEqualToConstant:44].active=YES;
-    self.toolsButton=[self button:@"" action:@selector(showTools)];
-    [self.toolsButton setImage:[UIImage systemImageNamed:@"puzzlepiece.extension"]?:[UIImage systemImageNamed:@"ellipsis.circle"] forState:UIControlStateNormal];
-    [self.toolsButton.widthAnchor constraintEqualToConstant:44].active=YES;
-    self.recipeButton=[self button:@"" action:@selector(showRecipeEditor)];
-    [self.recipeButton setImage:[UIImage systemImageNamed:@"list.bullet.rectangle"] forState:UIControlStateNormal];
-    [self.recipeButton.widthAnchor constraintEqualToConstant:44].active=YES;
+    self.homeButton=[self toolbarIcon:@"house" fallback:@"house" action:@selector(goHome) filled:YES];
+    self.toolsButton=[self toolbarIcon:@"puzzlepiece.extension" fallback:@"puzzlepiece" action:@selector(showTools) filled:YES];
+    self.recipeButton=[self toolbarIcon:@"list.bullet.rectangle" fallback:@"list.bullet" action:@selector(showRecipeEditor) filled:YES];
     self.settingsButton=[self button:@"" action:@selector(showBrowserSettings)];
     [self.settingsButton setImage:[UIImage systemImageNamed:@"gearshape"] forState:UIControlStateNormal];
-    UIButton *reloadButton=[self button:@"" action:@selector(reload)];
-    [reloadButton setImage:[UIImage systemImageNamed:@"arrow.clockwise"] forState:UIControlStateNormal];
+    UIButton *reloadButton=[self toolbarIcon:@"arrow.clockwise" fallback:@"arrow.clockwise" action:@selector(reload) filled:NO];
     self.reloadButton=reloadButton;
-    [reloadButton.widthAnchor constraintEqualToConstant:44].active=YES;
-    UIView *urlAccessory=[[UIView alloc] initWithFrame:CGRectMake(0,0,44,44)];
-    reloadButton.frame=urlAccessory.bounds;
-    reloadButton.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
-    [urlAccessory addSubview:reloadButton];
-    self.address.rightView=urlAccessory;
-    self.address.rightViewMode=UITextFieldViewModeAlways;
-    // Keep a single accessible reload control, not a conflicting clear-text accessory.
+
+    // The address and reload action share one continuous 44pt pill.
+    // A real stack, rather than a UITextField rightView with its own constraints,
+    // preserves a predictable text width and centered reload hit target.
     self.address.clearButtonMode=UITextFieldViewModeNever;
+    [self.address setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     [self.address setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-    UIStackView *addressBar=[[UIStackView alloc] initWithArrangedSubviews:@[self.homeButton,self.address,self.toolsButton,self.recipeButton]];
-    addressBar.alignment=UIStackViewAlignmentCenter;addressBar.spacing=4;
+    UIStackView *addressSurface=[[UIStackView alloc] initWithArrangedSubviews:@[self.address,reloadButton]];
+    addressSurface.axis=UILayoutConstraintAxisHorizontal;
+    addressSurface.alignment=UIStackViewAlignmentFill;
+    addressSurface.distribution=UIStackViewDistributionFill;
+    addressSurface.spacing=0;
+    addressSurface.layoutMarginsRelativeArrangement=YES;
+    addressSurface.directionalLayoutMargins=NSDirectionalEdgeInsetsMake(0,12,0,0);
+    addressSurface.insetsLayoutMarginsFromSafeArea=NO;
+    addressSurface.layer.cornerRadius=12;
+    addressSurface.layer.cornerCurve=kCACornerCurveContinuous;
+    addressSurface.clipsToBounds=YES;
+    addressSurface.backgroundColor=[UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits){
+        return traits.userInterfaceStyle==UIUserInterfaceStyleDark?
+          [UIColor colorWithRed:0.16 green:0.18 blue:0.17 alpha:1]:
+          [UIColor colorWithRed:0.95 green:0.97 blue:0.96 alpha:1];
+    }];
+    [addressSurface setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [addressSurface setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [addressSurface.heightAnchor constraintEqualToConstant:44].active=YES;
+    [self.address.widthAnchor constraintGreaterThanOrEqualToConstant:0].active=YES;
+    UIStackView *addressBar=[[UIStackView alloc] initWithArrangedSubviews:@[self.homeButton,addressSurface,self.toolsButton,self.recipeButton]];
+    addressBar.axis=UILayoutConstraintAxisHorizontal;
+    addressBar.alignment=UIStackViewAlignmentCenter;
+    addressBar.distribution=UIStackViewDistributionFill;
+    addressBar.spacing=6;
+    addressBar.layoutMarginsRelativeArrangement=YES;
+    addressBar.directionalLayoutMargins=NSDirectionalEdgeInsetsMake(4,0,4,0);
+    addressBar.insetsLayoutMarginsFromSafeArea=NO;
+    for(UIButton *control in @[self.homeButton,self.toolsButton,self.recipeButton]){
+        [control.heightAnchor constraintEqualToConstant:44].active=YES;
+    }
     UIButton *backButton=[self button:@"" action:@selector(back)];
     [backButton setImage:[UIImage systemImageNamed:@"chevron.left"] forState:UIControlStateNormal];
     self.backButton=backButton;
