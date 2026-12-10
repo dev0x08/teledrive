@@ -70,6 +70,10 @@ static UIViewController *TDPresenter(void) {
 - (BOOL)setRegion:(CGRect)fraction;
 - (void)hideRegion;
 @property(nonatomic,weak) UIViewController *browserModal;
+@property(nonatomic,strong) UIAlertController *pageDialog;
+@property(nonatomic,copy) void (^pageDialogReply)(BOOL,NSString *);
+- (void)cancelPageDialog;
+- (void)resolvePageDialog:(BOOL)accepted dismiss:(BOOL)dismiss;
 - (void)attachToHost:(UIViewController *)host;
 - (void)applicationResigned:(NSNotification *)notification;
 - (void)applicationBecameActive:(NSNotification *)notification;
@@ -255,6 +259,7 @@ static TDPrivateBrowser *currentBrowser;
 - (void)hideRegion {
     if(self.closed)return;
     if(self.regionVisible){
+        [self cancelPageDialog];
         self.documentEpoch++;
         if(self.running||self.paused)[self stopRecipe];
         [self.view endEditing:YES];
@@ -404,6 +409,7 @@ static TDPrivateBrowser *currentBrowser;
     if(!tab||![self.tabs containsObject:tab])return;
     [self hideTabOverview];
     if(tab==self.web)return;
+    [self cancelPageDialog];
     [self capturePreview:self.web];
     if(self.running){
         if(self.waiting)[self pauseRecipe];
@@ -456,6 +462,7 @@ static TDPrivateBrowser *currentBrowser;
 - (void)closeTab {[self closeSpecificTab:self.web];}
 - (void)closeSpecificTab:(WKWebView *)tab {
     if(self.tabs.count<=1||!tab)return;
+    if(tab==self.web)[self cancelPageDialog];
     if(tab==self.recipeWeb)[self stopRecipe];
     NSUInteger index=[self.tabs indexOfObjectIdenticalTo:tab];
     if(index==NSNotFound)return;
@@ -1008,6 +1015,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     (void)notification;
     if(self.closed)return;
     self.foregroundInactive=YES;
+    [self cancelPageDialog];
     // Preserve the document and data store. Cancel recipe callbacks and prevent script result
     // persistence across an inactive transition; do not auto-resume or reload.
     self.documentEpoch++;
@@ -1041,7 +1049,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 }
 - (void)closeBrowser {
     if(self.closed)return;
-    self.closed=YES;self.scriptInFlight=NO;self.scriptRunToken++;[self stopRecipe];
+    self.closed=YES;[self cancelPageDialog];self.scriptInFlight=NO;self.scriptRunToken++;[self stopRecipe];
     self.toolsPopup=nil;self.importPicker.delegate=nil;self.importPicker=nil;
     [self removeExtension];self.scriptID=nil;self.scriptSource=nil;self.scriptOrigin=nil;self.scriptName=nil;[self.scriptLogs removeAllObjects];
     for(WKWebView *tab in self.tabs){[tab stopLoading];tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab removeFromSuperview];}
@@ -1063,8 +1071,9 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 - (void)forward {[self stopForActiveNavigation];if(self.web.canGoForward)[self.web goForward];}
 // FIX: A failed provisional load has no committed page for WebKit to reload.
 - (void)reload {
-    [self hideTabOverview];[self stopForActiveNavigation];
+    [self hideTabOverview];[self cancelPageDialog];[self stopForActiveNavigation];
     if(!self.web)return;
+    [self.web stopLoading];
     NSURL *failedURL=[self.failedPageURLs objectForKey:self.web];
     if(failedURL)[self.web loadRequest:[NSURLRequest requestWithURL:failedURL]];
     else [self.web reload];
@@ -1072,7 +1081,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 - (BOOL)textFieldShouldReturn:(UITextField *)field {
     NSURL *url=TDAddress(field.text?:@"");if(!url){[self notice:[self label:@"Địa chỉ không hợp lệ hoặc không phải HTTPS" en:@"Invalid address or not HTTPS"]];return NO;}
     [self hideTabOverview];
-    [self stopForActiveNavigation];[field resignFirstResponder];[self.web loadRequest:[NSURLRequest requestWithURL:url]];return YES;
+    [self cancelPageDialog];[self stopForActiveNavigation];[field resignFirstResponder];[self.web loadRequest:[NSURLRequest requestWithURL:url]];return YES;
 }
 - (BOOL)valid:(NSUInteger)token {
     return self.running&&!self.paused&&!self.closed&&self.regionVisible&&!self.foregroundInactive&&self.generation==token&&self.web==self.recipeWeb&&!self.web.loading&&
@@ -1188,7 +1197,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     // FIX: A slow navigation must not overwrite an address the user is typing.
     if(web==self.web&&!self.address.isFirstResponder)self.address.text=web.URL.absoluteString;
     [self refreshTabs];[self refreshStatus];
-    if(web==self.web)[self capturePreview:web];
+    // Capture previews only on tab switching or opening the overview, not on every navigation.
 }
 - (void)webView:(WKWebView *)web didFailProvisionalNavigation:(WKNavigation *)nav withError:(NSError *)error {
     if(error.code==NSURLErrorCancelled&&[error.domain isEqualToString:NSURLErrorDomain])return;
@@ -1205,18 +1214,65 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     [self webView:web didFailProvisionalNavigation:nav withError:error];
 }
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)web {
+    if(web==self.web)[self cancelPageDialog];
     if(web==self.recipeWeb)[self finish:[self label:@"Trang đã dừng; hãy tải lại" en:@"Page stopped; reload to continue"]];
     else if(web==self.web&&!self.running&&!self.paused){self.lastTaskStatus=[self label:@"Trang đã dừng; hãy tải lại" en:@"Page stopped; reload to continue"];[self refreshStatus];}
 }
+// Always resolve a WebKit JavaScript dialog exactly once, including on lifecycle changes.
+- (void)resolvePageDialog:(BOOL)accepted dismiss:(BOOL)dismiss {
+    UIAlertController *dialog=self.pageDialog;
+    void (^reply)(BOOL,NSString *)=self.pageDialogReply;
+    NSString *value=dialog.textFields.firstObject.text;
+    self.pageDialog=nil;self.pageDialogReply=nil;
+    if(self.browserModal==dialog)self.browserModal=nil;
+    if(dismiss&&dialog.presentingViewController)[dialog dismissViewControllerAnimated:NO completion:nil];
+    if(reply)reply(accepted,value);
+}
+- (void)cancelPageDialog {[self resolvePageDialog:NO dismiss:YES];}
+- (void)showPageDialog:(WKWebView *)web frame:(WKFrameInfo *)frame message:(NSString *)message
+                 kind:(NSUInteger)kind defaultText:(NSString *)defaultText reply:(void(^)(BOOL,NSString *))reply {
+    if(self.closed||!self.regionVisible||self.foregroundInactive||web!=self.web||
+       !self.embeddedHost.viewIfLoaded.window||self.embeddedHost.presentedViewController||self.pageDialog){
+        reply(NO,nil);return;
+    }
+    NSString *origin=frame.securityOrigin.host;
+    if(!origin.length)origin=[self label:@"Trang web" en:@"Web page"];
+    UIAlertController *dialog=[UIAlertController alertControllerWithTitle:origin
+        message:message preferredStyle:UIAlertControllerStyleAlert];
+    if(kind==2)[dialog addTextFieldWithConfigurationHandler:^(UITextField *field){field.text=defaultText;}];
+    __weak typeof(self) weakSelf=self;
+    if(kind!=0)[dialog addAction:[UIAlertAction actionWithTitle:[self label:@"Hủy" en:@"Cancel"]
+        style:UIAlertActionStyleCancel handler:^(UIAlertAction *action){(void)action;[weakSelf resolvePageDialog:NO dismiss:NO];}]];
+    [dialog addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction *action){(void)action;[weakSelf resolvePageDialog:YES dismiss:NO];}]];
+    self.pageDialog=dialog;self.pageDialogReply=reply;
+    [self presentBrowserModal:dialog];
+    if(self.browserModal!=dialog)[self cancelPageDialog];
+}
+- (void)webView:(WKWebView *)web runJavaScriptAlertPanelWithMessage:(NSString *)message initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(void))completionHandler {
+    [self showPageDialog:web frame:frame message:message kind:0 defaultText:nil reply:^(BOOL accepted,NSString *value){(void)accepted;(void)value;completionHandler();}];
+}
+- (void)webView:(WKWebView *)web runJavaScriptConfirmPanelWithMessage:(NSString *)message initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(BOOL))completionHandler {
+    [self showPageDialog:web frame:frame message:message kind:1 defaultText:nil reply:^(BOOL accepted,NSString *value){(void)value;completionHandler(accepted);}];
+}
+- (void)webView:(WKWebView *)web runJavaScriptTextInputPanelWithPrompt:(NSString *)prompt defaultText:(NSString *)defaultText initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSString *))completionHandler {
+    [self showPageDialog:web frame:frame message:prompt kind:2 defaultText:defaultText reply:^(BOOL accepted,NSString *value){completionHandler(accepted?(value?:@""):nil);}];
+}
 - (WKWebView *)webView:(WKWebView *)web createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration forNavigationAction:(WKNavigationAction *)action windowFeatures:(WKWindowFeatures *)features {
-    // Standard user-tapped HTTPS links with target=_blank become managed tabs.
-    // Script-generated windows and untrusted schemes remain blocked.
+    // WebKit enforces user activation for JavaScript window.open because
+    // javaScriptCanOpenWindowsAutomatically remains NO. A user-triggered
+    // window.open can be classified as Other rather than LinkActivated.
     if(self.closed||!self.regionVisible||self.foregroundInactive||web!=self.web||action.targetFrame||
-       action.navigationType!=WKNavigationTypeLinkActivated||![action.request.HTTPMethod isEqualToString:@"GET"]||
-       !TDHTTPS(action.request.URL.absoluteString?:@"")||configuration.websiteDataStore!=self.dataStore)return nil;
+       self.scriptInFlight||configuration.websiteDataStore!=self.dataStore)return nil;
+    if((action.navigationType!=WKNavigationTypeLinkActivated&&action.navigationType!=WKNavigationTypeOther)||
+       ![action.request.HTTPMethod isEqualToString:@"GET"]||!TDHTTPS(action.request.URL.absoluteString?:@"")){
+        [self notice:[self label:@"Không thể mở loại liên kết này trong tab mới" en:@"This link cannot open in a new tab"]];return nil;
+    }
     if(self.tabs.count>=TDMaxTabs){
         [self notice:[self label:@"Đã đạt giới hạn 8 tab" en:@"8-tab limit reached"]];return nil;
     }
+    configuration.preferences.javaScriptCanOpenWindowsAutomatically=NO;
+    // Return the actual configured child to WebKit; do not replay the request.
     return [self attachTabWithConfiguration:configuration];
 }
 @end
