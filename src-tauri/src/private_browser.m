@@ -238,6 +238,10 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,copy) NSString *scriptID;
 @property(nonatomic,strong) NSMutableDictionary<NSString *,NSArray *> *scriptLogs;
 @property(nonatomic,assign) BOOL scriptInFlight;
+@property(nonatomic,weak) WKWebView *executingScriptWeb;
+@property(nonatomic,strong) NSHashTable<WKWebView *> *suppressAutomaticOnce;
+- (void)showExtensionManager;
+- (void)showImportedFiles:(NSDictionary *)record;
 @property(nonatomic,strong) NSMutableArray<NSString *> *autoScriptQueue;
 @property(nonatomic,assign) NSUInteger autoScriptEpoch;
 - (BOOL)scriptSupportsAutomaticRun:(NSDictionary *)record;
@@ -335,6 +339,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self loadBrowserPreferences];
     self.scriptLogs=[NSMutableDictionary dictionary];
     self.tabRecipes=[NSMapTable weakToStrongObjectsMapTable];self.pausedRecipes=[NSMapTable weakToStrongObjectsMapTable];
+    self.suppressAutomaticOnce=[NSHashTable weakObjectsHashTable];
     self.tabs=[NSMutableArray array];
     self.tabPreviews=[NSMapTable weakToStrongObjectsMapTable];
     self.failedPageURLs=[NSMapTable weakToStrongObjectsMapTable];
@@ -711,6 +716,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self.pendingGetURLs removeObjectForKey:tab];
     [self.restorableURLs removeObjectForKey:tab];[self.deferredURLs removeObjectForKey:tab];
     [self.tabRecipes removeObjectForKey:tab];[self.pausedRecipes removeObjectForKey:tab];
+    if(tab==self.executingScriptWeb){self.scriptRunToken++;self.scriptInFlight=NO;self.executingScriptWeb=nil;self.autoScriptQueue=nil;}
     [self.tabs removeObjectAtIndex:index];
     if(wasActive){self.web=nil;[self showTab:self.tabs[MIN(index,self.tabs.count-1)]];if(overview)[self showTabOverview];}
     else [self refreshTabs];
@@ -1156,8 +1162,8 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     if(self.running)add([self label:@"Tạm dừng" en:@"Pause"],UIAlertActionStyleDefault,self.waiting,^(TDPrivateBrowser *o){[o pauseRecipe];});
     if(self.paused||[self.pausedRecipes objectForKey:self.web])add([self label:@"Tiếp tục" en:@"Resume"],UIAlertActionStyleDefault,YES,^(TDPrivateBrowser *o){[o resumeTabRecipe];});
     if(self.running||self.paused||[self.pausedRecipes objectForKey:self.web])add([self label:@"Dừng tác vụ" en:@"Stop task"],UIAlertActionStyleDestructive,YES,^(TDPrivateBrowser *o){[o discardTabRecipe];});
-    add([self label:@"Userscript" en:@"Userscript"],UIAlertActionStyleDefault,!self.running&&!self.paused&&!self.scriptInFlight,^(TDPrivateBrowser *o){[o showScriptTools];});
-    add([self label:@"Extension bên thứ ba" en:@"Third-party extension"],UIAlertActionStyleDefault,!self.running&&!self.paused&&!self.scriptInFlight,^(TDPrivateBrowser *o){[o showExtensionTools];});
+    add([self label:@"Quản lý Extension & Userscript" en:@"Manage extensions & userscripts"],UIAlertActionStyleDefault,YES,^(TDPrivateBrowser *o){[o showExtensionManager];});
+    if(self.scriptInFlight)add([self label:@"Dừng JavaScript (tải lại tab)" en:@"Stop script (reload tab)"],UIAlertActionStyleDestructive,YES,^(TDPrivateBrowser *o){[o stopScriptExecution];});
     add([self label:@"Sao chép địa chỉ" en:@"Copy page address"],UIAlertActionStyleDefault,self.web.URL!=nil,^(TDPrivateBrowser *o){
         UIPasteboard.generalPasteboard.string=o.web.URL.absoluteString;
     });
@@ -1304,6 +1310,110 @@ static NSDictionary *TDMetadata(NSString *source) {
     NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"scripts":self.scriptLibrary,@"extensions":self.extensionLibrary,@"recipes":self.recipeLibrary} options:0 error:NULL];
     return data&&data.length<=12*1024*1024&&[data writeToURL:self.libraryURL options:NSDataWritingAtomic|NSDataWritingFileProtectionComplete error:NULL];
 }
+- (void)stopScriptExecution {
+    if(self.closed||!self.scriptInFlight)return;
+    WKWebView *tab=self.executingScriptWeb;
+    self.autoScriptQueue=nil;self.scriptRunToken++;self.scriptInFlight=NO;self.executingScriptWeb=nil;
+    if(tab&&[self.tabs containsObject:tab]){
+        // WebKit has no cancellable evaluate-JS token. Replace the document to
+        // end its script context; suppress auto-injection on this reload.
+        [self.suppressAutomaticOnce addObject:tab];[tab stopLoading];[tab reload];
+    }
+    [self notice:[self label:@"Đã yêu cầu dừng script và tải lại tab" en:@"Script stop requested; tab reloading"]];
+}
+- (void)showExtensionManager {
+    if(self.closed||self.foregroundInactive||!self.regionVisible||[self activeBrowserModal])return;
+    TDBrowserList *list=[[TDBrowserList alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    list.title=[self label:@"Quản lý tiện ích" en:@"Extension manager"];
+    list.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:list action:@selector(done)];
+    NSMutableArray *rows=[NSMutableArray array];NSMutableArray *entries=[NSMutableArray array];
+    [rows addObject:@{@"title":[self label:@"Nhập Userscript (.js / .user.js)" en:@"Import userscript (.js / .user.js)"],@"disabled":@(!self.libraryURL||self.scriptLibrary.count>=12||self.scriptInFlight||self.running||self.paused||!TDOrigin(self.web.URL).length)}];
+    [rows addObject:@{@"title":[self label:@"Nhập Extension (ZIP / CRX / thư mục)" en:@"Import extension (ZIP / CRX / folder)"],@"disabled":@(!self.libraryURL||!self.extensionController||self.extensionLoading||self.extensionLibrary.count>=12||self.scriptInFlight||self.running||self.paused||!TDOrigin(self.web.URL).length)}];
+    [rows addObject:@{@"title":[self label:@"Dừng JavaScript đang chạy" en:@"Stop running JavaScript"],@"detail":[self label:@"Tải lại tab để dừng ngữ cảnh script." en:@"Reload the tab to end the script context."],@"destructive":@YES,@"disabled":@(!self.scriptInFlight)}];
+    for(NSDictionary *record in self.scriptLibrary){
+        BOOL enabled=[record[@"enabled"] boolValue],automatic=[record[@"automatic"] boolValue];
+        NSString *status=enabled?(automatic?[self label:@"Tự chạy" en:@"Auto"]:[self label:@"Đã bật" en:@"Enabled"]):[self label:@"Đã tắt" en:@"Disabled"];
+        [rows addObject:@{@"title":record[@"name"],@"detail":[NSString stringWithFormat:@"%@ · %@ · %@",record[@"extensionManifest"]?@"Extension JS":@"Userscript",status,record[@"origin"]]}];
+        [entries addObject:@{@"kind":@"script",@"record":record}];
+    }
+    for(NSDictionary *record in self.extensionLibrary){
+        NSString *status=[record[@"id"] isEqual:self.activeExtensionID]?[self label:@"Đang bật" en:@"Active"]:[self label:@"Đã tắt" en:@"Disabled"];
+        [rows addObject:@{@"title":record[@"name"],@"detail":[NSString stringWithFormat:@"Extension CSS · %@ · %@",status,record[@"origin"]]}];
+        [entries addObject:@{@"kind":@"extension",@"record":record}];
+    }
+    list.rows=rows;
+    __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakList=list;
+    list.onClose=^{[weakList.navigationController dismissViewControllerAnimated:YES completion:nil];};
+    list.onSelect=^(NSUInteger index){
+        TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;if(!o||!page||o.closed||o.foregroundInactive)return;
+        if(index<2&&(o.scriptInFlight||o.running||o.paused))return;
+        if(index>=3&&index-3>=entries.count)return;
+        [page.navigationController dismissViewControllerAnimated:YES completion:^{
+            if(o.closed||o.foregroundInactive||!o.regionVisible)return;
+            if(index==0)[o pickImport:@"script"];
+            else if(index==1)[o pickImport:@"extension"];
+            else if(index==2)[o stopScriptExecution];
+            else{
+                NSDictionary *entry=entries[index-3],*record=entry[@"record"];
+                if([entry[@"kind"] isEqual:@"script"])[o showScriptRecord:record];
+                else [o showExtensionRecord:record];
+            }
+        }];
+    };
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
+    nav.modalPresentationStyle=UIModalPresentationFormSheet;[self presentBrowserModal:nav];
+}
+- (void)showImportedFiles:(NSDictionary *)record {
+    if(self.closed||self.extensionLoading||![self.extensionLibrary containsObject:record])return;
+    NSDictionary *styles=record[@"styles"];
+    UIAlertController *menu=[UIAlertController alertControllerWithTitle:[self label:@"File đã nhập" en:@"Imported files"] message:record[@"name"] preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf=self;
+    for(NSString *file in [[styles allKeys] sortedArrayUsingSelector:@selector(compare:)]){
+        [menu addAction:[UIAlertAction actionWithTitle:file style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){(void)a;[weakSelf afterSheet:^{[weakSelf editImportedRecord:record file:file];}];}]];
+    }
+    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Đóng" en:@"Close"] style:UIAlertActionStyleCancel handler:nil]];
+    [self showSubmenu:menu];
+}
+- (void)editImportedRecord:(NSDictionary *)record file:(NSString *)file {
+    BOOL css=file!=nil;
+    NSMutableArray *library=css?self.extensionLibrary:self.scriptLibrary;
+    if(self.closed||self.foregroundInactive||self.scriptInFlight||self.extensionLoading||![library containsObject:record])return;
+    NSString *original=css?[[NSString alloc] initWithData:[[NSData alloc] initWithBase64EncodedString:record[@"styles"][file] options:0] encoding:NSUTF8StringEncoding]:record[@"source"];
+    if(!original)return;
+    UIViewController *editor=[UIViewController new];editor.title=css?file:record[@"name"];editor.view.backgroundColor=UIColor.systemBackgroundColor;
+    UITextView *code=[UITextView new];code.text=original;code.font=[UIFont monospacedSystemFontOfSize:13 weight:UIFontWeightRegular];code.autocorrectionType=UITextAutocorrectionTypeNo;code.autocapitalizationType=UITextAutocapitalizationTypeNone;code.smartQuotesType=UITextSmartQuotesTypeNo;code.smartDashesType=UITextSmartDashesTypeNo;code.smartInsertDeleteType=UITextSmartInsertDeleteTypeNo;code.translatesAutoresizingMaskIntoConstraints=NO;
+    [editor.view addSubview:code];UILayoutGuide *safe=editor.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[[code.topAnchor constraintEqualToAnchor:safe.topAnchor],[code.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:8],[code.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-8],[code.bottomAnchor constraintEqualToAnchor:editor.view.keyboardLayoutGuide.topAnchor]]];
+    __weak typeof(self) weakSelf=self;__weak UIViewController *weakEditor=editor;__weak UITextView *weakCode=code;
+    editor.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithSystemItem:UIBarButtonSystemItemCancel primaryAction:[UIAction actionWithHandler:^(UIAction *a){(void)a;[weakEditor.navigationController dismissViewControllerAnimated:YES completion:nil];}] menu:nil];
+    editor.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:[self label:@"Lưu" en:@"Save"] primaryAction:[UIAction actionWithHandler:^(UIAction *a){
+        (void)a;TDPrivateBrowser *o=weakSelf;UIViewController *page=weakEditor;
+        if(!o||!page||o.closed||o.foregroundInactive||o.scriptInFlight||o.extensionLoading)return;
+        NSMutableArray *target=css?o.extensionLibrary:o.scriptLibrary;NSUInteger index=[target indexOfObject:record];
+        if(index==NSNotFound)return;
+        NSString *source=weakCode.text;NSData *bytes=[source dataUsingEncoding:NSUTF8StringEncoding];
+        NSString *failure=nil;
+        if(!bytes.length||bytes.length>(css?65536:262144))failure=[o label:@"File trống hoặc vượt dung lượng cho phép." en:@"Empty file or file size limit exceeded."];
+        if(!failure&&css&&[record[@"id"] isEqual:o.activeExtensionID]&&![o removeExtension])failure=[o label:@"Không thể tắt extension đang chạy." en:@"Could not disable active extension."];
+        if(!failure){
+            NSMutableDictionary *updated=[record mutableCopy];updated[@"enabled"]=@NO;
+            if(css){NSMutableDictionary *styles=[record[@"styles"] mutableCopy];styles[file]=[bytes base64EncodedStringWithOptions:0];updated[@"styles"]=styles;}
+            else{updated[@"source"]=source;updated[@"automatic"]=@NO;[updated removeObjectForKey:@"automaticEligible"];}
+            target[index]=updated;
+            if(![o saveLibrary]){target[index]=record;failure=[o label:@"Không lưu được file." en:@"Could not save file."];}
+            else{
+                [o.scriptLogs removeObjectForKey:record[@"id"]];
+                [page.navigationController dismissViewControllerAnimated:YES completion:nil];
+                [o notice:[o label:@"Đã lưu; tiện ích đã tắt. Tải lại trang và bật lại sau khi kiểm tra." en:@"Saved and disabled. Reload and review before enabling again."]];
+                return;
+            }
+        }
+        UIAlertController *alert=[UIAlertController alertControllerWithTitle:failure message:nil preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];[page presentViewController:alert animated:YES completion:nil];
+    }] menu:nil];
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:editor];nav.modalPresentationStyle=UIModalPresentationFormSheet;nav.modalInPresentation=YES;
+    [self presentBrowserModal:nav];
+}
 - (void)showScriptTools {
     UIAlertController *menu=[UIAlertController alertControllerWithTitle:@"Userscript"
         message:[NSString stringWithFormat:@"%@ %lu/12",[self label:@"Thư viện" en:@"Library"],(unsigned long)self.scriptLibrary.count] preferredStyle:UIAlertControllerStyleActionSheet];
@@ -1322,7 +1432,8 @@ static NSDictionary *TDMetadata(NSString *source) {
     [self showSubmenu:menu];
 }
 - (void)showScriptRecord:(NSDictionary *)record {
-    if(![self.scriptLibrary containsObject:record]||self.scriptInFlight)return;
+    if(![self.scriptLibrary containsObject:record])return;
+    if(self.scriptInFlight){[self notice:[self label:@"Hãy dừng script đang chạy trước khi sửa." en:@"Stop the running script before editing."]];return;}
     NSDictionary *metadata=TDMetadata(record[@"source"]);
     NSString *detail=[NSString stringWithFormat:@"%@ · %@\n%@",
         metadata[@"version"]?:@"—",record[@"origin"],[record[@"automatic"] boolValue]?[self label:@"Tự chạy sau khi tải trang." en:@"Automatic run after page load."]:[self label:@"Chạy thủ công, không tự cấp quyền từ metadata." en:@"Manual execution; metadata does not grant access."]];
@@ -1380,6 +1491,9 @@ static NSDictionary *TDMetadata(NSString *source) {
             [o presentBrowserModal:reader];
         }];
     }]];
+    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Chỉnh sửa file JavaScript" en:@"Edit JavaScript file"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        (void)a;[weakSelf afterSheet:^{[weakSelf editImportedRecord:record file:nil];}];
+    }]];
     NSArray *logs=self.scriptLogs[record[@"id"]];
     if(logs.count)[menu addAction:[UIAlertAction actionWithTitle:[self label:@"Nhật ký lần chạy" en:@"Last run log"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
         [weakSelf afterSheet:^{
@@ -1436,6 +1550,9 @@ static NSDictionary *TDMetadata(NSString *source) {
     }];
     toggle.enabled=active||(!self.extensionContext&&!self.extensionLoading&&self.extensionController&&[record[@"origin"] isEqualToString:TDOrigin(self.web.URL)]);
     [menu addAction:toggle];
+    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Quản lý / chỉnh sửa file CSS" en:@"Manage / edit CSS files"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        (void)a;[weakSelf afterSheet:^{[weakSelf showImportedFiles:record];}];
+    }]];
     UIAlertAction *remove=[UIAlertAction actionWithTitle:[self label:@"Gỡ extension" en:@"Remove extension"] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){
         TDPrivateBrowser *o=weakSelf;if(!o)return;
         if(active&&![o removeExtension])return;
@@ -1578,7 +1695,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
         [self notice:[self label:@"Script yêu cầu tài nguyên/quyền mạng chưa hỗ trợ." en:@"Script requests unsupported resources/network privileges."]];return;
     }
     __weak typeof(self) weakSelf=self;
-        o.scriptInFlight=YES;NSUInteger token=++o.scriptRunToken;
+        o.scriptInFlight=YES;o.executingScriptWeb=tab;NSUInteger token=++o.scriptRunToken;
         NSDictionary *stored=[record[@"values"] isKindOfClass:NSDictionary.class]?record[@"values"]:@{};
         NSData *storedJSON=[NSJSONSerialization dataWithJSONObject:stored options:0 error:NULL];
         if(!storedJSON||storedJSON.length>32768)stored=@{};
@@ -1593,7 +1710,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
             inFrame:nil inContentWorld:[WKContentWorld worldWithName:world] completionHandler:^(id result,NSError *error){
                 TDPrivateBrowser *owner=weakSelf;
                 if(!owner||owner.closed||owner.scriptRunToken!=token)return;
-                owner.scriptInFlight=NO;
+                owner.scriptInFlight=NO;owner.executingScriptWeb=nil;
                 if(!owner.regionVisible||owner.foregroundInactive||owner.web!=tab||owner.documentEpoch!=epoch||![origin isEqualToString:TDOrigin(tab.URL)]||![owner.scriptLibrary containsObject:record])return;
                 NSData *data=[result isKindOfClass:NSString.class]?[result dataUsingEncoding:NSUTF8StringEncoding]:nil;
                 id value=data.length<=65536&&data?[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]:nil;
@@ -2175,7 +2292,8 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     // FIX: A slow navigation must not overwrite an address the user is typing.
     if(web==self.web&&!self.address.isFirstResponder)self.address.text=web.URL.absoluteString;
     [self refreshTabs];[self refreshStatus];
-    if(web==self.web)[self queueAutomaticScriptsForWeb:web];
+    if([self.suppressAutomaticOnce containsObject:web])[self.suppressAutomaticOnce removeObject:web];
+    else if(web==self.web)[self queueAutomaticScriptsForWeb:web];
     // Capture previews only on tab switching or opening the overview, not on every navigation.
 }
 - (void)webView:(WKWebView *)web didFailProvisionalNavigation:(WKNavigation *)nav withError:(NSError *)error {
@@ -2194,6 +2312,8 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 }
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)web {
     if(web==self.web)[self cancelPageDialog];
+    [self.pausedRecipes removeObjectForKey:web];
+    if(web==self.executingScriptWeb){self.scriptRunToken++;self.scriptInFlight=NO;self.executingScriptWeb=nil;self.autoScriptQueue=nil;}
     if(web==self.recipeWeb)[self finish:[self label:@"Trang đã dừng; hãy tải lại" en:@"Page stopped; reload to continue"]];
     else if(web==self.web&&!self.running&&!self.paused){self.lastTaskStatus=[self label:@"Trang đã dừng; hãy tải lại" en:@"Page stopped; reload to continue"];[self refreshStatus];}
 }
