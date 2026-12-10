@@ -9,13 +9,6 @@ typedef NS_ENUM(NSUInteger, TDTabSyncAction) {
 @interface TDTabSync : NSObject
 @property(nonatomic,weak,readonly) WKWebView *leader;
 @property(nonatomic,readonly,getter=isActive) BOOL active;
-@property(nonatomic,assign) BOOL navigationEnabled;
-@property(nonatomic,assign) BOOL scrollEnabled;
-@property(nonatomic,assign) BOOL linksEnabled;
-@property(nonatomic,assign) BOOL controlsEnabled;
-@property(nonatomic,assign) BOOL accountActionsEnabled;
-// Receives an account-navigation proposal; never executes without native approval.
-@property(nonatomic,copy) void (^accountActionProposal)(NSString *kind, NSUInteger count, void (^approve)(void));
 @property(nonatomic,readonly) NSUInteger targetCount;
 @property(nonatomic,readonly) NSArray<WKWebView *> *selectedTabs;
 - (void)setLeaderTab:(WKWebView *)tab;
@@ -33,7 +26,4 @@ typedef NS_ENUM(NSUInteger, TDTabSyncAction) {
 // Called only for an active foreground leader, after load or explicit start.
 - (void)pollControlsFrom:(WKWebView *)source;
 - (void)invalidateControlCapture;
-- (void)installAccountActionHandler:(WKUserContentController *)controller;
-- (void)armAccountActionsFrom:(WKWebView *)source;
-- (void)invalidateAccountActionArm;
 @end
