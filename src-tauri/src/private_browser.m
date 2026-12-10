@@ -729,7 +729,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 }
 - (NSDictionary *)selectedRecipe {
     NSDictionary *recipe=[self recipeForID:[self.tabRecipes objectForKey:self.web]];
-    return [recipe[@"origin"] isEqualToString:TDOrigin(self.web.URL)]?recipe:nil;
+    return self.web&&[recipe[@"origin"] isEqualToString:TDOrigin(self.web.URL)]?recipe:nil;
 }
 - (void)refreshRecipeLibrary:(TDBrowserList *)list {
     NSString *origin=TDOrigin(self.web.URL);
@@ -737,7 +737,10 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     list.title=[NSString stringWithFormat:@"%@ · %lu",[self label:@"Kịch bản tab" en:@"Tab recipes"],(unsigned long)(index==NSNotFound?0:index+1)];
     NSMutableArray *rows=[NSMutableArray arrayWithArray:@[
         @{@"title":self.web.URL.host?:[self label:@"Chưa mở website" en:@"No website"],@"detail":origin,@"disabled":@YES},
-        @{@"title":[self label:@"Tạo kịch bản mới" en:@"New recipe"],@"disabled":@(!origin.length||self.recipeLibrary.count>=50||!self.libraryURL)}
+        @{@"title":[self label:@"Tạo kịch bản mới" en:@"New recipe"],@"disabled":@(!origin.length||self.recipeLibrary.count>=50||!self.libraryURL)},
+        @{@"title":[self label:@"Chạy kịch bản đã gán" en:@"Run assigned recipe"],@"detail":[self selectedRecipe][@"name"]?:@"—",@"disabled":@(![self selectedRecipe]||self.scriptInFlight||self.web.loading)},
+        @{@"title":[self label:@"Tiếp tục tác vụ tab này" en:@"Resume this tab"],@"disabled":@(!(self.paused&&self.recipeWeb==self.web)&&![self.pausedRecipes objectForKey:self.web])},
+        @{@"title":[self label:@"Dừng tác vụ tab này" en:@"Stop this tab"],@"destructive":@YES,@"disabled":@(!(self.recipeWeb==self.web&&(self.running||self.paused))&&![self.pausedRecipes objectForKey:self.web])}
     ]];
     for(NSDictionary *record in self.recipeLibrary){
         BOOL selected=[record[@"id"] isEqual:[self.tabRecipes objectForKey:self.web]];
@@ -757,7 +760,11 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
         TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;
         if(!o||!page||o.closed||o.foregroundInactive||o.web!=tab)return;
         if(index==1&&TDOrigin(tab.URL).length&&o.recipeLibrary.count<50)[o editRecipe:nil from:page];
-        else if(index>=2&&index-2<o.recipeLibrary.count)[o showRecipeRecord:o.recipeLibrary[index-2] from:page];
+        else if(index==2&&[o selectedRecipe]){
+            [o discardTabRecipe];[page.navigationController dismissViewControllerAnimated:YES completion:^{if(o.web==tab)[o startRecipe];}];
+        }else if(index==3){[page.navigationController dismissViewControllerAnimated:YES completion:^{if(o.web==tab)[o resumeTabRecipe];}];}
+        else if(index==4){[o discardTabRecipe];[o refreshRecipeLibrary:page];}
+        else if(index>=5&&index-5<o.recipeLibrary.count)[o showRecipeRecord:o.recipeLibrary[index-5] from:page];
     };
     [self refreshRecipeLibrary:list];
     UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
@@ -775,7 +782,10 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     UIAlertAction *run=[UIAlertAction actionWithTitle:[self label:@"Chạy trên tab này" en:@"Run on this tab"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
         (void)a;TDPrivateBrowser *o=weakSelf;if(!o||o.closed||o.foregroundInactive||o.web!=tab||![record[@"origin"] isEqualToString:TDOrigin(tab.URL)]||![o.recipeLibrary containsObject:record])return;
         [o discardTabRecipe];[o.tabRecipes setObject:record[@"id"] forKey:tab];[o saveTabSession];
-        [weakList.navigationController dismissViewControllerAnimated:YES completion:^{if(o.web==tab)[o startRecipe];}];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,350*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+            if(o.closed||o.foregroundInactive||o.web!=tab)return;
+            [weakList.navigationController dismissViewControllerAnimated:YES completion:^{if(o.web==tab)[o startRecipe];}];
+        });
     }];
     run.enabled=same&&!self.scriptInFlight&&!tab.loading;[menu addAction:run];
     [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Chỉnh sửa" en:@"Edit"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
@@ -871,6 +881,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self.pausedRecipes removeObjectForKey:self.web];
 }
 - (void)resumeTabRecipe {
+    if(self.closed||!self.regionVisible||self.foregroundInactive||[self activeBrowserModal])return;
     if(self.paused&&self.web==self.recipeWeb){[self resumeRecipe];return;}
     NSDictionary *checkpoint=[self.pausedRecipes objectForKey:self.web];
     if(!checkpoint||self.running||self.paused||self.scriptInFlight||self.web.loading||self.closed||!self.regionVisible||self.foregroundInactive||
@@ -1119,7 +1130,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
         [self stopRecipe];[self cancelPageDialog];self.documentEpoch++;self.scriptRunToken++;self.scriptInFlight=NO;
         [self hideTabOverview];
         for(WKWebView *tab in self.tabs){tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab stopLoading];[tab removeFromSuperview];}
-        [self.tabs removeAllObjects];self.web=nil;self.address.text=@"";
+        [self.tabs removeAllObjects];[self.tabRecipes removeAllObjects];[self.pausedRecipes removeAllObjects];self.executingScriptWeb=nil;self.web=nil;self.address.text=@"";
         [self.restorableURLs removeAllObjects];[self.deferredURLs removeAllObjects];[self.pendingGetURLs removeAllObjects];[self.failedPageURLs removeAllObjects];[self.tabPreviews removeAllObjects];
         if(self.tabSessionURL)[NSFileManager.defaultManager removeItemAtURL:self.tabSessionURL error:NULL];
     }
@@ -1385,8 +1396,8 @@ static NSDictionary *TDMetadata(NSString *source) {
     [editor.view addSubview:code];UILayoutGuide *safe=editor.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[[code.topAnchor constraintEqualToAnchor:safe.topAnchor],[code.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:8],[code.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-8],[code.bottomAnchor constraintEqualToAnchor:editor.view.keyboardLayoutGuide.topAnchor]]];
     __weak typeof(self) weakSelf=self;__weak UIViewController *weakEditor=editor;__weak UITextView *weakCode=code;
-    editor.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithSystemItem:UIBarButtonSystemItemCancel primaryAction:[UIAction actionWithHandler:^(UIAction *a){(void)a;[weakEditor.navigationController dismissViewControllerAnimated:YES completion:nil];}] menu:nil];
-    editor.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:[self label:@"Lưu" en:@"Save"] primaryAction:[UIAction actionWithHandler:^(UIAction *a){
+    editor.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemCancel primaryAction:[UIAction actionWithHandler:^(UIAction *a){(void)a;[weakEditor.navigationController dismissViewControllerAnimated:YES completion:nil];}] menu:nil];
+    editor.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithPrimaryAction:[UIAction actionWithTitle:[self label:@"Lưu" en:@"Save"] image:nil identifier:nil handler:^(UIAction *a){
         (void)a;TDPrivateBrowser *o=weakSelf;UIViewController *page=weakEditor;
         if(!o||!page||o.closed||o.foregroundInactive||o.scriptInFlight||o.extensionLoading)return;
         NSMutableArray *target=css?o.extensionLibrary:o.scriptLibrary;NSUInteger index=[target indexOfObject:record];
@@ -2266,6 +2277,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(action.targetFrame&&!action.targetFrame.isMainFrame&&
         [@[@"about:blank",@"about:srcdoc"] containsObject:url.absoluteString])allowed=YES;
     if(web==self.recipeWeb&&(action.targetFrame.isMainFrame||!action.targetFrame)){[self stopRecipe];}
+    if(action.targetFrame.isMainFrame)[self.pausedRecipes removeObjectForKey:web];
     if(allowed&&action.targetFrame.isMainFrame){
         [self.failedPageURLs removeObjectForKey:web];
         if([action.request.HTTPMethod isEqualToString:@"GET"])[self.pendingGetURLs setObject:url forKey:web];
