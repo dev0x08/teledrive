@@ -1248,7 +1248,8 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     NSDictionary *meta=TDMetadata(record[@"source"]);
     // Automatic execution is limited to reviewed scripts with a single exact-origin scope.
     // Path exclusions, broader includes and early injection are not silently ignored.
-    if([record[@"extensionManifest"] count]||[meta[@"include"] count]||[meta[@"exclude"] count]||[meta[@"exclude-match"] count]||
+    if([record[@"extensionManifest"] count])return [record[@"automaticEligible"] isEqual:@YES]&&TDHTTPS(record[@"origin"])!=nil;
+    if([meta[@"include"] count]||[meta[@"exclude"] count]||[meta[@"exclude-match"] count]||
        [meta[@"require"] count]||[meta[@"resource"] count]||[meta[@"connect"] count])return NO;
     NSString *timing=meta[@"run-at"];
     if(timing.length&&![@[@"document-end",@"document-idle"] containsObject:timing])return NO;
@@ -1479,14 +1480,18 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
         [source appendFormat:@"\n/* file: %@ */\n%@\n;\n",file,part];
     }
     if([source lengthOfBytesUsingEncoding:NSUTF8StringEncoding]>262144)return NO;
-    NSDictionary *record=@{@"id":NSUUID.UUID.UUIDString,@"name":name,@"source":[source copy],@"origin":origin,@"enabled":@NO,@"extensionManifest":@{@"name":name,@"manifest_version":manifest[@"manifest_version"],@"version":[manifest[@"version"] isKindOfClass:NSString.class]?manifest[@"version"]:@"0"}};
+    // Imported content-JS packages have already passed exact-host/no-background validation.
+    // Early document-start packages remain manual-only, not silently re-timed.
+    id timing=row[@"run_at"];
+    BOOL automaticEligible=!timing||[@[@"document_end",@"document_idle"] containsObject:timing];
+    NSDictionary *record=@{@"id":NSUUID.UUID.UUIDString,@"name":name,@"source":[source copy],@"origin":origin,@"enabled":@NO,@"automaticEligible":@(automaticEligible),@"extensionManifest":@{@"name":name,@"manifest_version":manifest[@"manifest_version"],@"version":[manifest[@"version"] isKindOfClass:NSString.class]?manifest[@"version"]:@"0"}};
     // File picker dismissal can still be in progress. Present review only after it ends.
     __weak typeof(self) weakSelf=self;
     [self afterSheet:^{
         TDPrivateBrowser *o=weakSelf;
         if(!o||o.closed||![origin isEqualToString:TDOrigin(o.web.URL)]||o.scriptLibrary.count>=12)return;
         UIAlertController *alert=[UIAlertController alertControllerWithTitle:[o label:@"Nhập dưới dạng Userscript?" en:@"Import as Userscript?"]
-            message:[NSString stringWithFormat:@"%@\n%@\n%@",name,origin,[o label:@"Không phải Extension đầy đủ. Chỉ chạy thủ công với chrome.storage.local và runtime.getManifest giới hạn. Không chạy nền hay tự chèn mã." en:@"Not a full extension. Manual execution with limited chrome.storage.local and runtime.getManifest. No background or automatic injection."]] preferredStyle:UIAlertControllerStyleAlert];
+            message:[NSString stringWithFormat:@"%@\n%@\n%@",name,origin,[o label:@"Không phải Extension đầy đủ. Hỗ trợ chrome.storage.local và runtime.getManifest giới hạn. Có thể bật tự chạy sau khi tải trang với gói tương thích; không chạy nền." en:@"Not a full extension. Limited chrome.storage.local and runtime.getManifest. Compatible packages may opt in to run after page load; no background execution."]] preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:[o label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
         [alert addAction:[UIAlertAction actionWithTitle:[o label:@"Lưu để xem" en:@"Save for review"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
             TDPrivateBrowser *owner=weakSelf;if(!owner||owner.closed||owner.scriptLibrary.count>=12||![origin isEqualToString:TDOrigin(owner.web.URL)])return;
@@ -1600,7 +1605,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(self.closed)return;
     [self saveTabSession];
     [self.address resignFirstResponder];[self hideAddressSuggestions];
-    self.closed=YES;[self cancelPageDialog];self.scriptInFlight=NO;self.scriptRunToken++;[self stopRecipe];
+    self.closed=YES;self.autoScriptQueue=nil;[self cancelPageDialog];self.scriptInFlight=NO;self.scriptRunToken++;[self stopRecipe];
     self.toolsPopup=nil;self.importPicker.delegate=nil;self.importPicker=nil;
     [self removeExtension];self.scriptID=nil;self.scriptSource=nil;self.scriptOrigin=nil;self.scriptName=nil;[self.scriptLogs removeAllObjects];
     for(WKWebView *tab in self.tabs){[tab stopLoading];tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab removeFromSuperview];}
