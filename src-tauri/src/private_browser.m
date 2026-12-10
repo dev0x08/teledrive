@@ -1078,6 +1078,22 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(failedURL)[self.web loadRequest:[NSURLRequest requestWithURL:failedURL]];
     else [self.web reload];
 }
+- (void)textFieldDidBeginEditing:(UITextField *)field {
+    if(field!=self.address||!field.text.length)return;
+    // Select the full URL on focus, after UIKit finishes positioning the caret
+    // for the initial tap. Subsequent taps can still move the caret normally.
+    NSString *original=[field.text copy];
+    __weak typeof(self) weakSelf=self;
+    __weak UITextField *weakField=field;
+    dispatch_async(dispatch_get_main_queue(),^{
+        TDPrivateBrowser *owner=weakSelf;UITextField *address=weakField;
+        if(!owner||owner.closed||!owner.regionVisible||owner.foregroundInactive||
+           !address||address!=owner.address||!address.isFirstResponder||
+           ![address.text isEqualToString:original])return;
+        address.selectedTextRange=[address textRangeFromPosition:address.beginningOfDocument
+                                                    toPosition:address.endOfDocument];
+    });
+}
 - (BOOL)textFieldShouldReturn:(UITextField *)field {
     NSURL *url=TDAddress(field.text?:@"");if(!url){[self notice:[self label:@"Địa chỉ không hợp lệ hoặc không phải HTTPS" en:@"Invalid address or not HTTPS"]];return NO;}
     [self hideTabOverview];
