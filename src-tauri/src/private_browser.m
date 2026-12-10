@@ -91,6 +91,13 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,strong) UIButton *addTabButton;
 @property(nonatomic,strong) NSMutableArray<WKWebView *> *tabs;
 @property(nonatomic,strong) WKWebsiteDataStore *dataStore;
+@property(nonatomic,strong) NSURL *tabSessionURL;
+@property(nonatomic,strong) NSMapTable<WKWebView *,NSURL *> *restorableURLs;
+@property(nonatomic,strong) NSMapTable<WKWebView *,NSURL *> *deferredURLs;
+@property(nonatomic,assign) BOOL restoringTabs;
+- (void)restoreTabSession;
+- (void)saveTabSession;
+- (WKWebViewConfiguration *)newTabConfiguration;
 @property(nonatomic,strong) WKProcessPool *processPool;
 @property(nonatomic,strong) UIDocumentPickerViewController *importPicker;
 @property(nonatomic,copy) NSString *importKind;
@@ -167,7 +174,22 @@ static TDPrivateBrowser *currentBrowser;
     self.tabPreviews=[NSMapTable weakToStrongObjectsMapTable];
     self.failedPageURLs=[NSMapTable weakToStrongObjectsMapTable];
     self.pendingGetURLs=[NSMapTable weakToStrongObjectsMapTable];
-    self.dataStore=WKWebsiteDataStore.nonPersistentDataStore;
+    self.restorableURLs=[NSMapTable weakToStrongObjectsMapTable];
+    self.deferredURLs=[NSMapTable weakToStrongObjectsMapTable];
+    // Account-specific persistent WebKit profile, never the Tauri/default store.
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 170000
+    if(@available(iOS 17.0,*)){
+        NSString *scope=self.accountScope;
+        NSString *uuidText=[NSString stringWithFormat:@"%@-%@-%@-%@-%@",
+            [scope substringWithRange:NSMakeRange(0,8)],[scope substringWithRange:NSMakeRange(8,4)],
+            [scope substringWithRange:NSMakeRange(12,4)],[scope substringWithRange:NSMakeRange(16,4)],
+            [scope substringWithRange:NSMakeRange(20,12)]];
+        NSUUID *identifier=[[NSUUID alloc] initWithUUIDString:uuidText];
+        if(identifier)self.dataStore=[WKWebsiteDataStore dataStoreForIdentifier:identifier];
+    }
+#endif
+    // Older iOS cannot isolate multiple persistent profiles; do not share default cookies.
+    if(!self.dataStore)self.dataStore=WKWebsiteDataStore.nonPersistentDataStore;
     self.processPool=[WKProcessPool new];
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
     if(@available(iOS 18.4,*)){
@@ -233,7 +255,7 @@ static TDPrivateBrowser *currentBrowser;
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(applicationResigned:) name:UIApplicationWillResignActiveNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(applicationBecameActive:) name:UIApplicationDidBecomeActiveNotification object:nil];
     [self updateLanguage:self.vi];
-    [self createTab:self.initialURL];
+    [self restoreTabSession];
 }
 - (void)attachToHost:(UIViewController *)host {
     self.embeddedHost=host;self.hostWeb=TDHostWeb(host.view);
@@ -259,6 +281,7 @@ static TDPrivateBrowser *currentBrowser;
 - (void)hideRegion {
     if(self.closed)return;
     if(self.regionVisible){
+        [self saveTabSession];
         [self cancelPageDialog];
         self.documentEpoch++;
         if(self.running||self.paused)[self stopRecipe];
@@ -372,11 +395,11 @@ static TDPrivateBrowser *currentBrowser;
             [preview setImage:image?[image imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal]:[UIImage systemImageNamed:@"globe"] forState:UIControlStateNormal];
             preview.imageView.contentMode=UIViewContentModeScaleAspectFit;preview.clipsToBounds=YES;
             [preview.heightAnchor constraintEqualToConstant:150].active=YES;
-            preview.accessibilityLabel=tab.title?:tab.URL.host?:[self label:@"Tab mới" en:@"New tab"];
+            preview.accessibilityLabel=tab.title?:tab.URL.host?:[self.deferredURLs objectForKey:tab].host?:[self label:@"Tab mới" en:@"New tab"];
             [preview addAction:[UIAction actionWithHandler:^(UIAction *action){
                 TDPrivateBrowser *owner=weakSelf;if([owner.tabs containsObject:tab])[owner showTab:tab];
             }] forControlEvents:UIControlEventTouchUpInside];
-            UILabel *label=[UILabel new];label.text=tab.title.length?tab.title:(tab.URL.host?:[self label:@"Tab mới" en:@"New tab"]);
+            UILabel *label=[UILabel new];label.text=tab.title.length?tab.title:(tab.URL.host?:[self.deferredURLs objectForKey:tab].host?:[self label:@"Tab mới" en:@"New tab"]);
             label.font=[UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];label.lineBreakMode=NSLineBreakByTruncatingTail;
             [label setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
             UIButton *close=[UIButton buttonWithType:UIButtonTypeSystem];[close setImage:[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
@@ -422,11 +445,13 @@ static TDPrivateBrowser *currentBrowser;
     }
     self.web=tab;
     for(WKWebView *view in self.tabs)view.hidden=view!=tab;
-    self.address.text=tab.URL.absoluteString?:@"";
+    NSURL *deferred=[self.deferredURLs objectForKey:tab];
+    self.address.text=(deferred?:tab.URL).absoluteString?:@"";
     [self refreshTabs];[self refreshStatus];
+    if(deferred){[self.deferredURLs removeObjectForKey:tab];[tab loadRequest:[NSURLRequest requestWithURL:deferred]];}
+    [self saveTabSession];
 }
-- (void)createTab:(NSURL *)url {
-    if(self.closed||self.foregroundInactive||self.tabs.count>=TDMaxTabs)return;
+- (WKWebViewConfiguration *)newTabConfiguration {
     WKWebViewConfiguration *config=[WKWebViewConfiguration new];
     config.websiteDataStore=self.dataStore;
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
@@ -436,7 +461,11 @@ static TDPrivateBrowser *currentBrowser;
     config.userContentController=[WKUserContentController new];
     config.preferences.javaScriptCanOpenWindowsAutomatically=NO;
     config.defaultWebpagePreferences.allowsContentJavaScript=YES;
-    WKWebView *tab=[self attachTabWithConfiguration:config];
+    return config;
+}
+- (void)createTab:(NSURL *)url {
+    if(self.closed||self.foregroundInactive||self.tabs.count>=TDMaxTabs)return;
+    WKWebView *tab=[self attachTabWithConfiguration:[self newTabConfiguration]];
     if(!tab)return;
     if(url)[tab loadRequest:[NSURLRequest requestWithURL:url]];
     else [self.address becomeFirstResponder];
@@ -456,7 +485,7 @@ static TDPrivateBrowser *currentBrowser;
         [tab.topAnchor constraintEqualToAnchor:self.webContainer.topAnchor],
         [tab.bottomAnchor constraintEqualToAnchor:self.webContainer.bottomAnchor]
     ]];
-    [self showTab:tab];return tab;
+    if(!self.restoringTabs)[self showTab:tab];return tab;
 }
 - (void)addTab {[self createTab:nil];}
 - (void)closeTab {[self closeSpecificTab:self.web];}
@@ -471,9 +500,11 @@ static TDPrivateBrowser *currentBrowser;
     [self.tabPreviews removeObjectForKey:tab];
     [self.failedPageURLs removeObjectForKey:tab];
     [self.pendingGetURLs removeObjectForKey:tab];
+    [self.restorableURLs removeObjectForKey:tab];[self.deferredURLs removeObjectForKey:tab];
     [self.tabs removeObjectAtIndex:index];
     if(wasActive){self.web=nil;[self showTab:self.tabs[MIN(index,self.tabs.count-1)]];if(overview)[self showTabOverview];}
     else [self refreshTabs];
+    [self saveTabSession];
 }
 - (void)showTools {
     if(self.closed||[self activeBrowserModal])return;
@@ -546,6 +577,56 @@ static NSDictionary *TDMetadata(NSString *source) {
         }
     }
     return result;
+}
+// Persist only tab URLs, not page bodies, form submissions or exported cookies.
+- (void)restoreTabSession {
+    NSURL *root=[NSFileManager.defaultManager URLForDirectory:NSApplicationSupportDirectory inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:NULL];
+    NSURL *dir=[root URLByAppendingPathComponent:@"TeleDriveBrowserSessions" isDirectory:YES];
+    NSDictionary *state=nil;
+    if(dir&&[NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:YES
+         attributes:@{NSFileProtectionKey:NSFileProtectionComplete} error:NULL]){
+        [dir setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:NULL];
+        self.tabSessionURL=[dir URLByAppendingPathComponent:[self.accountScope stringByAppendingString:@".json"]];
+        if([NSFileManager.defaultManager fileExistsAtPath:self.tabSessionURL.path]){
+            NSNumber *size=nil;
+            if([self.tabSessionURL getResourceValue:&size forKey:NSURLFileSizeKey error:NULL]&&size.unsignedLongLongValue<=131072){
+                NSData *data=[NSData dataWithContentsOfURL:self.tabSessionURL options:0 error:NULL];
+                id object=data?[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]:nil;
+                if([object isKindOfClass:NSDictionary.class])state=object;
+            }
+            // Never overwrite an unreadable protected file.
+            if(!state)self.tabSessionURL=nil;
+        }
+    }
+    NSArray *rows=[state[@"tabs"] isKindOfClass:NSArray.class]?state[@"tabs"]:nil;
+    if(!rows.count||rows.count>TDMaxTabs){[self createTab:self.initialURL];return;}
+    self.restoringTabs=YES;
+    for(id row in rows){
+        WKWebView *tab=[self attachTabWithConfiguration:[self newTabConfiguration]];
+        if(!tab)break;
+        NSURL *url=[row isKindOfClass:NSString.class]&&[row length]<=8192?TDHTTPS(row):nil;
+        if(url){[self.restorableURLs setObject:url forKey:tab];[self.deferredURLs setObject:url forKey:tab];}
+    }
+    self.restoringTabs=NO;
+    if(!self.tabs.count){[self createTab:self.initialURL];return;}
+    NSUInteger selected=[state[@"selected"] isKindOfClass:NSNumber.class]?[state[@"selected"] unsignedIntegerValue]:0;
+    [self showTab:self.tabs[MIN(selected,self.tabs.count-1)]];
+}
+- (void)saveTabSession {
+    if(self.restoringTabs||self.closed||!self.tabSessionURL||!self.tabs.count||!self.web)return;
+    NSUInteger selected=[self.tabs indexOfObjectIdenticalTo:self.web];
+    if(selected==NSNotFound)return;
+    NSMutableArray *rows=[NSMutableArray arrayWithCapacity:self.tabs.count];
+    for(WKWebView *tab in self.tabs){
+        NSURL *url=[self.restorableURLs objectForKey:tab];
+        NSString *raw=url.absoluteString;
+        [rows addObject:raw.length&&raw.length<=8192?(id)raw:NSNull.null];
+    }
+    NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"tabs":rows,@"selected":@(selected)} options:0 error:NULL];
+    if(data&&data.length<=131072){
+        NSData *existing=[NSData dataWithContentsOfURL:self.tabSessionURL options:0 error:NULL];
+        if(![data isEqualToData:existing])[data writeToURL:self.tabSessionURL options:NSDataWritingAtomic|NSDataWritingFileProtectionComplete error:NULL];
+    }
 }
 - (void)loadLibrary {
     self.scriptLibrary=[NSMutableArray array];self.extensionLibrary=[NSMutableArray array];
@@ -1014,6 +1095,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 - (void)applicationResigned:(NSNotification *)notification {
     (void)notification;
     if(self.closed)return;
+    [self saveTabSession];
     self.foregroundInactive=YES;
     [self cancelPageDialog];
     // Preserve the document and data store. Cancel recipe callbacks and prevent script result
@@ -1049,6 +1131,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 }
 - (void)closeBrowser {
     if(self.closed)return;
+    [self saveTabSession];
     self.closed=YES;[self cancelPageDialog];self.scriptInFlight=NO;self.scriptRunToken++;[self stopRecipe];
     self.toolsPopup=nil;self.importPicker.delegate=nil;self.importPicker=nil;
     [self removeExtension];self.scriptID=nil;self.scriptSource=nil;self.scriptOrigin=nil;self.scriptName=nil;[self.scriptLogs removeAllObjects];
@@ -1209,7 +1292,13 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 }
 - (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)nav {
     [self.failedPageURLs removeObjectForKey:web];
+    // Only restore a successfully completed GET; never replay a POST body.
+    if([self.pendingGetURLs objectForKey:web]){
+        NSURL *url=TDHTTPS(web.URL.absoluteString?:@"");
+        if(url)[self.restorableURLs setObject:url forKey:web];
+    }
     [self.pendingGetURLs removeObjectForKey:web];
+    [self saveTabSession];
     // FIX: A slow navigation must not overwrite an address the user is typing.
     if(web==self.web&&!self.address.isFirstResponder)self.address.text=web.URL.absoluteString;
     [self refreshTabs];[self refreshStatus];
