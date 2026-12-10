@@ -13,6 +13,7 @@ typedef NS_ENUM(NSUInteger, TDTabSyncAction) {
 @property(nonatomic,assign) BOOL scrollEnabled;
 @property(nonatomic,assign) BOOL linksEnabled;
 @property(nonatomic,readonly) NSUInteger targetCount;
+@property(nonatomic,readonly) NSArray<WKWebView *> *selectedTabs;
 - (void)setLeaderTab:(WKWebView *)tab;
 - (BOOL)containsTarget:(WKWebView *)tab;
 - (void)toggleTarget:(WKWebView *)tab;
