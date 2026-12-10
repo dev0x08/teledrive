@@ -1,5 +1,4 @@
 #import "browser_tab_sync.h"
-#import <QuartzCore/QuartzCore.h>
 
 static BOOL TDGroupURL(NSURL *url) {
     NSURLComponents *c=url?[NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO]:nil;
@@ -26,6 +25,7 @@ static BOOL TDSameOrigin(NSURL *a,NSURL *b) {
     return self;
 }
 - (NSUInteger)targetCount {return self.targets.allObjects.count;}
+- (NSArray<WKWebView *> *)selectedTabs {return self.targets.allObjects;}
 - (void)setLeaderTab:(WKWebView *)tab {
     [self pause];self.leader=tab;if(tab)[self.targets removeObject:tab];
 }
@@ -54,7 +54,7 @@ static BOOL TDSameOrigin(NSURL *a,NSURL *b) {
     WKBackForwardListItem *item=tab.backForwardList.currentItem;
     if(!item||!TDGroupURL(item.URL))return;
     NSHashTable *items=[self.getItems objectForKey:tab];
-    if(!items){items=[NSHashTable weakObjectsHashTable];[self.getItems setObject:items forKey:tab];}
+    if(!items){items=[NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory|NSPointerFunctionsObjectPointerPersonality];[self.getItems setObject:items forKey:tab];}
     [items addObject:item];
 }
 - (BOOL)canMirror:(WKWebView *)source {
@@ -89,7 +89,7 @@ static BOOL TDSameOrigin(NSURL *a,NSURL *b) {
 }
 - (void)mirrorScrollFrom:(WKWebView *)source {
     if(![self canMirror:source]||!self.scrollEnabled||source.loading||!TDGroupURL(source.URL))return;
-    CFTimeInterval now=CACurrentMediaTime();if(now-self.lastScroll<0.045)return;self.lastScroll=now;
+    CFTimeInterval now=NSProcessInfo.processInfo.systemUptime;if(now-self.lastScroll<0.045)return;self.lastScroll=now;
     UIScrollView *s=source.scrollView;
     CGFloat top=s.adjustedContentInset.top,bottom=s.adjustedContentInset.bottom;
     CGFloat span=MAX(0,s.contentSize.height-s.bounds.size.height+top+bottom);
