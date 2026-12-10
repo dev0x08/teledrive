@@ -375,7 +375,7 @@ static NSDictionary *TDMetadata(NSString *source) {
     [self showSubmenu:menu];
 }
 - (void)showScriptRecord:(NSDictionary *)record {
-    if(![self.scriptLibrary containsObject:record])return;
+    if(![self.scriptLibrary containsObject:record]||self.scriptInFlight)return;
     NSDictionary *metadata=TDMetadata(record[@"source"]);
     NSString *detail=[NSString stringWithFormat:@"%@ · %@\n%@",
         metadata[@"version"]?:@"—",record[@"origin"],[self label:@"Chạy thủ công, không tự cấp quyền từ metadata." en:@"Manual execution; metadata does not grant access."]];
@@ -529,6 +529,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     NSDictionary *record=nil;
     for(NSDictionary *item in self.scriptLibrary)if([item[@"id"] isEqual:self.scriptID]){record=item;break;}
     if(!record||![record[@"enabled"] boolValue]||![record[@"source"] isEqual:self.scriptSource])return;
+    if(![[NSUUID alloc] initWithUUIDString:record[@"id"]])return;
     NSString *source=[self.scriptSource copy],*origin=[self.scriptOrigin copy];
     NSDictionary *meta=TDMetadata(source);
     NSArray *grants=meta[@"grant"]?:@[];
@@ -683,8 +684,11 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     id row=[rows firstObject];if(![row isKindOfClass:NSDictionary.class])return NO;
     id js=row[@"js"];if(![js isKindOfClass:NSArray.class]||[js count]<1||[js count]>5)return NO;
     // Only standalone content files with no browser permissions or background runtime.
-    NSSet *top=[NSSet setWithArray:@[@"manifest_version",@"name",@"version",@"description",@"content_scripts"]];
+    NSSet *top=[NSSet setWithArray:@[@"manifest_version",@"name",@"version",@"description",@"content_scripts",@"permissions"]];
     for(id key in [manifest allKeys])if(![top containsObject:key])return NO;
+    id permissions=manifest[@"permissions"];
+    if(permissions&&(![permissions isKindOfClass:NSArray.class]||
+        !([permissions count]==0||[permissions isEqual:@[@"storage"]])))return NO;
     for(id key in [row allKeys])if(![@[@"matches",@"js",@"run_at"] containsObject:key])return NO;
     if(![row[@"matches"] isEqual:@[match]]||self.scriptLibrary.count>=12)return NO;
     id name=manifest[@"name"];if(![name isKindOfClass:NSString.class]||[name length]<1||[name length]>80)return NO;
