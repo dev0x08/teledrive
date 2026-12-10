@@ -45,7 +45,8 @@ static BOOL TDSameOrigin(NSURL *a,NSURL *b) {
     self.active=self.leader!=nil&&self.targetCount>0&&(self.navigationEnabled||self.scrollEnabled||self.linksEnabled||self.controlsEnabled);
     self.lastScroll=0;self.controlsGeneration++;self.controlsBusy=NO;return self.active;
 }
-- (void)pause {self.active=NO;self.lastScroll=0;self.controlsGeneration++;self.controlsBusy=NO;}
+- (void)invalidateControlCapture {self.controlsGeneration++;self.controlsBusy=NO;}
+- (void)pause {self.active=NO;self.lastScroll=0;[self invalidateControlCapture];}
 - (void)reset {[self pause];self.leader=nil;[self.targets removeAllObjects];}
 - (void)removeTab:(WKWebView *)tab {
     if(!tab)return;
@@ -62,7 +63,7 @@ static BOOL TDSameOrigin(NSURL *a,NSURL *b) {
     [items addObject:item];
 }
 - (BOOL)canMirror:(WKWebView *)source {
-    return self.active&&source&&source==self.leader&&!source.hidden;
+    return self.active&&source&&source==self.leader&&!source.hidden&&UIApplication.sharedApplication.applicationState==UIApplicationStateActive;
 }
 - (NSUInteger)mirrorAction:(TDTabSyncAction)action source:(WKWebView *)source URL:(NSURL *)url {
     if(![self canMirror:source]||!self.navigationEnabled)return 0;
