@@ -407,6 +407,8 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     self.recipeButton=[self toolbarIcon:@"list.bullet.rectangle" fallback:@"list.bullet" action:@selector(showRecipeEditor) filled:YES];
     self.syncButton=[self button:@"" action:@selector(showTabSync)];
     [self.syncButton setImage:[UIImage systemImageNamed:@"rectangle.2.swap"]?:[UIImage systemImageNamed:@"square.on.square"] forState:UIControlStateNormal];
+    self.syncButton.layer.cornerRadius=12;self.syncButton.clipsToBounds=YES;
+    self.syncButton.accessibilityValue=[self label:@"Tắt" en:@"Off"];
     self.settingsButton=[self button:@"" action:@selector(showBrowserSettings)];
     [self.settingsButton setImage:[UIImage systemImageNamed:@"gearshape"] forState:UIControlStateNormal];
     UIButton *reloadButton=[self toolbarIcon:@"arrow.clockwise" fallback:@"arrow.clockwise" action:@selector(reload) filled:NO];
