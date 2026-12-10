@@ -2,7 +2,7 @@ import {useEffect,useState,useRef} from "react";
 import {useOutletContext} from "react-router-dom";
 import {useTranslation} from "react-i18next";
 import {invoke} from "@tauri-apps/api/core";
-import {Plus,Trash2,Check,ArrowUpDown,ArrowUp,ArrowDown,Clock,MousePointerClick,Puzzle} from "lucide-react";
+import {Plus,Trash2,Check,ArrowUpDown,ArrowUp,ArrowDown,Clock,MousePointerClick} from "lucide-react";
 import {Button} from "@/components/ui/button";
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from "@/components/ui/dialog";
 import {getPlatform} from "@/lib/platform";
@@ -29,6 +29,18 @@ export default function BrowserPage(){
   setApplied(browserDraft.applied);
   setToolsOpen(false);
  },[account,session,locked]);
+ // The native recipe button signals only the trusted TeleDrive host.
+ useEffect(()=>{
+  if(!supported||!account||locked)return;
+  const openRecipe=()=>{
+   const auth=useAuthStore.getState();
+   if(!document.hidden&&!browserCovered&&auth.isAuthenticated&&auth.phoneNumber===account&&auth.sessionString===session&&!useAppLockStore.getState().isLocked){
+    setToolsOpen(true);
+   }
+  };
+  window.addEventListener("teledrive:open-browser-recipe",openRecipe);
+  return()=>window.removeEventListener("teledrive:open-browser-recipe",openRecipe);
+ },[supported,account,session,locked,browserCovered]);
  useEffect(()=>{
   if(!supported||!account||locked)return;
   let alive=true,raf=0,last="";
@@ -103,15 +115,12 @@ export default function BrowserPage(){
  if(locked)return null;
  if(!supported)return <section className="td-page text-sm">{l("Trình duyệt native hiện chỉ hỗ trợ iPhone/iPad.","The native browser currently supports iPhone/iPad only.")}</section>;
  return <section className="flex h-full min-h-0 w-full flex-col px-2 pb-1">
-  <div className="flex shrink-0 items-center justify-end py-1">
-   <Button variant="ghost" size="sm" onClick={()=>setToolsOpen(true)}><Puzzle className="size-4"/>{l("Kịch bản Auto","Auto recipe")}</Button>
-  </div>
   <div ref={slot} className="relative min-h-0 flex-1 overflow-hidden rounded-lg bg-background">
    {failed&&<div className="p-3 text-sm text-muted-foreground">{l("Không mở được trình duyệt.","Browser unavailable.")}{" "}<Button size="sm" variant="outline" onClick={()=>setRetry(n=>n+1)}>{l("Thử lại","Retry")}</Button></div>}
   </div>
   <Dialog open={toolsOpen} onOpenChange={setToolsOpen}>
    <DialogContent className="w-[calc(100%-24px)] max-w-sm max-h-[85dvh] overflow-y-auto p-4">
-    <DialogHeader><DialogTitle>{l("Tiện ích mở rộng","Extensions")}</DialogTitle><DialogDescription>{l("Công cụ tích hợp · Automation","Built-in tools · Automation")}</DialogDescription></DialogHeader>
+    <DialogHeader><DialogTitle>{l("Kịch bản","Recipe")}</DialogTitle><DialogDescription>{l("Công cụ tích hợp · Automation","Built-in tools · Automation")}</DialogDescription></DialogHeader>
    <div className="space-y-3">
    <div className="flex items-center justify-between"><h2 className="text-sm font-semibold">Automation</h2><span className="text-xs text-muted-foreground">{steps.length}/20</span></div>
    {steps.map((s,i)=><div key={s.id} className="flex items-center gap-1 border-b border-border pb-1.5">

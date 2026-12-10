@@ -37,3 +37,30 @@ test("manual extension storage and manifest only",async()=>{
   await assert.rejects(r.chrome.storage.local.set({b:2,big:"z".repeat(33000)}));
   assert.deepEqual(JSON.parse(r.finish()).values,{a:4});
 });
+
+test("bulk GM storage is grant-gated and atomic", async()=>{
+  const r=createBrowserRuntime({a:1},{},["GM_getValues","GM_setValues","GM_deleteValues","GM.getValues","GM.setValues","GM.deleteValues"],null);
+  r.legacy.GM_setValues({b:2,c:{ok:true}});
+  assert.deepEqual({...r.legacy.GM_getValues(["a","b","missing"])},{a:1,b:2});
+  assert.deepEqual({...await r.GM.getValues({a:0,missing:7})},{a:1,missing:7});
+  await assert.rejects(r.GM.setValues({d:4,big:"x".repeat(33000)}),/quota/);
+  assert.equal(r.legacy.GM_getValues(["d"]).d,undefined);
+  await r.GM.deleteValues(["a","b"]);
+  assert.deepEqual(JSON.parse(r.finish()).values,{c:{ok:true}});
+  assert.throws(()=>r.legacy.GM_setValues({}),/Execution ended/);
+});
+test("GM_addStyle appends a style element and respects grants",async()=>{
+  const old=globalThis.document;
+  const nodes=[];
+  globalThis.document={createElement:tag=>({tag}),head:{appendChild:node=>nodes.push(node)}};
+  try{
+    const r=createBrowserRuntime({}, {}, ["GM_addStyle","GM.addStyle"],null);
+    const style=r.legacy.GM_addStyle("body { color: red; }");
+    assert.equal(style.tag,"style");
+    assert.equal(nodes[0].textContent,"body { color: red; }");
+    await r.GM.addStyle("p { font-weight: bold; }");
+    assert.equal(nodes.length,2);
+    assert.throws(()=>r.legacy.GM_addStyle("x".repeat(65537)),/limit/);
+    assert.equal(createBrowserRuntime({}, {}, [], null).legacy.GM_addStyle,undefined);
+  }finally{if(old===undefined)delete globalThis.document;else globalThis.document=old;}
+});

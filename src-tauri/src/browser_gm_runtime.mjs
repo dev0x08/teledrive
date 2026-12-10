@@ -32,13 +32,42 @@ export function createBrowserRuntime(initial, metadata, requested, extensionMani
     logs.push(values.map(v => { try { return typeof v === "string" ? v : JSON.stringify(v); } catch { return "[unserializable]"; } }).join(" ").slice(0, 240));
   };
   const grants = new Set(requested || []);
-  const aliases = Object.freeze({ getValue:read, setValue:write, deleteValue:remove, listValues:keys, log });
+  const getValues = query => {
+    const out = Object.create(null);
+    if (query == null) for (const k of keys()) out[k] = read(k);
+    else if (Array.isArray(query)) for (const k of query) { if (own(data,keyOf(k))) out[k] = read(k); }
+    else if (typeof query === "object") for (const [k,v] of Object.entries(query)) out[keyOf(k)] = read(k,v);
+    else throw new TypeError("Expected keys or defaults");
+    return out;
+  };
+  const setValues = items => {
+    if (sealed) throw new Error("Execution ended");
+    if (!items || typeof items !== "object" || Array.isArray(items)) throw new TypeError("Object required");
+    const before = clone(data);
+    try { for (const [k,v] of Object.entries(items)) write(k,v); }
+    catch (e) { for (const k of keys()) delete data[k]; Object.assign(data,before); throw e; }
+  };
+  const deleteValues = list => {
+    if (sealed) throw new Error("Execution ended");
+    if (!Array.isArray(list)) throw new TypeError("Keys array required");
+    list.forEach(keyOf); list.forEach(remove);
+  };
+  const addStyle = css => {
+    if (typeof css !== "string" || new TextEncoder().encode(css).length > 65536) throw new TypeError("CSS exceeds limit");
+    if (typeof document === "undefined") throw new Error("No document available");
+    const style = document.createElement("style");
+    style.textContent = css;
+    (document.head || document.documentElement).appendChild(style);
+    return style;
+  };
+  const aliases = Object.freeze({ getValue:read, setValue:write, deleteValue:remove, listValues:keys, log,
+    getValues, setValues, deleteValues, addStyle });
   const legacy = Object.create(null), GM = Object.create(null);
   for (const [name, fn] of Object.entries(aliases)) {
     if (grants.has("GM_" + name)) legacy["GM_" + name] = fn;
     if (grants.has("GM." + name)) GM[name] = async (...args) => fn(...args);
   }
-  const info = Object.freeze({ scriptHandler:"TeleDrive", version:"1.0", script:clone(metadata || {}) });
+  const info = Object.freeze({ scriptHandler:"TeleDrive", version:"1.1", script:clone(metadata || {}) });
   if (grants.has("GM_info")) legacy.GM_info = info;
   if (grants.has("GM.info")) GM.info = info;
   let chrome;

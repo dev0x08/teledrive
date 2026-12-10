@@ -113,11 +113,14 @@ export function useAppLockWatcher() {
     }
 
     const handleBlur = () => {
-      document.documentElement.classList.add("teledrive-privacy-shield");
+      // On mobile, a native text field or sibling WKWebView can take focus
+      // while the app remains visible. Only actual page visibility loss
+      // should shield the shell; native browser lifecycle covers app resignation.
+      document.documentElement.classList.toggle("teledrive-privacy-shield", !mobile || document.hidden);
     };
 
     const handleFocus = () => {
-      document.documentElement.classList.remove("teledrive-privacy-shield");
+      document.documentElement.classList.toggle("teledrive-privacy-shield", document.hidden);
     };
 
     const onVisibility = () => { if (document.hidden) handleBlur(); else handleFocus(); };
@@ -132,7 +135,7 @@ export function useAppLockWatcher() {
       document.removeEventListener("visibilitychange", onVisibility);
       document.documentElement.classList.remove("teledrive-privacy-shield");
     };
-  }, [privacyShield]);
+  }, [privacyShield, mobile]);
 
   // Global keyboard shortcut: Cmd+L (Mac) / Ctrl+L (Win/Linux)
   useEffect(() => {
