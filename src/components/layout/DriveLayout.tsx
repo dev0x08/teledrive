@@ -22,6 +22,7 @@ import {
   Shield,
   Upload,
   ChevronLeft,
+  Globe,
 } from "lucide-react";
 import { DriveSidebar } from "./DriveSidebar";
 import { NewActionButton } from "./NewActionButton";
@@ -36,6 +37,7 @@ import { UserRound, Radio, ArrowDownUp, Download, LibraryBig, Wrench, Terminal }
 import {recordMediaVisit} from "@/lib/smart/collections";
 import {clearPlaylist} from "@/lib/smart/playlist";
 import {isTauriRuntime} from "@/lib/runtime/bridge";
+import {getPlatform} from "@/lib/platform";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useTransferStore } from "@/stores/transferStore";
 import { useAppLockStore } from "@/stores/appLockStore";
@@ -655,6 +657,7 @@ export default function DriveLayout() {
     }> = [
       { label: t("nav.myDrive"),  icon: HardDrive, path: "/drive/my-drive",  badge: totalCount, dropTarget: "nav:/drive/my-drive" },
       { label: t("nav.channels"), icon: Radio, path: "/drive/channels", badge: null, dropTarget: null },
+      ...(isTauriRuntime()&&getPlatform()==="ios"?[{label:vi?"Trình duyệt":"Browser",icon:Globe,path:"/drive/browser",badge:null,dropTarget:null}]:[]),
       { label: t("smart.transfers"), icon: ArrowDownUp, path: "/drive/transfers", badge: null, dropTarget: null },
       {label:vi?"Bộ sưu tập":"Collections",icon:LibraryBig,path:"/drive/library",badge:null,dropTarget:null},
       {label:vi?"Quản lý tệp":"File tools",icon:Wrench,path:"/drive/file-tools",badge:null,dropTarget:null},
@@ -682,6 +685,7 @@ export default function DriveLayout() {
   const mobileNavTabs = useMemo(() => [
     { label: t("nav.myDrive"), icon: HardDrive, path: "/drive/my-drive" },
     { label: t("nav.channels"), icon: Radio, path: "/drive/channels" },
+    ...(isTauriRuntime()&&getPlatform()==="ios"?[{label:vi?"Trình duyệt":"Browser",icon:Globe,path:"/drive/browser"}]:[]),
     { label: vi?"Truyền tệp":"Transfers", icon: ArrowDownUp, path:"/drive/transfers" },
     { label: t("nav.settings"), icon: Settings, path: "/settings" },
   ], [t,vi]);
@@ -700,6 +704,7 @@ export default function DriveLayout() {
     if(path==="/drive/file-tools")return vi?"Quản lý tệp":"File tools";
     if(path==="/drive/offline")return vi?"Ngoại tuyến":"Offline";
     if(path==="/drive/search")return vi?"Tìm kiếm":"Search";
+    if(path==="/drive/browser")return vi?"Trình duyệt":"Browser";
     if (path === "/drive/channels") return t("nav.channels");
     if (path === "/drive/recent") return t("nav.recent");
     if (path === "/drive/archived") return t("nav.archived");

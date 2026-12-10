@@ -1,0 +1,75 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum Step {
+    Wait { seconds: u32 },
+    Scroll { pixels: i32 },
+    Click { selector: String },
+}
+
+fn validate(url: &str, steps: &[Step]) -> Result<(), String> {
+    if !url.starts_with("https://") || url.len() > 2048 || url.chars().any(char::is_whitespace) {
+        return Err("A valid HTTPS URL is required".into());
+    }
+    if steps.len() > 20 { return Err("At most 20 steps".into()); }
+    let mut total = 0u32;
+    for step in steps {
+        match step {
+            Step::Wait { seconds } if (1..=120).contains(seconds) => total += seconds,
+            Step::Scroll { pixels } if *pixels != 0 && (-4000..=4000).contains(pixels) => (),
+            Step::Click { selector } if !selector.trim().is_empty() && selector.len() <= 250 && !selector.chars().any(char::is_control) => (),
+            _ => return Err("Invalid automation step".into()),
+        }
+    }
+    if total > 600 { return Err("Total wait exceeds ten minutes".into()); }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn open_private_browser(url: String, steps: serde_json::Value, vietnamese: bool) -> Result<(), String> {
+    let steps: Vec<Step> = serde_json::from_value(steps).map_err(|_| "Invalid recipe")?;
+    validate(&url, &steps)?;
+    #[cfg(target_os = "ios")]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            use std::ffi::{CString, c_char};
+            extern "C" {
+                fn td_open_private_browser(url: *const c_char, recipe: *const c_char, vi: bool) -> i32;
+            }
+            let url = CString::new(url).map_err(|_| "Invalid URL")?;
+            let recipe = CString::new(serde_json::to_string(&steps).map_err(|_| "Invalid recipe")?).map_err(|_| "Invalid recipe")?;
+            if unsafe { td_open_private_browser(url.as_ptr(), recipe.as_ptr(), vietnamese) } == 1 {
+                Ok(())
+            } else { Err("Browser unavailable or invalid URL".into()) }
+        }).await.map_err(|e| e.to_string())?
+    }
+    #[cfg(not(target_os = "ios"))]
+    { let _ = vietnamese; Err("Private browser is currently iOS-only".into()) }
+}
+
+#[tauri::command]
+pub async fn close_private_browser() -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    {
+        tauri::async_runtime::spawn_blocking(|| {
+            extern "C" { fn td_close_private_browser(); }
+            unsafe { td_close_private_browser(); }
+        }).await.map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn recipe_limits() {
+        assert!(validate("https://example.com", &[Step::Wait{seconds:90}, Step::Scroll{pixels:-300}]).is_ok());
+        assert!(validate("http://example.com", &[]).is_err());
+        assert!(validate("https://example.com", &[Step::Wait{seconds:121}]).is_err());
+        assert!(validate("https://example.com", &[Step::Click{selector:String::new()}]).is_err());
+        assert!(validate("https://example.com", &[Step::Scroll{pixels:0}]).is_err());
+        assert!(validate("https://example.com", &(0..6).map(|_|Step::Wait{seconds:120}).collect::<Vec<_>>()).is_err());
+    }
+}
