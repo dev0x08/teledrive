@@ -3,6 +3,7 @@
 #import <stdbool.h>
 #import <stdint.h>
 #import <math.h>
+#import "browser_archive.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <Availability.h>
 
@@ -84,7 +85,10 @@ static UIViewController *TDPresenter(void) {
 - (void)showScriptRecord:(NSDictionary *)record;
 - (void)showExtensionRecord:(NSDictionary *)record;
 - (void)activateExtension:(NSDictionary *)record;
+- (BOOL)offerManualContentPackage:(id)manifest readFile:(NSData *(^)(NSString *))readFile origin:(NSString *)origin match:(NSString *)match;
 - (void)importCSSFolder:(NSURL *)folder origin:(NSString *)origin;
+- (void)importExtensionArchive:(NSURL *)url origin:(NSString *)origin;
+- (void)importExtensionManifest:(NSData *)manifestData readFile:(NSData *(^)(NSString *))readFile origin:(NSString *)origin;
 @end
 static TDPrivateBrowser *currentBrowser;
 @implementation TDPrivateBrowser
@@ -409,9 +413,9 @@ static NSDictionary *TDMetadata(NSString *source) {
 }
 - (void)showExtensionTools {
     UIAlertController *menu=[UIAlertController alertControllerWithTitle:[self label:@"Extension bên thứ ba" en:@"Third-party extension"]
-        message:[NSString stringWithFormat:@"%lu/12 · CSS · iOS 18.4+",(unsigned long)self.extensionLibrary.count] preferredStyle:UIAlertControllerStyleActionSheet];
+        message:[NSString stringWithFormat:@"%lu/12 · ZIP / CRX / Folder",(unsigned long)self.extensionLibrary.count] preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf=self;
-    UIAlertAction *install=[UIAlertAction actionWithTitle:[self label:@"Nhập thư mục extension" en:@"Import extension folder"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+    UIAlertAction *install=[UIAlertAction actionWithTitle:[self label:@"Nhập ZIP, CRX hoặc thư mục" en:@"Import ZIP, CRX or folder"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
         [weakSelf afterSheet:^{[weakSelf pickImport:@"extension"];}];
     }];
     install.enabled=self.libraryURL!=nil&&self.extensionController!=nil&&!self.extensionLoading&&self.extensionLibrary.count<12&&TDOrigin(self.web.URL).length>0;
@@ -451,7 +455,8 @@ static NSDictionary *TDMetadata(NSString *source) {
 - (void)pickImport:(NSString *)kind {
     if(self.closed||self.importPicker||self.running||self.paused||!TDOrigin(self.web.URL).length)return;
     self.importKind=kind;self.importOrigin=TDOrigin(self.web.URL);
-    NSArray *types=[kind isEqualToString:@"script"]?@[UTTypeJavaScript,UTTypePlainText]:@[UTTypeFolder];
+    UTType *crx=[UTType typeWithFilenameExtension:@"crx"]?:UTTypeData;
+    NSArray *types=[kind isEqualToString:@"script"]?@[UTTypeJavaScript,UTTypePlainText]:@[UTTypeFolder,UTTypeZIP,crx];
     UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc] initForOpeningContentTypes:types asCopy:NO];
     picker.allowsMultipleSelection=NO;picker.delegate=self;self.importPicker=picker;
     [self presentViewController:picker animated:YES completion:nil];
@@ -488,7 +493,10 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
             else [self notice:[self label:@"Đã lưu script. Bật và xác nhận trước khi chạy." en:@"Script saved. Enable and confirm before running."]];
         }else [self notice:[self label:@"File JS không hợp lệ hoặc thư viện đầy (256 KB, 12 script)." en:@"Invalid JS or library full (256 KB, 12 scripts)."]];
     }else if([kind isEqualToString:@"extension"]){
-        [self importCSSFolder:url origin:origin];
+        NSNumber *dir=nil;
+        [url getResourceValue:&dir forKey:NSURLIsDirectoryKey error:NULL];
+        if(dir.boolValue)[self importCSSFolder:url origin:origin];
+        else [self importExtensionArchive:url origin:origin];
     }
     if(scoped)[url stopAccessingSecurityScopedResource];
 }
@@ -531,18 +539,43 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     return YES;
 }
 - (void)importCSSFolder:(NSURL *)folder origin:(NSString *)origin {
+    NSNumber *dir=nil,*link=nil;
+    if(![folder getResourceValue:&dir forKey:NSURLIsDirectoryKey error:NULL]||!dir.boolValue||
+       ![folder getResourceValue:&link forKey:NSURLIsSymbolicLinkKey error:NULL]||link.boolValue)return;
+    NSData *manifest=TDReadSmallFile([folder URLByAppendingPathComponent:@"manifest.json"],32768);
+    [self importExtensionManifest:manifest readFile:^NSData *(NSString *file){
+        return TDReadSmallFile([folder URLByAppendingPathComponent:file],65536);
+    } origin:origin];
+}
+- (void)importExtensionArchive:(NSURL *)url origin:(NSString *)origin {
+    NSString *suffix=url.pathExtension.lowercaseString;
+    if(![@[@"zip",@"crx"] containsObject:suffix]){
+        [self notice:[self label:@"Chọn file ZIP hoặc CRX." en:@"Choose a ZIP or CRX file."]];return;
+    }
+    NSData *archive=TDReadSmallFile(url,8*1024*1024);
+    NSDictionary *files=archive?TDUnpackBrowserArchive(archive):nil;
+    if(!files){
+        [self notice:[self label:@"Gói lỗi hoặc vượt giới hạn (8 MB)." en:@"Invalid or oversized package (8 MB)."]];return;
+    }
+    NSData *manifest=files[@"manifest.json"];
+    if(!manifest||manifest.length>32768){
+        [self notice:[self label:@"Thiếu manifest.json ở thư mục gốc." en:@"Missing root manifest.json."]];return;
+    }
+    [self importExtensionManifest:manifest readFile:^NSData *(NSString *file){return files[file];} origin:origin];
+}
+- (void)importExtensionManifest:(NSData *)manifestData readFile:(NSData *(^)(NSString *))readFile origin:(NSString *)origin {
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
     if(@available(iOS 18.4,*)){
-        if(!self.extensionController||self.extensionLoading||self.extensionLibrary.count>=12)return;
+        if(!self.extensionController||self.extensionLoading||self.extensionLibrary.count>=12||
+           ![origin isEqualToString:TDOrigin(self.web.URL)])return;
         NSURL *page=self.web.URL;
         if(!page.host.length||(page.port&&page.port.integerValue!=443))return;
         NSString *match=[NSString stringWithFormat:@"https://%@/*",page.host.lowercaseString];
-        NSNumber *dir=nil,*link=nil;
-        if(![folder getResourceValue:&dir forKey:NSURLIsDirectoryKey error:NULL]||!dir.boolValue||
-           ![folder getResourceValue:&link forKey:NSURLIsSymbolicLinkKey error:NULL]||link.boolValue)return;
-        NSData *manifestData=TDReadSmallFile([folder URLByAppendingPathComponent:@"manifest.json"],32768);
         id manifest=manifestData?[NSJSONSerialization JSONObjectWithData:manifestData options:0 error:NULL]:nil;
-        // Strict CSS-only subset: no background, JS, permissions, wildcards, remote resources or frames.
+        // A plain content-JS package can be imported as an explicitly reviewed manual userscript.
+        // Do not enable background workers, automatic injection or privileged extension APIs.
+        if([self offerManualContentPackage:manifest readFile:readFile origin:origin match:match])return;
+        // Native installation is still restricted to the CSS-only subset.
         NSSet *allowed=[NSSet setWithArray:@[@"manifest_version",@"name",@"version",@"description",@"content_scripts"]];
         BOOL valid=[manifest isKindOfClass:NSDictionary.class];
         if(valid)for(NSString *key in [manifest allKeys])if(![allowed containsObject:key])valid=NO;
@@ -559,12 +592,13 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
             if(![file isKindOfClass:NSString.class]||[file length]>100||
                 ![file isEqual:[file lastPathComponent]]||![file hasSuffix:@".css"]||[file hasPrefix:@"."]||
                 [file rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_- ."] invertedSet]].location!=NSNotFound){valid=NO;break;}
-            NSData *data=TDReadSmallFile([folder URLByAppendingPathComponent:file],65536);
+            NSData *data=readFile(file);
+            if(data.length>65536){valid=NO;break;}
             NSString *style=data?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:nil;
             if(!style.length){valid=NO;break;}
             resources[file]=data;
         }
-        if(!valid){[self notice:[self label:@"Extension không tương thích: chỉ manifest v3 CSS cho miền hiện tại." en:@"Unsupported extension: only manifest v3 CSS for the current host."]];return;}
+        if(!valid){[self notice:[self label:@"Gói không tương thích: cần CSS MV3 hoặc JS đơn giản để nhập thủ công; không hỗ trợ quyền nền/API Chrome." en:@"Unsupported package: requires MV3 CSS or standalone JS for manual import; no background/Chrome APIs."]];return;}
         NSDictionary *clean=@{@"manifest_version":@3,@"name":name,@"version":version,@"content_scripts":@[@{@"matches":@[match],@"css":[css copy]}]};
         NSMutableDictionary *styles=[NSMutableDictionary dictionary];
         for(NSString *file in resources)styles[file]=[resources[file] base64EncodedStringWithOptions:0];
@@ -576,6 +610,50 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     }
 #endif
     [self notice:[self label:@"Cần iOS và SDK 18.4 trở lên." en:@"Requires iOS and SDK 18.4 or later."]];
+}
+- (BOOL)offerManualContentPackage:(id)manifest readFile:(NSData *(^)(NSString *))readFile origin:(NSString *)origin match:(NSString *)match {
+    if(![manifest isKindOfClass:NSDictionary.class]||![@[@2,@3] containsObject:manifest[@"manifest_version"]])return NO;
+    id rows=manifest[@"content_scripts"];
+    if(![rows isKindOfClass:NSArray.class]||[rows count]!=1)return NO;
+    id row=[rows firstObject];if(![row isKindOfClass:NSDictionary.class])return NO;
+    id js=row[@"js"];if(![js isKindOfClass:NSArray.class]||[js count]<1||[js count]>5)return NO;
+    // Only standalone content files with no browser permissions or background runtime.
+    NSSet *top=[NSSet setWithArray:@[@"manifest_version",@"name",@"version",@"description",@"content_scripts"]];
+    for(id key in [manifest allKeys])if(![top containsObject:key])return NO;
+    for(id key in [row allKeys])if(![@[@"matches",@"js",@"run_at"] containsObject:key])return NO;
+    if(![row[@"matches"] isEqual:@[match]]||self.scriptLibrary.count>=12)return NO;
+    id name=manifest[@"name"];if(![name isKindOfClass:NSString.class]||[name length]<1||[name length]>80)return NO;
+    NSMutableString *source=[NSMutableString string];
+    NSUInteger total=0;
+    for(id file in js){
+        if(![file isKindOfClass:NSString.class]||[file length]>100||![file isEqual:[file lastPathComponent]]||
+            ![file hasSuffix:@".js"]||[file hasPrefix:@"."]||
+            [file rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_- ."] invertedSet]].location!=NSNotFound)return NO;
+        NSData *data=readFile(file);
+        if(!data.length||data.length>65536||total+data.length>250000)return NO;
+        NSString *part=[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];if(!part.length)return NO;
+        total+=data.length;
+        [source appendFormat:@"\n/* file: %@ */\n%@\n;\n",file,part];
+    }
+    if([source lengthOfBytesUsingEncoding:NSUTF8StringEncoding]>262144)return NO;
+    NSDictionary *record=@{@"id":NSUUID.UUID.UUIDString,@"name":name,@"source":[source copy],@"origin":origin,@"enabled":@NO};
+    // File picker dismissal can still be in progress. Present review only after it ends.
+    __weak typeof(self) weakSelf=self;
+    [self afterSheet:^{
+        TDPrivateBrowser *o=weakSelf;
+        if(!o||o.closed||![origin isEqualToString:TDOrigin(o.web.URL)]||o.scriptLibrary.count>=12)return;
+        UIAlertController *alert=[UIAlertController alertControllerWithTitle:[o label:@"Nhập dưới dạng Userscript?" en:@"Import as Userscript?"]
+            message:[NSString stringWithFormat:@"%@\n%@\n%@",name,origin,[o label:@"Không phải Extension đầy đủ. Chỉ lưu các file JS để xem và chạy thủ công. Không hỗ trợ API Chrome, chạy nền hay tự chèn mã." en:@"Not a full extension. Saves JS files for review and manual execution only. No Chrome APIs, background execution or automatic injection."]] preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:[o label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:[o label:@"Lưu để xem" en:@"Save for review"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+            TDPrivateBrowser *owner=weakSelf;if(!owner||owner.closed||owner.scriptLibrary.count>=12||![origin isEqualToString:TDOrigin(owner.web.URL)])return;
+            [owner.scriptLibrary addObject:record];
+            if(![owner saveLibrary]){[owner.scriptLibrary removeLastObject];[owner notice:[owner label:@"Không lưu được script" en:@"Could not save script"]];}
+            else [owner notice:[owner label:@"Đã lưu trong Userscript; mặc định tắt." en:@"Saved under Userscript; disabled by default."]];
+        }]];
+        [o presentViewController:alert animated:YES completion:nil];
+    }];
+    return YES;
 }
 - (void)activateExtension:(NSDictionary *)record {
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400

@@ -6,6 +6,8 @@ fn main() {
         ] {
             println!("cargo:rustc-link-lib=framework={framework}");
         }
+        println!("cargo:rustc-link-lib=z");
+        println!("cargo:rerun-if-changed=src/browser_archive.h");
         for (source, library) in [
             ("src/background_prefetch.m", "teledrive_background_prefetch"),
             ("src/network_status.m", "teledrive_network_status"),
@@ -14,6 +16,7 @@ fn main() {
             ("src/ios_backup.m", "teledrive_ios_backup"),
             ("src/smart_ocr.m", "teledrive_smart_ocr"),
             ("src/private_browser.m", "teledrive_private_browser"),
+            ("src/browser_archive.m", "teledrive_browser_archive"),
         ] {
             println!("cargo:rerun-if-changed={source}");
             cc::Build::new()
