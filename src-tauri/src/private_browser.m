@@ -374,7 +374,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(@available(iOS 18.4,*)){
         if(self.extensionContext){
             WKWebExtensionContext *context=self.extensionContext;
-            for(WKWebExtensionMatchPattern *pattern in context.extension.allRequestedMatchPatterns)
+            for(WKWebExtensionMatchPattern *pattern in context.webExtension.allRequestedMatchPatterns)
                 [context setPermissionStatus:WKWebExtensionContextPermissionStatusDeniedExplicitly forMatchPattern:pattern];
             BOOL unloaded=[(WKWebExtensionController *)self.extensionController unloadExtensionContext:context error:NULL];
             if(!unloaded&&!self.closed)return NO;
