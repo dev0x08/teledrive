@@ -31,7 +31,13 @@ export default function BrowserPage(){
   if(busy||locked||!supported||!account)return;
   const raw=url.trim();
   let target:URL;
-  try{target=new URL(raw.includes("://")?raw:"https://"+raw);if(target.protocol!=="https:"||target.username||target.password)throw Error();}
+  try{
+    if(/^https:\/\//i.test(raw))target=new URL(raw);
+    else if(raw.includes("://")||/^(javascript|data|file):/i.test(raw))throw Error();
+    else if(!/\s/.test(raw)&&/^[^/?#]+\.[^/?#]+/.test(raw))target=new URL("https://"+raw);
+    else {target=new URL("https://www.google.com/search");target.searchParams.set("q",raw);}
+    if(target.protocol!=="https:"||target.username||target.password)throw Error();
+   }
   catch{toast.error(l("Nhập địa chỉ HTTPS hợp lệ","Enter a valid HTTPS address"));return;}
   if(recipe.some(s=>s.kind==="click"&&!s.selector.trim())||recipe.reduce((n,s)=>n+(s.kind==="wait"?s.seconds:0),0)>600){toast.error(l("Kiểm tra kịch bản (tối đa 10 phút chờ)","Check recipe (maximum 10 minutes waiting)"));return;}
   setBusy(true);
@@ -46,8 +52,8 @@ export default function BrowserPage(){
  if(!supported)return <section className="td-page text-sm">{l("Trình duyệt native hiện chỉ hỗ trợ iPhone/iPad.","The native browser currently supports iPhone/iPad only.")}</section>;
  return <section className="td-page space-y-3">
   <div className="td-panel p-3 space-y-2">
-   <label htmlFor="browser-address" className="flex items-center gap-2 text-sm font-semibold"><Globe className="size-4 text-primary"/>{l("Địa chỉ website","Website address")}</label>
-   <input id="browser-address" className="td-search w-full min-h-11 px-3 text-sm" placeholder="https://example.com" inputMode="url" autoCapitalize="none" autoCorrect="off" value={url} onChange={e=>setUrl(e.target.value)}/>
+   <label htmlFor="browser-address" className="flex items-center gap-2 text-sm font-semibold"><Globe className="size-4 text-primary"/>{l("Tìm kiếm hoặc nhập địa chỉ","Search or enter address")}</label>
+   <input id="browser-address" className="td-search w-full min-h-11 px-3 text-sm" placeholder={l("Tìm kiếm hoặc nhập URL","Search or enter URL")} inputMode="search" autoCapitalize="none" autoCorrect="off" value={url} onChange={e=>setUrl(e.target.value)}/>
    <Button className="w-full" variant="outline" disabled={!url.trim()||busy} onClick={()=>void open([])}>{l("Mở trình duyệt","Open browser")}</Button>
   </div>
   <Button variant="outline" className="w-full justify-start gap-2" onClick={()=>setToolsOpen(true)}><Puzzle className="size-4 text-primary"/>{l("Tiện ích mở rộng","Extensions")}<span className="ml-auto text-xs text-muted-foreground">{steps.length}/20</span></Button>
@@ -75,6 +81,6 @@ export default function BrowserPage(){
    </div>
    </DialogContent>
   </Dialog>
-  <div className="flex items-start gap-2 px-1 text-xs text-muted-foreground"><Shield className="size-4 shrink-0 text-primary"/>{l("Tối đa 4 tab riêng tư, dùng chung phiên trong trình duyệt.","Up to 4 private tabs sharing one browser session.")}</div>
+  <div className="flex items-start gap-2 px-1 text-xs text-muted-foreground"><Shield className="size-4 shrink-0 text-primary"/>{l("Tối đa 8 tab riêng tư, dùng chung phiên trong trình duyệt.","Up to 8 private tabs sharing one browser session.")}</div>
  </section>;
 }

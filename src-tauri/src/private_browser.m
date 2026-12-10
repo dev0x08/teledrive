@@ -14,6 +14,21 @@ static NSURL *TDHTTPS(NSString *raw) {
        parts.user.length || parts.password.length) return nil;
     return parts.URL;
 }
+static const NSUInteger TDMaxTabs=8;
+static NSURL *TDAddress(NSString *raw) {
+    NSString *text=[raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if(!text.length||text.length>2048)return nil;
+    NSURL *direct=TDHTTPS(text);if(direct)return direct;
+    if([text containsString:@"://"]||[text.lowercaseString hasPrefix:@"javascript:"]||
+       [text.lowercaseString hasPrefix:@"data:"]||[text.lowercaseString hasPrefix:@"file:"])return nil;
+    if([text rangeOfCharacterFromSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].location==NSNotFound){
+        NSURL *candidate=TDHTTPS([@"https://" stringByAppendingString:text]);
+        if([candidate.host containsString:@"."]||[candidate.host isEqualToString:@"localhost"])return candidate;
+    }
+    NSURLComponents *query=[NSURLComponents componentsWithString:@"https://www.google.com/search"];
+    query.queryItems=@[[NSURLQueryItem queryItemWithName:@"q" value:text]];
+    return query.URL;
+}
 static NSString *TDOrigin(NSURL *url) {
     if(!url || ![url.scheme.lowercaseString isEqualToString:@"https"] || !url.host.length) return @"";
     return [NSString stringWithFormat:@"https://%@:%@",url.host.lowercaseString,url.port?:@443];
@@ -45,7 +60,15 @@ static UIViewController *TDPresenter(void) {
 - (void)applicationBecameActive:(NSNotification *)notification;
 - (void)presentBrowserModal:(UIViewController *)modal;
 - (UIViewController *)activeBrowserModal;
-@property(nonatomic,strong) UISegmentedControl *tabPicker;
+@property(nonatomic,strong) UIButton *tabPicker;
+@property(nonatomic,strong) UIView *tabOverview;
+@property(nonatomic,strong) NSMapTable<WKWebView *,UIImage *> *tabPreviews;
+- (void)showTabOverview;
+- (void)hideTabOverview;
+- (void)rebuildTabOverview;
+- (void)capturePreview:(WKWebView *)tab;
+- (void)closeSpecificTab:(WKWebView *)tab;
+- (WKWebView *)attachTabWithConfiguration:(WKWebViewConfiguration *)config;
 @property(nonatomic,strong) UIButton *addTabButton;
 @property(nonatomic,strong) UIButton *closeTabButton;
 @property(nonatomic,strong) NSMutableArray<WKWebView *> *tabs;
@@ -122,6 +145,7 @@ static TDPrivateBrowser *currentBrowser;
     [self loadLibrary];
     self.scriptLogs=[NSMutableDictionary dictionary];
     self.tabs=[NSMutableArray array];
+    self.tabPreviews=[NSMapTable weakToStrongObjectsMapTable];
     self.dataStore=WKWebsiteDataStore.nonPersistentDataStore;
     self.processPool=[WKProcessPool new];
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
@@ -132,10 +156,10 @@ static TDPrivateBrowser *currentBrowser;
     }
 #endif
     self.webContainer=[UIView new];
-    self.tabPicker=[[UISegmentedControl alloc] initWithItems:@[]];
-    self.tabPicker.apportionsSegmentWidthsByContent=NO;
-    [self.tabPicker addTarget:self action:@selector(selectTab) forControlEvents:UIControlEventValueChanged];
-    [self.tabPicker.heightAnchor constraintGreaterThanOrEqualToConstant:36].active=YES;
+    self.tabPicker=[self button:@"" action:@selector(showTabOverview)];
+    self.tabPicker.titleLabel.lineBreakMode=NSLineBreakByTruncatingTail;
+    self.tabPicker.accessibilityLabel=[self label:@"Quản lý tab" en:@"Manage tabs"];
+    [self.tabPicker setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     self.addTabButton=[self button:@"+" action:@selector(addTab)];
     self.addTabButton.accessibilityLabel=[self label:@"Tab mới" en:@"New tab"];
     self.closeTabButton=[self button:@"×" action:@selector(closeTab)];
@@ -143,7 +167,8 @@ static TDPrivateBrowser *currentBrowser;
     for(UIButton *button in @[self.addTabButton,self.closeTabButton])
         [button.widthAnchor constraintEqualToConstant:44].active=YES;
     self.address=[UITextField new];self.address.borderStyle=UITextBorderStyleRoundedRect;
-    self.address.keyboardType=UIKeyboardTypeURL;self.address.autocapitalizationType=UITextAutocapitalizationTypeNone;
+    self.address.placeholder=[self label:@"Tìm kiếm hoặc nhập địa chỉ" en:@"Search or enter address"];
+    self.address.keyboardType=UIKeyboardTypeWebSearch;self.address.autocapitalizationType=UITextAutocapitalizationTypeNone;
     self.address.autocorrectionType=UITextAutocorrectionTypeNo;self.address.returnKeyType=UIReturnKeyGo;
     self.address.delegate=self;self.address.text=self.initialURL.absoluteString;
     self.address.clearButtonMode=UITextFieldViewModeWhileEditing;
@@ -200,18 +225,93 @@ static TDPrivateBrowser *currentBrowser;
     [self.embeddedHost presentViewController:modal animated:YES completion:nil];
 }
 - (void)refreshTabs {
-    [self.tabPicker removeAllSegments];
-    for(NSUInteger i=0;i<self.tabs.count;i++){
-        WKWebView *tab=self.tabs[i];
-        NSString *title=tab.URL.host;
-        if(!title.length)title=[NSString stringWithFormat:@"%@ %lu",[self label:@"Tab" en:@"Tab"],(unsigned long)i+1];
-        if(title.length>12)title=[[title substringToIndex:11] stringByAppendingString:@"…"];
-        [self.tabPicker insertSegmentWithTitle:title atIndex:i animated:NO];
-    }
-    NSUInteger index=[self.tabs indexOfObjectIdenticalTo:self.web];
-    self.tabPicker.selectedSegmentIndex=index==NSNotFound?UISegmentedControlNoSegment:(NSInteger)index;
-    self.addTabButton.enabled=self.tabs.count<4;
+    NSString *title=self.web.URL.host?:[self label:@"Tab mới" en:@"New tab"];
+    [self.tabPicker setTitle:[NSString stringWithFormat:@"%@  ·  %lu",title,(unsigned long)self.tabs.count] forState:UIControlStateNormal];
+    self.addTabButton.enabled=self.tabs.count<TDMaxTabs;
     self.closeTabButton.enabled=self.tabs.count>1;
+    if(self.tabOverview)[self rebuildTabOverview];
+}
+- (void)capturePreview:(WKWebView *)tab {
+    if(self.closed||self.foregroundInactive||!tab||tab.hidden||tab.loading||!tab.URL)return;
+    NSURL *url=tab.URL;
+    WKSnapshotConfiguration *config=[WKSnapshotConfiguration new];config.snapshotWidth=@240;
+    __weak typeof(self) weakSelf=self;
+    [tab takeSnapshotWithConfiguration:config completionHandler:^(UIImage *image,NSError *error){
+        TDPrivateBrowser *owner=weakSelf;
+        if(!owner||owner.closed||owner.foregroundInactive||error||!image||
+           ![owner.tabs containsObject:tab]||![tab.URL isEqual:url])return;
+        [owner.tabPreviews setObject:image forKey:tab];
+        if(owner.tabOverview)[owner rebuildTabOverview];
+    }];
+}
+- (void)hideTabOverview {
+    [self.tabOverview removeFromSuperview];self.tabOverview=nil;
+}
+- (void)showTabOverview {
+    if(self.closed||self.foregroundInactive)return;
+    if(self.tabOverview){[self hideTabOverview];return;}
+    [self.address resignFirstResponder];
+    [self capturePreview:self.web];
+    self.tabOverview=[UIView new];self.tabOverview.backgroundColor=UIColor.systemBackgroundColor;
+    self.tabOverview.translatesAutoresizingMaskIntoConstraints=NO;
+    [self.webContainer addSubview:self.tabOverview];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.tabOverview.topAnchor constraintEqualToAnchor:self.webContainer.topAnchor],
+        [self.tabOverview.bottomAnchor constraintEqualToAnchor:self.webContainer.bottomAnchor],
+        [self.tabOverview.leadingAnchor constraintEqualToAnchor:self.webContainer.leadingAnchor],
+        [self.tabOverview.trailingAnchor constraintEqualToAnchor:self.webContainer.trailingAnchor]
+    ]];
+    [self rebuildTabOverview];
+}
+- (void)rebuildTabOverview {
+    if(!self.tabOverview)return;
+    for(UIView *view in [self.tabOverview.subviews copy])[view removeFromSuperview];
+    UIScrollView *scroll=[UIScrollView new];scroll.translatesAutoresizingMaskIntoConstraints=NO;
+    UIStackView *grid=[UIStackView new];grid.axis=UILayoutConstraintAxisVertical;grid.spacing=10;grid.translatesAutoresizingMaskIntoConstraints=NO;
+    [self.tabOverview addSubview:scroll];[scroll addSubview:grid];
+    [NSLayoutConstraint activateConstraints:@[
+        [scroll.topAnchor constraintEqualToAnchor:self.tabOverview.topAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:self.tabOverview.bottomAnchor],
+        [scroll.leadingAnchor constraintEqualToAnchor:self.tabOverview.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:self.tabOverview.trailingAnchor],
+        [grid.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:8],
+        [grid.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-8],
+        [grid.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:8],
+        [grid.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-8],
+        [grid.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-16]
+    ]];
+    __weak typeof(self) weakSelf=self;
+    for(NSUInteger i=0;i<self.tabs.count;i+=2){
+        UIStackView *row=[UIStackView new];row.spacing=10;row.distribution=UIStackViewDistributionFillEqually;
+        for(NSUInteger j=i;j<MIN(i+2,self.tabs.count);j++){
+            WKWebView *tab=self.tabs[j];
+            UIStackView *card=[UIStackView new];card.axis=UILayoutConstraintAxisVertical;card.spacing=4;
+            card.backgroundColor=UIColor.secondarySystemBackgroundColor;card.layer.cornerRadius=12;card.clipsToBounds=YES;
+            UIButton *preview=[UIButton buttonWithType:UIButtonTypeSystem];
+            UIImage *image=[self.tabPreviews objectForKey:tab];
+            [preview setImage:image?[image imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal]:[UIImage systemImageNamed:@"globe"] forState:UIControlStateNormal];
+            preview.imageView.contentMode=UIViewContentModeScaleAspectFit;preview.clipsToBounds=YES;
+            [preview.heightAnchor constraintEqualToConstant:150].active=YES;
+            preview.accessibilityLabel=tab.title?:tab.URL.host?:[self label:@"Tab mới" en:@"New tab"];
+            [preview addAction:[UIAction actionWithHandler:^(UIAction *action){
+                TDPrivateBrowser *owner=weakSelf;if([owner.tabs containsObject:tab])[owner showTab:tab];
+            }] forControlEvents:UIControlEventTouchUpInside];
+            UILabel *label=[UILabel new];label.text=tab.title.length?tab.title:(tab.URL.host?:[self label:@"Tab mới" en:@"New tab"]);
+            label.font=[UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];label.lineBreakMode=NSLineBreakByTruncatingTail;
+            [label setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+            UIButton *close=[UIButton buttonWithType:UIButtonTypeSystem];[close setImage:[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
+            close.accessibilityLabel=[self label:@"Đóng tab" en:@"Close tab"];close.enabled=self.tabs.count>1;
+            [close.widthAnchor constraintEqualToConstant:44].active=YES;[close.heightAnchor constraintEqualToConstant:44].active=YES;
+            [close addAction:[UIAction actionWithHandler:^(UIAction *action){[weakSelf closeSpecificTab:tab];}] forControlEvents:UIControlEventTouchUpInside];
+            UIStackView *footer=[[UIStackView alloc] initWithArrangedSubviews:@[label,close]];
+            footer.alignment=UIStackViewAlignmentCenter;footer.layoutMargins=UIEdgeInsetsMake(0,8,0,0);footer.layoutMarginsRelativeArrangement=YES;
+            [card addArrangedSubview:preview];[card addArrangedSubview:footer];
+            if(tab==self.web){card.layer.borderWidth=2;card.layer.borderColor=self.view.tintColor.CGColor;}
+            [row addArrangedSubview:card];
+        }
+        if(row.arrangedSubviews.count==1)[row addArrangedSubview:[UIView new]];
+        [grid addArrangedSubview:row];
+    }
 }
 - (void)refreshStatus {
     if(self.running||self.paused){
@@ -223,7 +323,10 @@ static TDPrivateBrowser *currentBrowser;
     }
 }
 - (void)showTab:(WKWebView *)tab {
-    if(!tab||tab==self.web)return;
+    if(!tab||![self.tabs containsObject:tab])return;
+    [self hideTabOverview];
+    if(tab==self.web)return;
+    [self capturePreview:self.web];
     if(self.running){
         if(self.waiting)[self pauseRecipe];
         else [self stopRecipe];
@@ -235,7 +338,7 @@ static TDPrivateBrowser *currentBrowser;
     [self refreshTabs];[self refreshStatus];
 }
 - (void)createTab:(NSURL *)url {
-    if(self.closed||self.tabs.count>=4)return;
+    if(self.closed||self.foregroundInactive||self.tabs.count>=TDMaxTabs)return;
     WKWebViewConfiguration *config=[WKWebViewConfiguration new];
     config.websiteDataStore=self.dataStore;
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
@@ -245,6 +348,13 @@ static TDPrivateBrowser *currentBrowser;
     config.userContentController=[WKUserContentController new];
     config.preferences.javaScriptCanOpenWindowsAutomatically=NO;
     config.defaultWebpagePreferences.allowsContentJavaScript=YES;
+    WKWebView *tab=[self attachTabWithConfiguration:config];
+    if(!tab)return;
+    if(url)[tab loadRequest:[NSURLRequest requestWithURL:url]];
+    else [self.address becomeFirstResponder];
+}
+- (WKWebView *)attachTabWithConfiguration:(WKWebViewConfiguration *)config {
+    if(self.closed||self.foregroundInactive||self.tabs.count>=TDMaxTabs)return nil;
     WKWebView *tab=[[WKWebView alloc] initWithFrame:CGRectZero configuration:config];
     tab.navigationDelegate=self;tab.UIDelegate=self;
     tab.translatesAutoresizingMaskIntoConstraints=NO;tab.hidden=YES;
@@ -255,24 +365,21 @@ static TDPrivateBrowser *currentBrowser;
         [tab.topAnchor constraintEqualToAnchor:self.webContainer.topAnchor],
         [tab.bottomAnchor constraintEqualToAnchor:self.webContainer.bottomAnchor]
     ]];
-    [self showTab:tab];
-    if(url)[tab loadRequest:[NSURLRequest requestWithURL:url]];
-    else [self.address becomeFirstResponder];
+    [self showTab:tab];return tab;
 }
 - (void)addTab {[self createTab:nil];}
-- (void)selectTab {
-    NSInteger index=self.tabPicker.selectedSegmentIndex;
-    if(index>=0&&(NSUInteger)index<self.tabs.count)[self showTab:self.tabs[(NSUInteger)index]];
-}
-- (void)closeTab {
-    if(self.tabs.count<=1||!self.web)return;
-    WKWebView *tab=self.web;
+- (void)closeTab {[self closeSpecificTab:self.web];}
+- (void)closeSpecificTab:(WKWebView *)tab {
+    if(self.tabs.count<=1||!tab)return;
     if(tab==self.recipeWeb)[self stopRecipe];
     NSUInteger index=[self.tabs indexOfObjectIdenticalTo:tab];
     if(index==NSNotFound)return;
+    BOOL wasActive=tab==self.web,overview=self.tabOverview!=nil;
     [tab stopLoading];tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab removeFromSuperview];
-    [self.tabs removeObjectAtIndex:index];self.web=nil;
-    [self showTab:self.tabs[MIN(index,self.tabs.count-1)]];
+    [self.tabPreviews removeObjectForKey:tab];
+    [self.tabs removeObjectAtIndex:index];
+    if(wasActive){self.web=nil;[self showTab:self.tabs[MIN(index,self.tabs.count-1)]];if(overview)[self showTabOverview];}
+    else [self refreshTabs];
 }
 - (void)showTools {
     if(self.closed||[self activeBrowserModal])return;
@@ -857,6 +964,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     self.toolsPopup=nil;self.importPicker.delegate=nil;self.importPicker=nil;
     [self removeExtension];self.scriptID=nil;self.scriptSource=nil;self.scriptOrigin=nil;self.scriptName=nil;[self.scriptLogs removeAllObjects];
     for(WKWebView *tab in self.tabs){[tab stopLoading];tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab removeFromSuperview];}
+    [self hideTabOverview];[self.tabPreviews removeAllObjects];
     [self.tabs removeAllObjects];self.web=nil;self.dataStore=nil;self.processPool=nil;self.extensionController=nil;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     if(currentBrowser==self)currentBrowser=nil;
@@ -874,7 +982,8 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 - (void)forward {[self stopForActiveNavigation];if(self.web.canGoForward)[self.web goForward];}
 - (void)reload {[self stopForActiveNavigation];[self.web reload];}
 - (BOOL)textFieldShouldReturn:(UITextField *)field {
-    NSURL *url=TDHTTPS(field.text?:@"");if(!url){self.status.text=[self label:@"Chỉ hỗ trợ HTTPS" en:@"HTTPS only"];return NO;}
+    NSURL *url=TDAddress(field.text?:@"");if(!url){[self notice:[self label:@"Địa chỉ không hợp lệ hoặc không phải HTTPS" en:@"Invalid address or not HTTPS"]];return NO;}
+    [self hideTabOverview];
     [self stopForActiveNavigation];[field resignFirstResponder];[self.web loadRequest:[NSURLRequest requestWithURL:url]];return YES;
 }
 - (BOOL)valid:(NSUInteger)token {
@@ -975,6 +1084,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     decisionHandler(allowed?WKNavigationActionPolicyAllow:WKNavigationActionPolicyCancel);
 }
 - (void)webView:(WKWebView *)web didStartProvisionalNavigation:(WKNavigation *)nav {
+    [self.tabPreviews removeObjectForKey:web];
     if(web==self.web)self.documentEpoch++;
     if(web==self.recipeWeb)[self stopRecipe];
     if(web==self.web&&!self.running&&!self.paused){self.lastTaskStatus=nil;[self refreshStatus];}
@@ -982,6 +1092,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 - (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)nav {
     if(web==self.web)self.address.text=web.URL.absoluteString;
     [self refreshTabs];[self refreshStatus];
+    if(web==self.web)[self capturePreview:web];
 }
 - (void)webView:(WKWebView *)web didFailProvisionalNavigation:(WKNavigation *)nav withError:(NSError *)error {
     if(error.code==NSURLErrorCancelled&&[error.domain isEqualToString:NSURLErrorDomain])return;
@@ -999,8 +1110,15 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     else if(web==self.web&&!self.running&&!self.paused){self.lastTaskStatus=[self label:@"Trang đã dừng; hãy tải lại" en:@"Page stopped; reload to continue"];[self refreshStatus];}
 }
 - (WKWebView *)webView:(WKWebView *)web createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration forNavigationAction:(WKNavigationAction *)action windowFeatures:(WKWindowFeatures *)features {
-    // Do not open unmanaged windows or automatically follow popup destinations.
-    return nil;
+    // Standard user-tapped HTTPS links with target=_blank become managed tabs.
+    // Script-generated windows and untrusted schemes remain blocked.
+    if(self.closed||self.foregroundInactive||web!=self.web||action.targetFrame||
+       action.navigationType!=WKNavigationTypeLinkActivated||![action.request.HTTPMethod isEqualToString:@"GET"]||
+       !TDHTTPS(action.request.URL.absoluteString?:@"")||configuration.websiteDataStore!=self.dataStore)return nil;
+    if(self.tabs.count>=TDMaxTabs){
+        [self notice:[self label:@"Đã đạt giới hạn 8 tab" en:@"8-tab limit reached"]];return nil;
+    }
+    return [self attachTabWithConfiguration:configuration];
 }
 @end
 
