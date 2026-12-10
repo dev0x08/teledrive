@@ -54,7 +54,9 @@ static BOOL TDSameOrigin(NSURL *a,NSURL *b) {
     WKBackForwardListItem *item=tab.backForwardList.currentItem;
     if(!item||!TDGroupURL(item.URL))return;
     NSHashTable *items=[self.getItems objectForKey:tab];
-    if(!items){items=[NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory|NSPointerFunctionsObjectPointerPersonality];[self.getItems setObject:items forKey:tab];}
+    if(!items){items=[NSHashTable hashTableWithOptions:NSPointerFunctionsStrongMemory|NSPointerFunctionsObjectPointerPersonality];[self.getItems setObject:items forKey:tab];}
+    // Keep a bounded set of verified GET history items, compared by identity.
+    if(items.count>=128)[items removeAllObjects];
     [items addObject:item];
 }
 - (BOOL)canMirror:(WKWebView *)source {
