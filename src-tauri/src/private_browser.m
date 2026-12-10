@@ -351,6 +351,17 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self loadBrowserPreferences];
     self.scriptLogs=[NSMutableDictionary dictionary];
     self.tabSync=[TDTabSync new];
+    __weak typeof(self) weakSyncOwner=self;
+    self.tabSync.accountActionProposal=^(NSString *kind,NSUInteger count,void (^approve)(void)){
+        TDPrivateBrowser *owner=weakSyncOwner;
+        if(!owner||![owner canSyncTabs]||!count||!approve)return;
+        BOOL login=[kind isEqual:@"login"];
+        UIAlertController *alert=[UIAlertController alertControllerWithTitle:login?[owner label:@"Đồng bộ mở đăng nhập?" en:@"Open sign-in on other tabs?"]:[owner label:@"Đồng bộ đăng xuất?" en:@"Sign out on other tabs?"]
+            message:[NSString stringWithFormat:@"%@ %lu %@\n%@",[owner label:@"Áp dụng thao tác tương ứng cho" en:@"Apply corresponding action to"],(unsigned long)count,[owner label:@"tab phụ" en:@"followers"],[owner label:@"Chỉ thực hiện nếu tìm thấy đúng nút. Không sao chép mật khẩu hoặc mã xác thực." en:@"Only matching controls will be activated. No password or verification-code copying."]] preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:[owner label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:[owner label:@"Xác nhận" en:@"Confirm"] style:login?UIAlertActionStyleDefault:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){(void)a;approve();}]];
+        [owner presentBrowserModal:alert];
+    };
     self.tabRecipes=[NSMapTable weakToStrongObjectsMapTable];self.pausedRecipes=[NSMapTable weakToStrongObjectsMapTable];
     self.suppressAutomaticOnce=[NSHashTable weakObjectsHashTable];
     self.tabs=[NSMutableArray array];
@@ -525,7 +536,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 - (void)presentBrowserModal:(UIViewController *)modal {
     if(self.closed||!self.regionVisible||self.foregroundInactive||!self.embeddedHost||self.embeddedHost.presentedViewController)return;
     [self.address resignFirstResponder];[self hideAddressSuggestions];
-    [self.tabSync invalidateControlCapture];
+    [self.tabSync invalidateControlCapture];[self.tabSync invalidateAccountActionArm];
     self.browserModal=modal;
     [self.embeddedHost presentViewController:modal animated:YES completion:nil];
 }
@@ -780,11 +791,13 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 }
 - (void)startTabSyncControlTimer {
     [self.tabSyncControlTimer invalidate];self.tabSyncControlTimer=nil;
-    if(!self.tabSync.controlsEnabled)return;
+    if(!self.tabSync.controlsEnabled&&!self.tabSync.accountActionsEnabled)return;
     __weak typeof(self) weakSelf=self;
     self.tabSyncControlTimer=[NSTimer timerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *timer){
         TDPrivateBrowser *owner=weakSelf;if(!owner||owner.closed||!owner.tabSync.isActive){[timer invalidate];return;}
-        if([owner canSyncTabs])[owner.tabSync pollControlsFrom:owner.web];
+        if([owner canSyncTabs]){
+            [owner.tabSync pollControlsFrom:owner.web];[owner.tabSync armAccountActionsFrom:owner.web];
+        }
     }];
     [[NSRunLoop mainRunLoop] addTimer:self.tabSyncControlTimer forMode:NSRunLoopCommonModes];
 }
@@ -817,6 +830,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
       @{@"title":[self label:@"Cuộn trang tương ứng" en:@"Mirror scrolling"],@"toggle":@(self.tabSync.scrollEnabled)},
       @{@"title":[self label:@"Mở liên kết cùng website" en:@"Mirror same-site links"],@"detail":[self label:@"Chỉ liên kết HTTPS thông thường, không biểu mẫu." en:@"Ordinary HTTPS links only, no forms."],@"toggle":@(self.tabSync.linksEnabled)},
       @{@"title":[self label:@"Đồng bộ điều khiển giao diện" en:@"Mirror UI controls"],@"detail":[self label:@"Checkbox, radio, dropdown, mở/thu gọn trên trang có khai báo hỗ trợ; không sao chép click." en:@"Opt-in checkbox, radio, dropdown and disclosure state; no click replay."],@"toggle":@(self.tabSync.controlsEnabled)},
+      @{@"title":[self label:@"Đồng bộ đăng nhập / đăng xuất" en:@"Mirror sign-in / sign-out"],@"detail":[self label:@"Tìm nút tương ứng trên tab phụ; xác nhận trước khi thực hiện. Không nhập thông tin xác thực." en:@"Find matching account controls; confirm before applying. No credential entry."],@"toggle":@(self.tabSync.accountActionsEnabled)},
       @{@"title":[self label:@"Chọn tất cả tab phụ" en:@"Select all followers"]},
       @{@"title":[self label:@"Hủy nhóm đồng bộ" en:@"Clear group"],@"destructive":@YES}
     ]];
@@ -845,16 +859,17 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
                 if([o.tabSync start]){
                     o.syncButton.backgroundColor=UIColor.tertiarySystemFillColor;
                     o.syncButton.accessibilityValue=[o label:@"Đang đồng bộ" en:@"On"];
-                    [page.navigationController dismissViewControllerAnimated:YES completion:^{if(o.tabSync.isActive&&o.regionVisible&&!o.closed){[o startTabSyncControlTimer];if([o canSyncTabs]&&o.tabSync.controlsEnabled)[o.tabSync pollControlsFrom:o.web];}}];return;
+                    [page.navigationController dismissViewControllerAnimated:YES completion:^{if(o.tabSync.isActive&&o.regionVisible&&!o.closed){[o startTabSyncControlTimer];if([o canSyncTabs]){[o.tabSync pollControlsFrom:o.web];[o.tabSync armAccountActionsFrom:o.web];}}}];return;
                 }
             }
         }else if(index==3){[o pauseTabSync];o.tabSync.navigationEnabled=!o.tabSync.navigationEnabled;}
         else if(index==4){[o pauseTabSync];o.tabSync.scrollEnabled=!o.tabSync.scrollEnabled;}
-        else if(index==5){[o pauseTabSync];o.tabSync.linksEnabled=!o.tabSync.linksEnabled;}
+        else if(index==5){[o pauseTabSync];o.tabSync.linksEnabled=!o.tabSync.linksEnabled;if(o.tabSync.linksEnabled)o.tabSync.accountActionsEnabled=NO;}
         else if(index==6){[o pauseTabSync];o.tabSync.controlsEnabled=!o.tabSync.controlsEnabled;}
-        else if(index==7){[o pauseTabSync];[o.tabSync selectAllFrom:o.tabs];}
-        else if(index==8){[o.tabSync reset];[o pauseTabSync];[o.tabSync setLeaderTab:o.web];}
-        else if(index>=9&&index-9<o.tabs.count){[o pauseTabSync];[o.tabSync toggleTarget:o.tabs[index-9]];}
+        else if(index==7){[o pauseTabSync];o.tabSync.accountActionsEnabled=!o.tabSync.accountActionsEnabled;if(o.tabSync.accountActionsEnabled)o.tabSync.linksEnabled=NO;}
+        else if(index==8){[o pauseTabSync];[o.tabSync selectAllFrom:o.tabs];}
+        else if(index==9){[o pauseTabSync];[o.tabSync reset];[o.tabSync setLeaderTab:o.web];}
+        else if(index>=10&&index-10<o.tabs.count){[o pauseTabSync];[o.tabSync toggleTarget:o.tabs[index-10]];}
         [o refreshTabSync:page];
     };
     [self refreshTabSync:list];
@@ -2472,6 +2487,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     // FIX: A slow navigation must not overwrite an address the user is typing.
     if(web==self.web&&!self.address.isFirstResponder)self.address.text=web.URL.absoluteString;
     [self refreshTabs];[self refreshStatus];
+    if(web==self.web){[self.tabSync invalidateAccountActionArm];if([self canSyncTabs])[self.tabSync armAccountActionsFrom:web];}
     if([self.suppressAutomaticOnce containsObject:web])[self.suppressAutomaticOnce removeObject:web];
     else if(web==self.web)[self queueAutomaticScriptsForWeb:web];
     // Capture previews only on tab switching or opening the overview, not on every navigation.
