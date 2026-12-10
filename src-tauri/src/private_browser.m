@@ -43,6 +43,11 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,strong) UIDocumentPickerViewController *importPicker;
 @property(nonatomic,copy) NSString *importKind;
 @property(nonatomic,copy) NSString *importOrigin;
+@property(nonatomic,copy) NSString *accountScope;
+@property(nonatomic,strong) NSURL *libraryURL;
+@property(nonatomic,strong) NSMutableArray<NSDictionary *> *scriptLibrary;
+@property(nonatomic,strong) NSMutableArray<NSDictionary *> *extensionLibrary;
+@property(nonatomic,copy) NSString *activeExtensionID;
 @property(nonatomic,copy) NSString *scriptSource;
 @property(nonatomic,copy) NSString *scriptName;
 @property(nonatomic,copy) NSString *scriptOrigin;
@@ -74,6 +79,11 @@ static UIViewController *TDPresenter(void) {
 - (void)showExtensionTools;
 - (void)pickImport:(NSString *)kind;
 - (void)confirmScript;
+- (void)loadLibrary;
+- (BOOL)saveLibrary;
+- (void)showScriptRecord:(NSDictionary *)record;
+- (void)showExtensionRecord:(NSDictionary *)record;
+- (void)activateExtension:(NSDictionary *)record;
 - (void)importCSSFolder:(NSURL *)folder origin:(NSString *)origin;
 @end
 static TDPrivateBrowser *currentBrowser;
@@ -91,6 +101,7 @@ static TDPrivateBrowser *currentBrowser;
     [super viewDidLoad];
     self.view.backgroundColor=UIColor.systemBackgroundColor;
     self.view.tintColor=[UIColor colorWithRed:0.03 green:0.36 blue:0.24 alpha:1];
+    [self loadLibrary];
     self.tabs=[NSMutableArray array];
     self.dataStore=WKWebsiteDataStore.nonPersistentDataStore;
     self.processPool=[WKProcessPool new];
@@ -275,36 +286,158 @@ static TDPrivateBrowser *currentBrowser;
         if(weakSelf&&!weakSelf.closed&&!weakSelf.presentedViewController)action();
     });
 }
+// Metadata grammar adapted from BrownBear/ScriptEngine/ScriptMetadataParser.swift
+// MIT License, Copyright (c) 2026 BrownBear contributors. See THIRD_PARTY/BrownBear-LICENSE.txt.
+// Metadata is descriptive only; the exact origin is approved independently.
+static NSDictionary *TDMetadata(NSString *source) {
+    NSRegularExpression *block=[NSRegularExpression regularExpressionWithPattern:@"(?s)//[ \\t]*==UserScript==[ \\t]*\\r?\\n(.*?)\\r?\\n[ \\t]*//[ \\t]*==/UserScript==" options:0 error:NULL];
+    NSTextCheckingResult *match=[block firstMatchInString:source options:0 range:NSMakeRange(0,source.length)];
+    if(!match)return @{};
+    NSString *header=[source substringWithRange:[match rangeAtIndex:1]];
+    NSRegularExpression *line=[NSRegularExpression regularExpressionWithPattern:@"(?m)^[ \\t]*//[ \\t]*@([\\w:-]+)[ \\t]*(.*?)[ \\t]*$" options:0 error:NULL];
+    NSMutableDictionary *result=[NSMutableDictionary dictionary];
+    NSSet *single=[NSSet setWithArray:@[@"name",@"version",@"namespace",@"description",@"run-at"]];
+    NSSet *multi=[NSSet setWithArray:@[@"match",@"include",@"exclude",@"exclude-match",@"grant",@"connect",@"require",@"resource"]];
+    for(NSTextCheckingResult *m in [line matchesInString:header options:0 range:NSMakeRange(0,header.length)]){
+        NSString *key=[header substringWithRange:[m rangeAtIndex:1]].lowercaseString;
+        NSString *value=[[header substringWithRange:[m rangeAtIndex:2]] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if([single containsObject:key])result[key]=value;
+        else if([multi containsObject:key]&&value.length){
+            NSMutableArray *values=result[key]?:[NSMutableArray array];
+            if(values.count<50)[values addObject:value];result[key]=values;
+        }
+    }
+    return result;
+}
+- (void)loadLibrary {
+    self.scriptLibrary=[NSMutableArray array];self.extensionLibrary=[NSMutableArray array];
+    NSURL *root=[NSFileManager.defaultManager URLForDirectory:NSApplicationSupportDirectory inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:NULL];
+    if(!root||self.accountScope.length!=64)return;
+    NSURL *dir=[root URLByAppendingPathComponent:@"TeleDriveBrowserLibrary" isDirectory:YES];
+    if(![NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:@{NSFileProtectionKey:NSFileProtectionComplete} error:NULL])return;
+    self.libraryURL=[dir URLByAppendingPathComponent:[self.accountScope stringByAppendingString:@".json"]];
+    NSData *data=[NSData dataWithContentsOfURL:self.libraryURL options:NSDataReadingMappedIfSafe error:NULL];
+    if(data.length>12*1024*1024)return;
+    id object=data?[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]:nil;
+    if(![object isKindOfClass:NSDictionary.class])return;
+    for(NSString *key in @[@"scripts",@"extensions"]){
+        id rows=object[key];if(![rows isKindOfClass:NSArray.class])continue;
+        NSMutableArray *out=[key isEqualToString:@"scripts"]?self.scriptLibrary:self.extensionLibrary;
+        for(id row in rows){
+            if(out.count>=12)break;
+            if(![row isKindOfClass:NSDictionary.class]||![row[@"id"] isKindOfClass:NSString.class]||
+                ![row[@"name"] isKindOfClass:NSString.class]||![row[@"origin"] isKindOfClass:NSString.class]||
+                ![row[@"enabled"] isKindOfClass:NSNumber.class])continue;
+            if([key isEqualToString:@"scripts"]){
+                if(![row[@"source"] isKindOfClass:NSString.class]||[row[@"source"] lengthOfBytesUsingEncoding:NSUTF8StringEncoding]>262144)continue;
+            }else if(![row[@"manifest"] isKindOfClass:NSDictionary.class]||![row[@"styles"] isKindOfClass:NSDictionary.class])continue;
+            [out addObject:row];
+        }
+    }
+}
+- (BOOL)saveLibrary {
+    if(!self.libraryURL)return NO;
+    NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"scripts":self.scriptLibrary,@"extensions":self.extensionLibrary} options:0 error:NULL];
+    return data&&data.length<=12*1024*1024&&[data writeToURL:self.libraryURL options:NSDataWritingAtomic|NSDataWritingFileProtectionComplete error:NULL];
+}
 - (void)showScriptTools {
     UIAlertController *menu=[UIAlertController alertControllerWithTitle:@"Userscript"
-        message:self.scriptName?:[self label:@"Chưa nhập script" en:@"No imported script"] preferredStyle:UIAlertControllerStyleActionSheet];
+        message:[NSString stringWithFormat:@"%@ %lu/12",[self label:@"Thư viện" en:@"Library"],(unsigned long)self.scriptLibrary.count] preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf=self;
-    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Nhập file .js" en:@"Import .js"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+    UIAlertAction *import=[UIAlertAction actionWithTitle:[self label:@"Nhập file .js / .user.js" en:@"Import .js / .user.js"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
         [weakSelf afterSheet:^{[weakSelf pickImport:@"script"];}];
-    }]];
-    UIAlertAction *run=[UIAlertAction actionWithTitle:[self label:@"Chạy thủ công" en:@"Run manually"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
-        [weakSelf afterSheet:^{[weakSelf confirmScript];}];
     }];
-    run.enabled=self.scriptSource.length&&[self.scriptOrigin isEqualToString:TDOrigin(self.web.URL)]&&!self.web.loading;
-    [menu addAction:run];
-    if(self.scriptSource)[menu addAction:[UIAlertAction actionWithTitle:[self label:@"Gỡ script" en:@"Remove script"] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){
-        weakSelf.scriptSource=nil;weakSelf.scriptOrigin=nil;weakSelf.scriptName=nil;
+    import.enabled=self.scriptLibrary.count<12;[menu addAction:import];
+    for(NSDictionary *record in self.scriptLibrary){
+        NSString *title=[NSString stringWithFormat:@"%@ %@",[record[@"enabled"] boolValue]?@"●":@"○",record[@"name"]];
+        [menu addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+            [weakSelf afterSheet:^{[weakSelf showScriptRecord:record];}];
+        }]];
+    }
+    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Đóng" en:@"Close"] style:UIAlertActionStyleCancel handler:nil]];
+    [self showSubmenu:menu];
+}
+- (void)showScriptRecord:(NSDictionary *)record {
+    if(![self.scriptLibrary containsObject:record])return;
+    NSDictionary *metadata=TDMetadata(record[@"source"]);
+    NSString *detail=[NSString stringWithFormat:@"%@ · %@\n%@",
+        metadata[@"version"]?:@"—",record[@"origin"],[self label:@"Chạy thủ công, không tự cấp quyền từ metadata." en:@"Manual execution; metadata does not grant access."]];
+    UIAlertController *menu=[UIAlertController alertControllerWithTitle:record[@"name"] message:detail preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf=self;
+    BOOL enabled=[record[@"enabled"] boolValue];
+    UIAlertAction *run=[UIAlertAction actionWithTitle:[self label:@"Chạy một lần" en:@"Run once"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        [weakSelf afterSheet:^{
+            TDPrivateBrowser *o=weakSelf;
+            if(![o.scriptLibrary containsObject:record]||![record[@"enabled"] boolValue])return;
+            o.scriptSource=record[@"source"];o.scriptName=record[@"name"];o.scriptOrigin=record[@"origin"];[o confirmScript];
+        }];
+    }];
+    run.enabled=enabled&&[record[@"origin"] isEqualToString:TDOrigin(self.web.URL)]&&!self.web.loading;[menu addAction:run];
+    [menu addAction:[UIAlertAction actionWithTitle:enabled?[self label:@"Tắt" en:@"Disable"]:[self label:@"Bật" en:@"Enable"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        TDPrivateBrowser *o=weakSelf;NSUInteger index=[o.scriptLibrary indexOfObject:record];if(!o||index==NSNotFound)return;
+        NSMutableDictionary *updated=[record mutableCopy];updated[@"enabled"]=@(!enabled);o.scriptLibrary[index]=updated;
+        if(![o saveLibrary]){o.scriptLibrary[index]=record;[o notice:[o label:@"Không lưu được thay đổi" en:@"Could not save change"]];}
+    }]];
+    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Xem mã nguồn" en:@"View source"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        [weakSelf afterSheet:^{
+            TDPrivateBrowser *o=weakSelf;if(!o)return;
+            UIViewController *reader=[UIViewController new];reader.view.backgroundColor=UIColor.systemBackgroundColor;
+            UITextView *source=[UITextView new];source.text=record[@"source"];source.editable=NO;source.font=[UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightRegular];source.translatesAutoresizingMaskIntoConstraints=NO;
+            UIButton *close=[UIButton buttonWithType:UIButtonTypeSystem];[close setTitle:[o label:@"Đóng" en:@"Close"] forState:UIControlStateNormal];close.translatesAutoresizingMaskIntoConstraints=NO;
+            __weak UIViewController *weakReader=reader;
+            [close addAction:[UIAction actionWithHandler:^(UIAction *action){[weakReader dismissViewControllerAnimated:YES completion:nil];}] forControlEvents:UIControlEventTouchUpInside];
+            [reader.view addSubview:close];[reader.view addSubview:source];UILayoutGuide *g=reader.view.safeAreaLayoutGuide;
+            [NSLayoutConstraint activateConstraints:@[[close.topAnchor constraintEqualToAnchor:g.topAnchor],[close.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-16],[close.heightAnchor constraintEqualToConstant:44],[source.topAnchor constraintEqualToAnchor:close.bottomAnchor],[source.leadingAnchor constraintEqualToAnchor:g.leadingAnchor],[source.trailingAnchor constraintEqualToAnchor:g.trailingAnchor],[source.bottomAnchor constraintEqualToAnchor:g.bottomAnchor]]];
+            [o presentViewController:reader animated:YES completion:nil];
+        }];
+    }]];
+    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Gỡ script" en:@"Remove script"] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){
+        TDPrivateBrowser *o=weakSelf;NSUInteger index=[o.scriptLibrary indexOfObject:record];if(!o||index==NSNotFound)return;
+        [o.scriptLibrary removeObjectAtIndex:index];
+        if(![o saveLibrary]){[o.scriptLibrary insertObject:record atIndex:index];[o notice:[o label:@"Không lưu được thay đổi" en:@"Could not save change"]];}
+        o.scriptSource=nil;o.scriptName=nil;o.scriptOrigin=nil;
     }]];
     [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Đóng" en:@"Close"] style:UIAlertActionStyleCancel handler:nil]];
     [self showSubmenu:menu];
 }
 - (void)showExtensionTools {
-    NSString *detail=self.extensionName?:[self label:@"Hỗ trợ extension CSS giới hạn theo website (iOS 18.4+)." en:@"Site-scoped CSS extensions (iOS 18.4+)."];
-    UIAlertController *menu=[UIAlertController alertControllerWithTitle:[self label:@"Extension bên thứ ba" en:@"Third-party extension"] message:detail preferredStyle:UIAlertControllerStyleActionSheet];
+    UIAlertController *menu=[UIAlertController alertControllerWithTitle:[self label:@"Extension bên thứ ba" en:@"Third-party extension"]
+        message:[NSString stringWithFormat:@"%lu/12 · CSS · iOS 18.4+",(unsigned long)self.extensionLibrary.count] preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf=self;
     UIAlertAction *install=[UIAlertAction actionWithTitle:[self label:@"Nhập thư mục extension" en:@"Import extension folder"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
         [weakSelf afterSheet:^{[weakSelf pickImport:@"extension"];}];
     }];
-    install.enabled=self.extensionController!=nil&&!self.extensionLoading&&!self.extensionContext&&TDOrigin(self.web.URL).length>0;
+    install.enabled=self.extensionController!=nil&&!self.extensionLoading&&self.extensionLibrary.count<12&&TDOrigin(self.web.URL).length>0;
     [menu addAction:install];
-    if(self.extensionContext)[menu addAction:[UIAlertAction actionWithTitle:[self label:@"Gỡ extension" en:@"Remove extension"] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){
-        BOOL removed=[weakSelf removeExtension];[weakSelf notice:removed?[weakSelf label:@"Đã gỡ extension; tải lại trang để bỏ giao diện cũ." en:@"Extension removed; reload to clear existing styles."]:[weakSelf label:@"Không gỡ được; đóng trình duyệt để kết thúc phiên." en:@"Could not unload; close the browser to end the session."]];
-    }]];
+    for(NSDictionary *record in self.extensionLibrary){
+        NSString *title=[NSString stringWithFormat:@"%@ %@",[record[@"id"] isEqual:self.activeExtensionID]?@"●":@"○",record[@"name"]];
+        [menu addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+            [weakSelf afterSheet:^{[weakSelf showExtensionRecord:record];}];
+        }]];
+    }
+    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Đóng" en:@"Close"] style:UIAlertActionStyleCancel handler:nil]];
+    [self showSubmenu:menu];
+}
+- (void)showExtensionRecord:(NSDictionary *)record {
+    if(![self.extensionLibrary containsObject:record])return;
+    BOOL active=[record[@"id"] isEqual:self.activeExtensionID];
+    UIAlertController *menu=[UIAlertController alertControllerWithTitle:record[@"name"] message:record[@"origin"] preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf=self;
+    UIAlertAction *toggle=[UIAlertAction actionWithTitle:active?[self label:@"Tắt" en:@"Disable"]:[self label:@"Bật cho phiên này" en:@"Enable for this session"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        TDPrivateBrowser *o=weakSelf;if(!o)return;
+        if(active){BOOL ok=[o removeExtension];[o notice:ok?[o label:@"Đã tắt. Tải lại trang." en:@"Disabled. Reload page."]:[o label:@"Không tắt được; đóng trình duyệt." en:@"Could not disable; close browser."]];}
+        else [o afterSheet:^{[o activateExtension:record];}];
+    }];
+    toggle.enabled=active||(!self.extensionContext&&!self.extensionLoading&&self.extensionController&&[record[@"origin"] isEqualToString:TDOrigin(self.web.URL)]);
+    [menu addAction:toggle];
+    UIAlertAction *remove=[UIAlertAction actionWithTitle:[self label:@"Gỡ extension" en:@"Remove extension"] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){
+        TDPrivateBrowser *o=weakSelf;if(!o)return;
+        if(active&&![o removeExtension])return;
+        NSUInteger index=[o.extensionLibrary indexOfObject:record];if(index==NSNotFound)return;
+        [o.extensionLibrary removeObjectAtIndex:index];
+        if(![o saveLibrary]){[o.extensionLibrary insertObject:record atIndex:index];[o notice:[o label:@"Không lưu được thay đổi" en:@"Could not save change"]];}
+    }];
+    remove.enabled=!self.extensionLoading;[menu addAction:remove];
     [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Đóng" en:@"Close"] style:UIAlertActionStyleCancel handler:nil]];
     [self showSubmenu:menu];
 }
@@ -337,12 +470,16 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(!url||![origin isEqualToString:TDOrigin(self.web.URL)])return;
     BOOL scoped=[url startAccessingSecurityScopedResource];
     if([kind isEqualToString:@"script"]){
-        NSData *data=[url.pathExtension.lowercaseString isEqualToString:@"js"]?TDReadSmallFile(url,65536):nil;
+        NSData *data=[url.pathExtension.lowercaseString isEqualToString:@"js"]?TDReadSmallFile(url,262144):nil;
         NSString *source=data?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:nil;
-        if(source.length){
-            self.scriptSource=source;self.scriptName=url.lastPathComponent;self.scriptOrigin=origin;
-            [self notice:[self label:@"Đã nhập script; chỉ chạy sau khi xác nhận." en:@"Script imported; manual confirmation required."]];
-        }else [self notice:[self label:@"File JS không hợp lệ (tối đa 64 KB)." en:@"Invalid JS file (64 KB maximum)."]];
+        if(source.length&&self.scriptLibrary.count<12){
+            NSDictionary *metadata=TDMetadata(source);NSString *name=metadata[@"name"]?:url.lastPathComponent;
+            if(!name.length)name=url.lastPathComponent;if(name.length>80)name=[name substringToIndex:80];
+            NSDictionary *record=@{@"id":NSUUID.UUID.UUIDString,@"name":name,@"source":source,@"origin":origin,@"enabled":@NO};
+            [self.scriptLibrary addObject:record];
+            if(![self saveLibrary]){[self.scriptLibrary removeLastObject];[self notice:[self label:@"Không lưu được script" en:@"Could not save script"]];}
+            else [self notice:[self label:@"Đã lưu script. Bật và xác nhận trước khi chạy." en:@"Script saved. Enable and confirm before running."]];
+        }else [self notice:[self label:@"File JS không hợp lệ hoặc thư viện đầy (256 KB, 12 script)." en:@"Invalid JS or library full (256 KB, 12 scripts)."]];
     }else if([kind isEqualToString:@"extension"]){
         [self importCSSFolder:url origin:origin];
     }
@@ -381,7 +518,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
         }
     }
 #endif
-    self.extensionContext=nil;self.extensionName=nil;
+    self.extensionContext=nil;self.extensionName=nil;self.activeExtensionID=nil;
     if(self.extensionDirectory)[NSFileManager.defaultManager removeItemAtURL:self.extensionDirectory error:NULL];
     self.extensionDirectory=nil;
     return YES;
@@ -389,7 +526,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 - (void)importCSSFolder:(NSURL *)folder origin:(NSString *)origin {
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
     if(@available(iOS 18.4,*)){
-        if(!self.extensionController||self.extensionContext||self.extensionLoading)return;
+        if(!self.extensionController||self.extensionLoading||self.extensionLibrary.count>=12)return;
         NSURL *page=self.web.URL;
         if(!page.host.length||(page.port&&page.port.integerValue!=443))return;
         NSString *match=[NSString stringWithFormat:@"https://%@/*",page.host.lowercaseString];
@@ -422,6 +559,43 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
         }
         if(!valid){[self notice:[self label:@"Extension không tương thích: chỉ manifest v3 CSS cho miền hiện tại." en:@"Unsupported extension: only manifest v3 CSS for the current host."]];return;}
         NSDictionary *clean=@{@"manifest_version":@3,@"name":name,@"version":version,@"content_scripts":@[@{@"matches":@[match],@"css":[css copy]}]};
+        NSMutableDictionary *styles=[NSMutableDictionary dictionary];
+        for(NSString *file in resources)styles[file]=[resources[file] base64EncodedStringWithOptions:0];
+        NSDictionary *record=@{@"id":NSUUID.UUID.UUIDString,@"name":name,@"origin":origin,@"enabled":@NO,@"manifest":clean,@"styles":styles};
+        [self.extensionLibrary addObject:record];
+        if(![self saveLibrary]){[self.extensionLibrary removeLastObject];[self notice:[self label:@"Không lưu được extension" en:@"Could not save extension"]];}
+        else [self notice:[self label:@"Đã lưu extension. Bật từ thư viện." en:@"Extension saved. Enable from library."]];
+        return;
+    }
+#endif
+    [self notice:[self label:@"Cần iOS và SDK 18.4 trở lên." en:@"Requires iOS and SDK 18.4 or later."]];
+}
+- (void)activateExtension:(NSDictionary *)record {
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
+    if(@available(iOS 18.4,*)){
+        if(self.closed||self.running||self.paused||!self.extensionController||self.extensionContext||self.extensionLoading||
+            ![self.extensionLibrary containsObject:record]||![record[@"origin"] isEqualToString:TDOrigin(self.web.URL)])return;
+        NSString *origin=record[@"origin"],*name=record[@"name"];
+        NSString *match=[NSString stringWithFormat:@"https://%@/*",self.web.URL.host.lowercaseString];
+        if(self.web.URL.port&&self.web.URL.port.integerValue!=443)return;
+        // Rebuild a strictly scoped CSS-only package from saved validated records.
+        id manifest=record[@"manifest"],styles=record[@"styles"];
+        if(![manifest isKindOfClass:NSDictionary.class]||![styles isKindOfClass:NSDictionary.class])return;
+        id rows=manifest[@"content_scripts"];if(![rows isKindOfClass:NSArray.class]||[rows count]!=1)return;
+        id row=[rows firstObject];if(![row isKindOfClass:NSDictionary.class]||![row[@"matches"] isEqual:@[match]])return;
+        id css=row[@"css"];if(![css isKindOfClass:NSArray.class]||[css count]<1||[css count]>5)return;
+        id version=manifest[@"version"];if(![version isKindOfClass:NSString.class])return;
+        NSMutableDictionary *resources=[NSMutableDictionary dictionary];
+        for(id file in css){
+            if(![file isKindOfClass:NSString.class]||[file length]>100||![file isEqual:[file lastPathComponent]]||
+               ![file hasSuffix:@".css"]||[file hasPrefix:@"."]||
+               [file rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_- ."] invertedSet]].location!=NSNotFound)return;
+            id encoded=styles[file];if(![encoded isKindOfClass:NSString.class]||[encoded length]>90000)return;
+            NSData *data=[[NSData alloc] initWithBase64EncodedString:encoded options:0];
+            if(!data.length||data.length>65536||![[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding])return;
+            resources[file]=data;
+        }
+        NSDictionary *clean=@{@"manifest_version":@3,@"name":name,@"version":version,@"content_scripts":@[@{@"matches":@[match],@"css":[css copy]}]};
         self.extensionLoading=YES;
         // Keep only validated resources, never recursively copy an untrusted directory.
         NSURL *target=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[@"td-extension-" stringByAppendingString:NSUUID.UUID.UUIDString]] isDirectory:YES];
@@ -446,7 +620,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
                     o.extensionLoading=NO;[NSFileManager.defaultManager removeItemAtURL:target error:NULL];
                     [o notice:[o label:@"WebKit không tải được extension" en:@"WebKit could not load extension"]];return;
                 }
-                o.extensionDirectory=target;o.extensionContext=context;o.extensionName=name;o.extensionLoading=NO;
+                o.extensionDirectory=target;o.extensionContext=context;o.extensionName=name;o.activeExtensionID=record[@"id"];o.extensionLoading=NO;
                 [o notice:[o label:@"Đã cài extension; tải lại trang để áp dụng." en:@"Extension installed; reload to apply."]];
             });
         }];
@@ -605,17 +779,19 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 }
 @end
 
-int32_t td_open_private_browser(const char *rawURL,const char *rawRecipe,bool vi) {
+int32_t td_open_private_browser(const char *rawURL,const char *rawRecipe,bool vi,const char *rawScope) {
     @autoreleasepool {
         NSString *urlString=rawURL?[NSString stringWithUTF8String:rawURL]:nil;
         NSURL *url=TDHTTPS(urlString?:@"");
         NSData *data=rawRecipe?[[NSString stringWithUTF8String:rawRecipe] dataUsingEncoding:NSUTF8StringEncoding]:nil;
         id steps=data?[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]:nil;
-        if(!url||![steps isKindOfClass:NSArray.class])return 0;
+        NSString *scope=rawScope?[NSString stringWithUTF8String:rawScope]:nil;
+        if(!url||![steps isKindOfClass:NSArray.class]||scope.length!=64||
+            [scope rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"] invertedSet]].location!=NSNotFound)return 0;
         __block int32_t result=0;
         void(^open)(void)=^{
             UIViewController *host=TDPresenter();if(!host||currentBrowser||host.isBeingDismissed||[host isKindOfClass:UIAlertController.class])return;
-            TDPrivateBrowser *browser=[TDPrivateBrowser new];browser.initialURL=url;browser.steps=steps;browser.vi=vi;
+            TDPrivateBrowser *browser=[TDPrivateBrowser new];browser.initialURL=url;browser.steps=steps;browser.vi=vi;browser.accountScope=scope;
             browser.modalPresentationStyle=UIModalPresentationFullScreen;currentBrowser=browser;
             [host presentViewController:browser animated:YES completion:nil];result=1;
         };
