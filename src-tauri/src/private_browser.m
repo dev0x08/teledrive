@@ -129,7 +129,10 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,strong) UIButton *settingsButton;
 @property(nonatomic,strong) UIButton *homeButton;
 @property(nonatomic,copy) NSString *searchEngineID;
-- (NSURL *)searchHomeURL;
+@property(nonatomic,strong) NSURL *homepageURL;
+- (NSURL *)configuredHomeURL;
+- (void)showHomepageFrom:(TDBrowserList *)list;
+- (BOOL)saveHomepage:(NSURL *)url from:(TDBrowserList *)list;
 - (void)goHome;
 - (void)showSearchEnginesFrom:(TDBrowserList *)list;
 @property(nonatomic,strong) NSURL *historyURL;
@@ -626,6 +629,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 - (void)loadBrowserPreferences {
     self.historyEntries=[NSMutableArray array];self.historyEnabled=YES;self.restoreTabsEnabled=YES;
     self.searchEngineID=@"google";
+    self.homepageURL=TDHTTPS(@"https://www.google.com/");
     NSURL *root=[NSFileManager.defaultManager URLForDirectory:NSApplicationSupportDirectory inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:NULL];
     NSURL *dir=[root URLByAppendingPathComponent:@"TeleDriveBrowserHistory" isDirectory:YES];
     if(!dir||![NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:@{NSFileProtectionKey:NSFileProtectionComplete} error:NULL])return;
@@ -640,6 +644,9 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     if([state[@"enabled"] isKindOfClass:NSNumber.class])self.historyEnabled=[state[@"enabled"] boolValue];
     if([state[@"restore"] isKindOfClass:NSNumber.class])self.restoreTabsEnabled=[state[@"restore"] boolValue];
     if([state[@"searchEngine"] isKindOfClass:NSString.class])self.searchEngineID=TDSearchEngine(state[@"searchEngine"])[@"id"];
+    if([state[@"homepage"] isKindOfClass:NSString.class]&&[state[@"homepage"] length]<=2048){
+        NSURL *home=TDHTTPS(state[@"homepage"]);if(home)self.homepageURL=home;
+    }
     for(id row in state[@"entries"]){
         if(self.historyEntries.count>=500)break;
         if(![row isKindOfClass:NSDictionary.class]||![row[@"url"] isKindOfClass:NSString.class]||
@@ -650,7 +657,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 }
 - (BOOL)saveBrowserPreferences {
     if(!self.historyURL)return NO;
-    NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"enabled":@(self.historyEnabled),@"restore":@(self.restoreTabsEnabled),@"searchEngine":TDSearchEngine(self.searchEngineID)[@"id"],@"entries":self.historyEntries} options:0 error:NULL];
+    NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"enabled":@(self.historyEnabled),@"restore":@(self.restoreTabsEnabled),@"searchEngine":TDSearchEngine(self.searchEngineID)[@"id"],@"homepage":[self configuredHomeURL].absoluteString,@"entries":self.historyEntries} options:0 error:NULL];
     return data&&data.length<=4194304&&[data writeToURL:self.historyURL options:NSDataWritingAtomic|NSDataWritingFileProtectionComplete error:NULL];
 }
 - (void)recordVisit:(WKWebView *)web {
@@ -694,6 +701,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
         }else if(i==2)[o showHistoryFrom:page];
         else if(i==3)[o showDeleteDataFrom:page];
         else if(i==4)[o showSearchEnginesFrom:page];
+        else if(i==5)[o showHomepageFrom:page];
     };
     [self refreshBrowserSettings:list];
     UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
@@ -706,15 +714,60 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
       @{@"title":[self label:@"Khôi phục tab trước đó" en:@"Restore previous tabs"],@"detail":[self label:@"Mở lại tab khi khởi động ứng dụng." en:@"Reopen tabs when launching the app."],@"toggle":@(self.restoreTabsEnabled)},
       @{@"title":[self label:@"Lịch sử truy cập" en:@"Browsing history"],@"detail":[NSString stringWithFormat:@"%lu %@",(unsigned long)self.historyEntries.count,[self label:@"lượt truy cập" en:@"visits"]]},
       @{@"title":[self label:@"Xóa dữ liệu duyệt web" en:@"Delete browsing data"],@"destructive":@YES},
-      @{@"title":[self label:@"Công cụ tìm kiếm" en:@"Search engine"],@"detail":TDSearchEngine(self.searchEngineID)[@"name"]}
+      @{@"title":[self label:@"Công cụ tìm kiếm" en:@"Search engine"],@"detail":TDSearchEngine(self.searchEngineID)[@"name"]},
+      @{@"title":[self label:@"Trang chủ" en:@"Homepage"],@"detail":[self configuredHomeURL].absoluteString}
     ];
     [list.tableView reloadData];
 }
-- (NSURL *)searchHomeURL {
-    return TDHTTPS(TDSearchEngine(self.searchEngineID)[@"home"]);
+- (NSURL *)configuredHomeURL {
+    return self.homepageURL?:TDHTTPS(@"https://www.google.com/");
 }
 - (void)goHome {
-    [self navigateAddress:[self searchHomeURL]];
+    [self navigateAddress:[self configuredHomeURL]];
+}
+- (BOOL)saveHomepage:(NSURL *)url from:(TDBrowserList *)list {
+    if(!url||url.absoluteString.length>2048||self.closed||self.foregroundInactive||self.clearingBrowserData)return NO;
+    NSURL *old=self.homepageURL;
+    self.homepageURL=url;
+    if(![self saveBrowserPreferences]){
+        self.homepageURL=old;
+        [self notice:[self label:@"Không lưu được trang chủ" en:@"Could not save homepage"]];
+        return NO;
+    }
+    [self refreshBrowserSettings:list];
+    return YES;
+}
+- (void)showHomepageFrom:(TDBrowserList *)list {
+    UIAlertController *editor=[UIAlertController alertControllerWithTitle:[self label:@"Trang chủ mặc định" en:@"Default homepage"]
+        message:[self label:@"Nhập URL HTTPS để mở khi bấm Home. Không ảnh hưởng công cụ tìm kiếm." en:@"Enter an HTTPS URL to open when tapping Home. Search engine is independent."]
+        preferredStyle:UIAlertControllerStyleAlert];
+    [editor addTextFieldWithConfigurationHandler:^(UITextField *field){
+        field.text=[self configuredHomeURL].absoluteString;
+        field.placeholder=@"https://example.com/";
+        field.keyboardType=UIKeyboardTypeURL;field.autocapitalizationType=UITextAutocapitalizationTypeNone;
+        field.autocorrectionType=UITextAutocorrectionTypeNo;field.clearButtonMode=UITextFieldViewModeWhileEditing;
+    }];
+    __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakList=list;__weak UIAlertController *weakEditor=editor;
+    [editor addAction:[UIAlertAction actionWithTitle:[self label:@"Lưu" en:@"Save"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        (void)a;TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;
+        if(!o||!page||o.closed||o.foregroundInactive)return;
+        NSString *raw=[weakEditor.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if(raw.length&&![raw containsString:@"://"]&&[raw rangeOfCharacterFromSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].location==NSNotFound)raw=[@"https://" stringByAppendingString:raw];
+        NSURL *url=raw.length<=2048?TDHTTPS(raw?:@""):nil;
+        if([o saveHomepage:url from:page])return;
+        NSString *message=url?[o label:@"Không lưu được cài đặt." en:@"Could not save settings."]:[o label:@"Vui lòng nhập địa chỉ HTTPS hợp lệ." en:@"Enter a valid HTTPS address."];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,400*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+            if(o.closed||o.foregroundInactive||!page.view.window)return;
+            UIAlertController *error=[UIAlertController alertControllerWithTitle:message message:nil preferredStyle:UIAlertControllerStyleAlert];
+            [error addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+            [page presentViewController:error animated:YES completion:nil];
+        });
+    }]];
+    [editor addAction:[UIAlertAction actionWithTitle:[self label:@"Đặt lại Google" en:@"Reset to Google"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        (void)a;[weakSelf saveHomepage:TDHTTPS(@"https://www.google.com/") from:weakList];
+    }]];
+    [editor addAction:[UIAlertAction actionWithTitle:[self label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
+    [list presentViewController:editor animated:YES completion:nil];
 }
 - (void)showSearchEnginesFrom:(TDBrowserList *)list {
     NSArray *engines=TDSearchEngines();
@@ -927,7 +980,7 @@ static NSDictionary *TDMetadata(NSString *source) {
         }
     }
     NSArray *rows=[state[@"tabs"] isKindOfClass:NSArray.class]?state[@"tabs"]:nil;
-    if(!self.restoreTabsEnabled||!rows.count||rows.count>TDMaxTabs){[self createTab:[self searchHomeURL]];return;}
+    if(!self.restoreTabsEnabled||!rows.count||rows.count>TDMaxTabs){[self createTab:[self configuredHomeURL]];return;}
     self.restoringTabs=YES;
     for(id row in rows){
         WKWebView *tab=[self attachTabWithConfiguration:[self newTabConfiguration]];
@@ -936,7 +989,7 @@ static NSDictionary *TDMetadata(NSString *source) {
         if(url){[self.restorableURLs setObject:url forKey:tab];[self.deferredURLs setObject:url forKey:tab];}
     }
     self.restoringTabs=NO;
-    if(!self.tabs.count){[self createTab:[self searchHomeURL]];return;}
+    if(!self.tabs.count){[self createTab:[self configuredHomeURL]];return;}
     NSUInteger selected=[state[@"selected"] isKindOfClass:NSNumber.class]?[state[@"selected"] unsignedIntegerValue]:0;
     [self showTab:self.tabs[MIN(selected,self.tabs.count-1)]];
 }
