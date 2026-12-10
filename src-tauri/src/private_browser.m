@@ -97,6 +97,12 @@ static UIViewController *TDPresenter(void) {
 @interface TDPrivateBrowser : UIViewController <WKNavigationDelegate,UITextFieldDelegate,WKUIDelegate,UIDocumentPickerDelegate>
 @property(nonatomic,strong) WKWebView *web;
 @property(nonatomic,strong) UITextField *address;
+@property(nonatomic,strong) UIScrollView *addressSuggestions;
+@property(nonatomic,assign) BOOL addressShowingRecent;
+- (void)hideAddressSuggestions;
+- (void)updateAddressSuggestions;
+- (void)addressChanged:(UITextField *)field;
+- (void)navigateAddress:(NSURL *)url;
 @property(nonatomic,strong) UILabel *status;
 @property(nonatomic,strong) UIButton *toolsButton;
 @property(nonatomic,strong) UIButton *recipeButton;
@@ -272,6 +278,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     self.address.keyboardType=UIKeyboardTypeWebSearch;self.address.autocapitalizationType=UITextAutocapitalizationTypeNone;
     self.address.autocorrectionType=UITextAutocorrectionTypeNo;self.address.returnKeyType=UIReturnKeyGo;
     self.address.delegate=self;self.address.text=self.initialURL.absoluteString;
+    [self.address addTarget:self action:@selector(addressChanged:) forControlEvents:UIControlEventEditingChanged];
     self.address.clearButtonMode=UITextFieldViewModeWhileEditing;
     [self.address.heightAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;
     self.status=[UILabel new];self.status.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
@@ -349,6 +356,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 - (void)hideRegion {
     if(self.closed)return;
     if(self.regionVisible){
+        [self hideAddressSuggestions];
         [self saveTabSession];
         [self cancelPageDialog];
         self.documentEpoch++;
@@ -368,6 +376,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 }
 - (void)presentBrowserModal:(UIViewController *)modal {
     if(self.closed||!self.regionVisible||self.foregroundInactive||!self.embeddedHost||self.embeddedHost.presentedViewController)return;
+    [self.address resignFirstResponder];[self hideAddressSuggestions];
     self.browserModal=modal;
     [self.embeddedHost presentViewController:modal animated:YES completion:nil];
 }
@@ -503,6 +512,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     if(!tab||![self.tabs containsObject:tab])return;
     [self hideTabOverview];
     if(tab==self.web)return;
+    [self.address resignFirstResponder];[self hideAddressSuggestions];
     [self cancelPageDialog];
     [self capturePreview:self.web];
     if(self.running){
@@ -1347,6 +1357,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(self.closed)return;
     [self saveTabSession];
     self.foregroundInactive=YES;
+    [self.address resignFirstResponder];[self hideAddressSuggestions];
     [self cancelPageDialog];
     // Preserve the document and data store. Cancel recipe callbacks and prevent script result
     // persistence across an inactive transition; do not auto-resume or reload.
@@ -1383,6 +1394,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 - (void)closeBrowser {
     if(self.closed)return;
     [self saveTabSession];
+    [self.address resignFirstResponder];[self hideAddressSuggestions];
     self.closed=YES;[self cancelPageDialog];self.scriptInFlight=NO;self.scriptRunToken++;[self stopRecipe];
     self.toolsPopup=nil;self.importPicker.delegate=nil;self.importPicker=nil;
     [self removeExtension];self.scriptID=nil;self.scriptSource=nil;self.scriptOrigin=nil;self.scriptName=nil;[self.scriptLogs removeAllObjects];
@@ -1401,10 +1413,11 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     self.embeddedHost=nil;
 }
 - (void)stopForActiveNavigation {if(self.web==self.recipeWeb)[self stopRecipe];}
-- (void)back {[self stopForActiveNavigation];if(self.web.canGoBack)[self.web goBack];}
-- (void)forward {[self stopForActiveNavigation];if(self.web.canGoForward)[self.web goForward];}
+- (void)back {[self.address resignFirstResponder];[self hideAddressSuggestions];[self stopForActiveNavigation];if(self.web.canGoBack)[self.web goBack];}
+- (void)forward {[self.address resignFirstResponder];[self hideAddressSuggestions];[self stopForActiveNavigation];if(self.web.canGoForward)[self.web goForward];}
 // FIX: A failed provisional load has no committed page for WebKit to reload.
 - (void)reload {
+    [self.address resignFirstResponder];[self hideAddressSuggestions];
     [self hideTabOverview];[self cancelPageDialog];[self stopForActiveNavigation];
     if(!self.web)return;
     [self.web stopLoading];
@@ -1412,8 +1425,156 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(failedURL)[self.web loadRequest:[NSURLRequest requestWithURL:failedURL]];
     else [self.web reload];
 }
+// Local omnibox suggestions. No network access, page injection or speculative navigation.
+- (NSArray<NSDictionary *> *)addressMatches:(NSString *)input {
+    if(!self.historyEnabled)return @[];
+    NSString *needle=[[input stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] lowercaseString];
+    if([needle hasPrefix:@"https://"])needle=[needle substringFromIndex:8];
+    else if([needle hasPrefix:@"http://"])needle=[needle substringFromIndex:7];
+    NSMutableDictionary<NSString *,NSMutableDictionary *> *unique=[NSMutableDictionary dictionary];
+    for(NSDictionary *entry in self.historyEntries){
+        NSURL *url=TDHTTPS(entry[@"url"]);
+        if(!url)continue;
+        // Keep history privacy rules even if an older local entry contains URL parameters.
+        NSURLComponents *parts=[NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
+        parts.query=nil;parts.fragment=nil;
+        NSString *raw=parts.URL.absoluteString;if(!raw.length)continue;
+        NSString *plain=[raw substringFromIndex:8];
+        NSString *host=parts.host.lowercaseString?:@"";
+        NSString *title=entry[@"title"];
+        NSStringCompareOptions options=NSCaseInsensitiveSearch|NSDiacriticInsensitiveSearch;
+        BOOL hostPrefix=needle.length&&[host rangeOfString:needle options:options|NSAnchoredSearch].location!=NSNotFound;
+        if(needle.length&&[host hasPrefix:@"www."])hostPrefix=hostPrefix||[[host substringFromIndex:4] rangeOfString:needle options:options|NSAnchoredSearch].location!=NSNotFound;
+        BOOL urlPrefix=needle.length&&[plain rangeOfString:needle options:options|NSAnchoredSearch].location!=NSNotFound;
+        BOOL titlePrefix=needle.length&&[title rangeOfString:needle options:options|NSAnchoredSearch].location!=NSNotFound;
+        BOOL contains=!needle.length||[plain rangeOfString:needle options:options].location!=NSNotFound||[title rangeOfString:needle options:options].location!=NSNotFound;
+        if(!contains&&!hostPrefix&&!urlPrefix&&!titlePrefix)continue;
+        NSUInteger rank=hostPrefix?3:urlPrefix?2:titlePrefix?1:0;
+        NSMutableDictionary *candidate=unique[raw];
+        NSTimeInterval visited=[entry[@"visited"] doubleValue];
+        if(!candidate){
+            unique[raw]=[@{@"url":raw,@"title":title?:host,@"rank":@(rank),@"count":@1,@"visited":@(visited)} mutableCopy];
+        }else{
+            candidate[@"count"]=@([candidate[@"count"] unsignedIntegerValue]+1);
+            if(visited>[candidate[@"visited"] doubleValue]){
+                candidate[@"visited"]=@(visited);candidate[@"title"]=title?:host;
+            }
+            candidate[@"rank"]=@(MAX(rank,[candidate[@"rank"] unsignedIntegerValue]));
+        }
+    }
+    NSArray *ordered=[unique.allValues sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b){
+        // On focus show recent sites; when typing prefer prefix, frequency, then recency.
+        if(needle.length){
+            NSComparisonResult rank=[b[@"rank"] compare:a[@"rank"]];if(rank!=NSOrderedSame)return rank;
+            NSComparisonResult count=[b[@"count"] compare:a[@"count"]];if(count!=NSOrderedSame)return count;
+        }
+        NSComparisonResult recent=[b[@"visited"] compare:a[@"visited"]];if(recent!=NSOrderedSame)return recent;
+        return [a[@"url"] compare:b[@"url"]];
+    }];
+    return [ordered subarrayWithRange:NSMakeRange(0,MIN((NSUInteger)6,ordered.count))];
+}
+- (void)hideAddressSuggestions {
+    [self.addressSuggestions removeFromSuperview];self.addressSuggestions=nil;
+}
+- (void)addressChanged:(UITextField *)field {
+    if(field!=self.address)return;
+    self.addressShowingRecent=NO;
+    [self updateAddressSuggestions];
+}
+- (void)navigateAddress:(NSURL *)url {
+    if(!url||!self.web||self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData)return;
+    [self hideAddressSuggestions];[self hideTabOverview];
+    [self cancelPageDialog];[self stopForActiveNavigation];
+    [self.address resignFirstResponder];
+    self.address.text=url.absoluteString;
+    [self.web loadRequest:[NSURLRequest requestWithURL:url]];
+}
+- (UIButton *)suggestionButton:(NSString *)title detail:(NSString *)detail icon:(NSString *)icon url:(NSURL *)url {
+    UIButtonConfiguration *config=[UIButtonConfiguration plainButtonConfiguration];
+    config.title=title;config.subtitle=detail;
+    config.image=[UIImage systemImageNamed:icon];
+    config.imagePadding=10;config.titlePadding=2;
+    config.titleAlignment=UIButtonConfigurationTitleAlignmentLeading;
+    config.contentInsets=NSDirectionalEdgeInsetsMake(6,10,6,10);
+    config.baseForegroundColor=UIColor.labelColor;
+    config.titleTextAttributesTransformer=^NSDictionary *(NSDictionary *incoming){
+        NSMutableDictionary *attrs=[incoming mutableCopy];attrs[NSFontAttributeName]=[UIFont systemFontOfSize:14 weight:UIFontWeightMedium];return attrs;
+    };
+    config.subtitleTextAttributesTransformer=^NSDictionary *(NSDictionary *incoming){
+        NSMutableDictionary *attrs=[incoming mutableCopy];attrs[NSFontAttributeName]=[UIFont systemFontOfSize:11];attrs[NSForegroundColorAttributeName]=UIColor.secondaryLabelColor;return attrs;
+    };
+    UIButton *button=[UIButton buttonWithConfiguration:config primaryAction:nil];
+    button.contentHorizontalAlignment=UIControlContentHorizontalAlignmentLeading;
+    button.titleLabel.lineBreakMode=NSLineBreakByTruncatingTail;
+    [button.heightAnchor constraintEqualToConstant:48].active=YES;
+    __weak typeof(self) weakSelf=self;
+    [button addAction:[UIAction actionWithHandler:^(UIAction *action){
+        (void)action;TDPrivateBrowser *owner=weakSelf;
+        if(owner.address.isFirstResponder)[owner navigateAddress:url];
+    }] forControlEvents:UIControlEventTouchUpInside];
+    return button;
+}
+- (void)updateAddressSuggestions {
+    [self hideAddressSuggestions];
+    if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||
+       !self.address.isFirstResponder||self.tabOverview||[self activeBrowserModal])return;
+    NSString *input=self.addressShowingRecent?@"":(self.address.text?:@"");
+    NSArray *matches=[self addressMatches:input];
+    NSURL *destination=TDAddress(input);
+    if(!matches.count&&!destination)return;
+    UIScrollView *panel=[UIScrollView new];
+    panel.backgroundColor=UIColor.secondarySystemBackgroundColor;
+    panel.layer.cornerRadius=10;panel.clipsToBounds=YES;
+    panel.keyboardDismissMode=UIScrollViewKeyboardDismissModeNone;
+    panel.translatesAutoresizingMaskIntoConstraints=NO;
+    UIStackView *rows=[UIStackView new];rows.axis=UILayoutConstraintAxisVertical;
+    rows.translatesAutoresizingMaskIntoConstraints=NO;rows.spacing=0;
+    [panel addSubview:rows];[self.webContainer addSubview:panel];self.addressSuggestions=panel;
+    if(matches.count){
+        UILabel *heading=[UILabel new];heading.font=[UIFont preferredFontForTextStyle:UIFontTextStyleCaption2];
+        heading.textColor=UIColor.secondaryLabelColor;heading.textAlignment=NSTextAlignmentCenter;
+        heading.text=self.addressShowingRecent?[self label:@"Truy cập gần đây" en:@"Recently visited"]:[self label:@"Gợi ý từ lịch sử" en:@"From your history"];
+        [heading.heightAnchor constraintEqualToConstant:24].active=YES;
+        [rows addArrangedSubview:heading];
+    }
+    for(NSDictionary *entry in matches){
+        NSURL *url=TDHTTPS(entry[@"url"]);
+        if(!url)continue;
+        NSString *detail=[entry[@"url"] substringFromIndex:8];
+        NSString *title=[entry[@"title"] length]?entry[@"title"]:url.host;
+        [rows addArrangedSubview:[self suggestionButton:title detail:detail icon:@"clock.arrow.circlepath" url:url]];
+    }
+    if(destination){
+        // Explicit submit only. A history search never calls a remote suggestion service.
+        BOOL search=[destination.host isEqualToString:@"www.google.com"]&&[destination.path isEqualToString:@"/search"]&&!TDHTTPS(input)&&![input containsString:@"://"];
+        NSString *title=search?[self label:@"Tìm trên Google" en:@"Search Google"]:[self label:@"Mở địa chỉ" en:@"Open address"];
+        [rows addArrangedSubview:[self suggestionButton:title detail:input icon:search?@"magnifyingglass":@"arrow.up.right" url:destination]];
+    }
+    NSLayoutConstraint *height=[panel.heightAnchor constraintEqualToConstant:48*(matches.count+(destination?1:0))+(matches.count?24:0)];
+    height.priority=UILayoutPriorityDefaultHigh;
+    NSLayoutConstraint *keyboard=[panel.bottomAnchor constraintLessThanOrEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor];
+    keyboard.priority=UILayoutPriorityDefaultHigh+1;
+    [NSLayoutConstraint activateConstraints:@[
+        [panel.topAnchor constraintEqualToAnchor:self.webContainer.topAnchor],
+        [panel.leadingAnchor constraintEqualToAnchor:self.webContainer.leadingAnchor],
+        [panel.trailingAnchor constraintEqualToAnchor:self.webContainer.trailingAnchor],
+        [panel.bottomAnchor constraintLessThanOrEqualToAnchor:self.webContainer.bottomAnchor],
+        height,keyboard,
+        [rows.topAnchor constraintEqualToAnchor:panel.contentLayoutGuide.topAnchor],
+        [rows.bottomAnchor constraintEqualToAnchor:panel.contentLayoutGuide.bottomAnchor],
+        [rows.leadingAnchor constraintEqualToAnchor:panel.contentLayoutGuide.leadingAnchor],
+        [rows.trailingAnchor constraintEqualToAnchor:panel.contentLayoutGuide.trailingAnchor],
+        [rows.widthAnchor constraintEqualToAnchor:panel.frameLayoutGuide.widthAnchor]
+    ]];
+}
+- (void)textFieldDidEndEditing:(UITextField *)field {
+    if(field==self.address){self.addressShowingRecent=NO;[self hideAddressSuggestions];}
+}
 - (void)textFieldDidBeginEditing:(UITextField *)field {
-    if(field!=self.address||!field.text.length)return;
+    if(field!=self.address)return;
+    self.addressShowingRecent=YES;
+    [self updateAddressSuggestions];
+    if(!field.text.length)return;
     // Select the full URL on focus, after UIKit finishes positioning the caret
     // for the initial tap. Subsequent taps can still move the caret normally.
     NSString *original=[field.text copy];
@@ -1430,8 +1591,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 }
 - (BOOL)textFieldShouldReturn:(UITextField *)field {
     NSURL *url=TDAddress(field.text?:@"");if(!url){[self notice:[self label:@"Địa chỉ không hợp lệ hoặc không phải HTTPS" en:@"Invalid address or not HTTPS"]];return NO;}
-    [self hideTabOverview];
-    [self cancelPageDialog];[self stopForActiveNavigation];[field resignFirstResponder];[self.web loadRequest:[NSURLRequest requestWithURL:url]];return YES;
+    [self navigateAddress:url];return YES;
 }
 - (BOOL)valid:(NSUInteger)token {
     return self.running&&!self.paused&&!self.closed&&self.regionVisible&&!self.foregroundInactive&&self.generation==token&&self.web==self.recipeWeb&&!self.web.loading&&
