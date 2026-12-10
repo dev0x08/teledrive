@@ -43,7 +43,7 @@ export const DriveSidebar = React.memo(function DriveSidebar({
   const location = useLocation();
   const { t,i18n } = useTranslation("drive");
   const vi=i18n.language.startsWith("vi");
-  const groups=[{label:vi?"Không gian làm việc":"Workspace",paths:["/drive/my-drive","/drive/channels","/drive/transfers"]},{label:vi?"Thư viện":"Library",paths:["/drive/library","/drive/offline","/drive/file-tools","/drive/recent","/drive/starred"]},{label:vi?"Quản lý":"Manage",paths:["/drive/archived","/drive/trash","/drive/backups"]}];
+  const groups=[{label:vi?"Không gian làm việc":"Workspace",paths:["/drive/my-drive","/drive/channels","/drive/browser","/drive/transfers"]},{label:vi?"Thư viện":"Library",paths:["/drive/library","/drive/offline","/drive/file-tools","/drive/recent","/drive/starred"]},{label:vi?"Quản lý":"Manage",paths:["/drive/archived","/drive/trash","/drive/backups"]}];
 
   return (
     <div className="flex flex-col h-full bg-background select-none">

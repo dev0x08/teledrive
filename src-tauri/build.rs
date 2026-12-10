@@ -2,7 +2,7 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
         for framework in [
             "Foundation", "Security", "LocalAuthentication", "UserNotifications", "AVFoundation",
-            "MediaPlayer", "Network", "UIKit", "BackgroundTasks", "Photos", "UniformTypeIdentifiers", "Vision", "ImageIO", "CoreGraphics",
+            "MediaPlayer", "Network", "UIKit", "BackgroundTasks", "Photos", "UniformTypeIdentifiers", "Vision", "ImageIO", "CoreGraphics", "WebKit",
         ] {
             println!("cargo:rustc-link-lib=framework={framework}");
         }
@@ -13,6 +13,7 @@ fn main() {
             ("src/biometrics_ios.m", "teledrive_biometrics_ios"),
             ("src/ios_backup.m", "teledrive_ios_backup"),
             ("src/smart_ocr.m", "teledrive_smart_ocr"),
+            ("src/private_browser.m", "teledrive_private_browser"),
         ] {
             println!("cargo:rerun-if-changed={source}");
             cc::Build::new()

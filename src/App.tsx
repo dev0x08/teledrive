@@ -37,6 +37,7 @@ const OfflineLibraryPage = lazy(() => import("./pages/OfflineLibraryPage"));
 const MediaLibraryPage = lazy(() => import("./pages/MediaLibraryPage"));
 const FileToolsPage = lazy(() => import("./pages/FileToolsPage"));
 const ChannelBrowserPage = lazy(() => import("./pages/ChannelBrowserPage"));
+const BrowserPage = lazy(() => import("./pages/BrowserPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const AuthPage = lazy(() => import("./pages/AuthPage"));
 const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
@@ -223,6 +224,7 @@ function App() {
             <Route path="library" element={<MediaLibraryPage />} />
             <Route path="file-tools" element={<FileToolsPage />} />
             <Route path="channels" element={<ChannelBrowserPage />} />
+            <Route path="browser" element={<BrowserPage />} />
             <Route path="recent" element={<RecentPage />} />
             <Route path="starred" element={<StarredPage />} />
             <Route path="trash" element={<TrashPage />} />

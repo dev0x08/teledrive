@@ -16,6 +16,7 @@ mod background_prefetch;
 mod background_audio;
 mod ios_backup;
 mod smart_ocr;
+mod private_browser;
 
 #[cfg(target_os = "ios")]
 extern "C" {
@@ -1300,6 +1301,8 @@ pub fn run() {
             read_dir_recursive,
             ios_backup::ios_backup_action,
              smart_ocr::recognize_image_text,
+            private_browser::open_private_browser,
+            private_browser::close_private_browser,
             cancel_backup_walk,
             get_app_data_dir,
             read_file_chunk,
