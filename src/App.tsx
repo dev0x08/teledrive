@@ -94,12 +94,12 @@ function GuestRoute({ children }: { children: React.ReactNode }) {
 
 import { useTheme } from "./hooks/useTheme";
 
-import {queueBrowserCommand} from "@/lib/browser/nativeSession";
+import {queueBrowserCommand, resetBrowserDraft} from "@/lib/browser/nativeSession";
 
 function App() {
   useEffect(()=>{
     if(!isTauriRuntime()||getPlatform()!=="ios")return;
-    const close=()=>{void queueBrowserCommand(()=>invoke("close_private_browser")).catch(()=>{});};
+    const close=()=>{resetBrowserDraft();void queueBrowserCommand(()=>invoke("close_private_browser")).catch(()=>{});};
     const auth=useAuthStore.subscribe((n,p)=>{if(!n.isAuthenticated||n.phoneNumber!==p.phoneNumber||n.sessionString!==p.sessionString)close();});
     const lock=useAppLockStore.subscribe((n,p)=>{if(n.isLocked&&!p.isLocked)close();});
     return()=>{auth();lock();close();};

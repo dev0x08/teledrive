@@ -860,7 +860,7 @@ export default function DriveLayout() {
             </div>
           )}
           <div className={browserRoute?"flex-1 min-h-0 w-full":"min-h-full w-full"}>
-            <Outlet />
+            <Outlet context={{ browserCovered: mobileSearchOpen }} />
           </div>
         </main>
       </div>

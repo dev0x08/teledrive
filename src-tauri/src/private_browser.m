@@ -55,6 +55,12 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,strong) UITextField *address;
 @property(nonatomic,strong) UILabel *status;
 @property(nonatomic,strong) UIButton *toolsButton;
+@property(nonatomic,weak) UIButton *reloadButton;
+@property(nonatomic,weak) UIButton *backButton;
+@property(nonatomic,weak) UIButton *forwardButton;
+@property(nonatomic,strong) NSMapTable<WKWebView *,NSURL *> *failedPageURLs;
+@property(nonatomic,strong) NSMapTable<WKWebView *,NSURL *> *pendingGetURLs;
+- (void)updateLanguage:(BOOL)vietnamese;
 @property(nonatomic,strong) UIView *webContainer;
 @property(nonatomic,strong) UIView *privacyCover;
 @property(nonatomic,assign) BOOL foregroundInactive;
@@ -155,6 +161,8 @@ static TDPrivateBrowser *currentBrowser;
     self.scriptLogs=[NSMutableDictionary dictionary];
     self.tabs=[NSMutableArray array];
     self.tabPreviews=[NSMapTable weakToStrongObjectsMapTable];
+    self.failedPageURLs=[NSMapTable weakToStrongObjectsMapTable];
+    self.pendingGetURLs=[NSMapTable weakToStrongObjectsMapTable];
     self.dataStore=WKWebsiteDataStore.nonPersistentDataStore;
     self.processPool=[WKProcessPool new];
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
@@ -167,14 +175,11 @@ static TDPrivateBrowser *currentBrowser;
     self.webContainer=[UIView new];
     self.tabPicker=[self button:@"" action:@selector(showTabOverview)];
     self.tabPicker.titleLabel.lineBreakMode=NSLineBreakByTruncatingTail;
-    self.tabPicker.accessibilityLabel=[self label:@"Quản lý tab" en:@"Manage tabs"];
     [self.tabPicker setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     self.addTabButton=[self button:@"+" action:@selector(addTab)];
-    self.addTabButton.accessibilityLabel=[self label:@"Tab mới" en:@"New tab"];
     [self.addTabButton.widthAnchor constraintEqualToConstant:44].active=YES;
     [self.tabPicker setImage:[UIImage systemImageNamed:@"square.on.square"] forState:UIControlStateNormal];
     self.address=[UITextField new];self.address.borderStyle=UITextBorderStyleRoundedRect;
-    self.address.placeholder=[self label:@"Tìm kiếm hoặc nhập địa chỉ" en:@"Search or enter address"];
     self.address.keyboardType=UIKeyboardTypeWebSearch;self.address.autocapitalizationType=UITextAutocapitalizationTypeNone;
     self.address.autocorrectionType=UITextAutocorrectionTypeNo;self.address.returnKeyType=UIReturnKeyGo;
     self.address.delegate=self;self.address.text=self.initialURL.absoluteString;
@@ -185,11 +190,10 @@ static TDPrivateBrowser *currentBrowser;
     self.status.text=[self label:@"Trình duyệt riêng tư" en:@"Private browser"];
     self.toolsButton=[self button:@"" action:@selector(showTools)];
     [self.toolsButton setImage:[UIImage systemImageNamed:@"puzzlepiece.extension"]?:[UIImage systemImageNamed:@"ellipsis.circle"] forState:UIControlStateNormal];
-    self.toolsButton.accessibilityLabel=[self label:@"Tiện ích mở rộng" en:@"Extensions and tools"];
     [self.toolsButton.widthAnchor constraintEqualToConstant:44].active=YES;
     UIButton *reloadButton=[self button:@"" action:@selector(reload)];
     [reloadButton setImage:[UIImage systemImageNamed:@"arrow.clockwise"] forState:UIControlStateNormal];
-    reloadButton.accessibilityLabel=[self label:@"Tải lại" en:@"Reload"];
+    self.reloadButton=reloadButton;
     [reloadButton.widthAnchor constraintEqualToConstant:44].active=YES;
     UIView *urlAccessory=[[UIView alloc] initWithFrame:CGRectMake(0,0,44,44)];
     reloadButton.frame=urlAccessory.bounds;
@@ -204,10 +208,10 @@ static TDPrivateBrowser *currentBrowser;
     addressBar.alignment=UIStackViewAlignmentCenter;addressBar.spacing=4;
     UIButton *backButton=[self button:@"" action:@selector(back)];
     [backButton setImage:[UIImage systemImageNamed:@"chevron.left"] forState:UIControlStateNormal];
-    backButton.accessibilityLabel=[self label:@"Quay lại" en:@"Back"];
+    self.backButton=backButton;
     UIButton *forwardButton=[self button:@"" action:@selector(forward)];
     [forwardButton setImage:[UIImage systemImageNamed:@"chevron.right"] forState:UIControlStateNormal];
-    forwardButton.accessibilityLabel=[self label:@"Tiến tới" en:@"Forward"];
+    self.forwardButton=forwardButton;
     UIStackView *navigation=[[UIStackView alloc] initWithArrangedSubviews:@[backButton,forwardButton,self.tabPicker]];
     navigation.distribution=UIStackViewDistributionFillEqually;
     UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[addressBar,self.status,self.webContainer,navigation]];
@@ -224,6 +228,7 @@ static TDPrivateBrowser *currentBrowser;
     [self.webContainer setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisVertical];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(applicationResigned:) name:UIApplicationWillResignActiveNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(applicationBecameActive:) name:UIApplicationDidBecomeActiveNotification object:nil];
+    [self updateLanguage:self.vi];
     [self createTab:self.initialURL];
 }
 - (void)attachToHost:(UIViewController *)host {
@@ -270,6 +275,17 @@ static TDPrivateBrowser *currentBrowser;
     self.browserModal=modal;
     [self.embeddedHost presentViewController:modal animated:YES completion:nil];
 }
+// FIX: Refresh native labels without reopening existing tabs.
+- (void)updateLanguage:(BOOL)vietnamese {
+    self.vi=vietnamese;
+    self.address.placeholder=[self label:@"Tìm kiếm hoặc nhập địa chỉ" en:@"Search or enter address"];
+    self.toolsButton.accessibilityLabel=[self label:@"Tiện ích mở rộng" en:@"Extensions and tools"];
+    self.reloadButton.accessibilityLabel=[self label:@"Tải lại" en:@"Reload"];
+    self.backButton.accessibilityLabel=[self label:@"Quay lại" en:@"Back"];
+    self.forwardButton.accessibilityLabel=[self label:@"Tiến tới" en:@"Forward"];
+    self.addTabButton.accessibilityLabel=[self label:@"Tab mới" en:@"New tab"];
+    [self refreshTabs];
+}
 - (void)refreshTabs {
     [self.tabPicker setTitle:[NSString stringWithFormat:@" %lu",(unsigned long)self.tabs.count] forState:UIControlStateNormal];
     self.tabPicker.accessibilityLabel=[NSString stringWithFormat:@"%@, %lu",[self label:@"Quản lý tab" en:@"Manage tabs"],(unsigned long)self.tabs.count];
@@ -310,7 +326,12 @@ static TDPrivateBrowser *currentBrowser;
 }
 - (void)rebuildTabOverview {
     if(!self.tabOverview)return;
-    for(UIView *view in [self.tabOverview.subviews copy])[view removeFromSuperview];
+    // FIX: A snapshot arriving while the overview is open must not scroll the grid back to the top.
+    CGFloat previousOffset=0;
+    for(UIView *view in [self.tabOverview.subviews copy]){
+        if([view isKindOfClass:UIScrollView.class])previousOffset=((UIScrollView *)view).contentOffset.y;
+        [view removeFromSuperview];
+    }
     UIScrollView *scroll=[UIScrollView new];scroll.translatesAutoresizingMaskIntoConstraints=NO;
     UIStackView *grid=[UIStackView new];grid.axis=UILayoutConstraintAxisVertical;grid.spacing=10;grid.translatesAutoresizingMaskIntoConstraints=NO;
     [self.tabOverview addSubview:scroll];[scroll addSubview:grid];
@@ -366,6 +387,9 @@ static TDPrivateBrowser *currentBrowser;
         if(row.arrangedSubviews.count==1)[row addArrangedSubview:[UIView new]];
         [grid addArrangedSubview:row];
     }
+    [self.tabOverview layoutIfNeeded];
+    CGFloat maximumOffset=MAX(0,scroll.contentSize.height-scroll.bounds.size.height);
+    scroll.contentOffset=CGPointMake(0,MIN(MAX(0,previousOffset),maximumOffset));
 }
 - (void)refreshStatus {
     if(self.running||self.paused){
@@ -386,6 +410,10 @@ static TDPrivateBrowser *currentBrowser;
         else [self stopRecipe];
     }
     self.documentEpoch++;
+    if(!self.running&&!self.paused){
+        NSURL *failedURL=[self.failedPageURLs objectForKey:tab];
+        self.lastTaskStatus=failedURL?[self label:@"Không tải được trang" en:@"Page load failed"]:nil;
+    }
     self.web=tab;
     for(WKWebView *view in self.tabs)view.hidden=view!=tab;
     self.address.text=tab.URL.absoluteString?:@"";
@@ -434,6 +462,8 @@ static TDPrivateBrowser *currentBrowser;
     BOOL wasActive=tab==self.web,overview=self.tabOverview!=nil;
     [tab stopLoading];tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab removeFromSuperview];
     [self.tabPreviews removeObjectForKey:tab];
+    [self.failedPageURLs removeObjectForKey:tab];
+    [self.pendingGetURLs removeObjectForKey:tab];
     [self.tabs removeObjectAtIndex:index];
     if(wasActive){self.web=nil;[self showTab:self.tabs[MIN(index,self.tabs.count-1)]];if(overview)[self showTabOverview];}
     else [self refreshTabs];
@@ -1031,7 +1061,14 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 - (void)stopForActiveNavigation {if(self.web==self.recipeWeb)[self stopRecipe];}
 - (void)back {[self stopForActiveNavigation];if(self.web.canGoBack)[self.web goBack];}
 - (void)forward {[self stopForActiveNavigation];if(self.web.canGoForward)[self.web goForward];}
-- (void)reload {[self hideTabOverview];[self stopForActiveNavigation];[self.web reload];}
+// FIX: A failed provisional load has no committed page for WebKit to reload.
+- (void)reload {
+    [self hideTabOverview];[self stopForActiveNavigation];
+    if(!self.web)return;
+    NSURL *failedURL=[self.failedPageURLs objectForKey:self.web];
+    if(failedURL)[self.web loadRequest:[NSURLRequest requestWithURL:failedURL]];
+    else [self.web reload];
+}
 - (BOOL)textFieldShouldReturn:(UITextField *)field {
     NSURL *url=TDAddress(field.text?:@"");if(!url){[self notice:[self label:@"Địa chỉ không hợp lệ hoặc không phải HTTPS" en:@"Invalid address or not HTTPS"]];return NO;}
     [self hideTabOverview];
@@ -1132,6 +1169,11 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(action.targetFrame&&!action.targetFrame.isMainFrame&&
         [@[@"about:blank",@"about:srcdoc"] containsObject:url.absoluteString])allowed=YES;
     if(web==self.recipeWeb&&(action.targetFrame.isMainFrame||!action.targetFrame)){[self stopRecipe];}
+    if(allowed&&action.targetFrame.isMainFrame){
+        [self.failedPageURLs removeObjectForKey:web];
+        if([action.request.HTTPMethod isEqualToString:@"GET"])[self.pendingGetURLs setObject:url forKey:web];
+        else [self.pendingGetURLs removeObjectForKey:web];
+    }
     decisionHandler(allowed?WKNavigationActionPolicyAllow:WKNavigationActionPolicyCancel);
 }
 - (void)webView:(WKWebView *)web didStartProvisionalNavigation:(WKNavigation *)nav {
@@ -1141,12 +1183,18 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(web==self.web&&!self.running&&!self.paused){self.lastTaskStatus=nil;[self refreshStatus];}
 }
 - (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)nav {
-    if(web==self.web)self.address.text=web.URL.absoluteString;
+    [self.failedPageURLs removeObjectForKey:web];
+    [self.pendingGetURLs removeObjectForKey:web];
+    // FIX: A slow navigation must not overwrite an address the user is typing.
+    if(web==self.web&&!self.address.isFirstResponder)self.address.text=web.URL.absoluteString;
     [self refreshTabs];[self refreshStatus];
     if(web==self.web)[self capturePreview:web];
 }
 - (void)webView:(WKWebView *)web didFailProvisionalNavigation:(WKNavigation *)nav withError:(NSError *)error {
     if(error.code==NSURLErrorCancelled&&[error.domain isEqualToString:NSURLErrorDomain])return;
+    NSURL *pendingGet=[self.pendingGetURLs objectForKey:web];
+    if(pendingGet)[self.failedPageURLs setObject:pendingGet forKey:web];
+    [self.pendingGetURLs removeObjectForKey:web];
     if(web==self.recipeWeb)[self finish:[self label:@"Không tải được trang" en:@"Page load failed"]];
     else if(web==self.web&&!self.running&&!self.paused){
         self.lastTaskStatus=[NSString stringWithFormat:@"%@ (%ld)",[self label:@"Không tải được trang" en:@"Page load failed"],(long)error.code];
@@ -1188,6 +1236,7 @@ int32_t td_open_private_browser(const char *rawURL,const char *rawRecipe,bool vi
             if(currentBrowser&&![currentBrowser.accountScope isEqualToString:scope])[currentBrowser closeBrowser];
             if(currentBrowser){
                 TDPrivateBrowser *browser=currentBrowser;
+                if(browser.vi!=vi)[browser updateLanguage:vi];
                 if(![browser.steps isEqual:steps]){
                     if(browser.running||browser.paused)[browser stopRecipe];
                     browser.steps=steps;

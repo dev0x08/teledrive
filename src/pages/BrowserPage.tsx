@@ -1,4 +1,5 @@
 import {useEffect,useState,useRef} from "react";
+import {useOutletContext} from "react-router-dom";
 import {useTranslation} from "react-i18next";
 import {invoke} from "@tauri-apps/api/core";
 import {Plus,Trash2,Check,ArrowUpDown,ArrowUp,ArrowDown,Clock,MousePointerClick,Puzzle} from "lucide-react";
@@ -10,25 +11,31 @@ import {useAuthStore} from "@/stores/authStore";
 import {useAppLockStore} from "@/stores/appLockStore";
 import {toast} from "sonner";
 
-import {queueBrowserCommand} from "@/lib/browser/nativeSession";
+import {browserDraft, queueBrowserCommand, type BrowserStep as Step, type BrowserDraftStep as DraftStep} from "@/lib/browser/nativeSession";
 
-type Step={kind:"wait";seconds:number}|{kind:"scroll";pixels:number}|{kind:"click";selector:string};
-type DraftStep=Step&{id:number};
 export default function BrowserPage(){
  const {i18n}=useTranslation(),vi=i18n.language.startsWith("vi"),l=(a:string,b:string)=>vi?a:b;
  const account=useAuthStore(s=>s.phoneNumber),session=useAuthStore(s=>s.sessionString),locked=useAppLockStore(s=>s.isLocked);
- const [steps,setSteps]=useState<DraftStep[]>([]),[applied,setApplied]=useState<Step[]>([]);
- const nextStepId=useRef(0);
+ // FIX: Keep the editor state when leaving the route. Lock and account changes clear it.
+ const [steps,setSteps]=useState<DraftStep[]>(()=>browserDraft.steps);
+ const [applied,setApplied]=useState<Step[]>(()=>browserDraft.applied);
+ const {browserCovered}=useOutletContext<{browserCovered:boolean}>();
+ const [retry,setRetry]=useState(0);
  const [toolsOpen,setToolsOpen]=useState(false),[failed,setFailed]=useState(false);
  const slot=useRef<HTMLDivElement>(null);
  const supported=isTauriRuntime()&&getPlatform()==="ios";
+ useEffect(()=>{
+  setSteps(browserDraft.steps);
+  setApplied(browserDraft.applied);
+  setToolsOpen(false);
+ },[account,session,locked]);
  useEffect(()=>{
   if(!supported||!account||locked)return;
   let alive=true,raf=0,last="";
   const sync=()=>{
    if(!alive)return;
    const r=slot.current?.getBoundingClientRect(),w=window.innerWidth,h=window.innerHeight;
-   const blocked=toolsOpen||!!document.querySelector('[role="dialog"][data-state="open"], [aria-modal="true"]');
+   const blocked=browserCovered||toolsOpen||!!document.querySelector('[role="dialog"][data-state="open"], [aria-modal="true"]');
    // Native lifecycle owns background privacy; do not detach the browser on document.hidden.
    if(document.hidden)return;
    const x=Math.max(0,r?.left??0),y=Math.max(0,r?.top??0);
@@ -38,15 +45,24 @@ export default function BrowserPage(){
    const key=JSON.stringify(region);
    if(key===last)return;last=key;
    void queueBrowserCommand(async()=>{
-     if(!alive)return;
+     if(!alive||key!==last)return;
+     if(document.hidden){last="";return;}
      const auth=useAuthStore.getState();
      if(!auth.isAuthenticated||auth.phoneNumber!==account||auth.sessionString!==session||useAppLockStore.getState().isLocked)return;
-     if(!region){await invoke("hide_private_browser");return;}
+     if(!region){
+       await invoke("hide_private_browser");
+       if(alive&&key===last)setFailed(false);
+       return;
+     }
      try{
-       await invoke("open_private_browser",{url:"https://www.google.com/",steps:applied,vietnamese:vi,account,region});
+       await invoke("open_private_browser",{url:"https://www.google.com/",steps:browserDraft.applied,vietnamese:vi,account,region});
        if(!alive||useAppLockStore.getState().isLocked){await invoke("hide_private_browser");return;}
        setFailed(false);
-     }catch{last="";if(alive)setFailed(true);}
+     }catch{
+       // FIX: Keep the retry action reachable if a previous native region is still attached.
+       await invoke("hide_private_browser").catch(()=>{});
+       if(alive&&key===last)setFailed(true);
+     }
    }).catch(()=>{if(alive)setFailed(true);});
   };
   const schedule=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(sync);};
@@ -54,21 +70,25 @@ export default function BrowserPage(){
   const modalObserver=new MutationObserver(schedule);
   modalObserver.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["data-state","aria-modal"]});
   window.addEventListener("resize",schedule);window.addEventListener("scroll",schedule,true);
-  window.visualViewport?.addEventListener("resize",schedule);
+  window.visualViewport?.addEventListener("resize",schedule);window.visualViewport?.addEventListener("scroll",schedule);
   document.addEventListener("visibilitychange",schedule);window.addEventListener("focus",schedule);
   schedule();
   return()=>{alive=false;cancelAnimationFrame(raf);observer.disconnect();modalObserver.disconnect();
     window.removeEventListener("resize",schedule);window.removeEventListener("scroll",schedule,true);
-    window.visualViewport?.removeEventListener("resize",schedule);document.removeEventListener("visibilitychange",schedule);window.removeEventListener("focus",schedule);
+    window.visualViewport?.removeEventListener("resize",schedule);window.visualViewport?.removeEventListener("scroll",schedule);document.removeEventListener("visibilitychange",schedule);window.removeEventListener("focus",schedule);
     void queueBrowserCommand(()=>invoke("hide_private_browser")).catch(()=>{});
   };
- },[account,session,locked,supported,vi,toolsOpen,applied]);
- const add=(step:Step)=>{
-  const draft:DraftStep={...step,id:nextStepId.current++};
-  setSteps(old=>old.length<20?[...old,draft]:old);
+ },[account,session,locked,supported,vi,toolsOpen,applied,browserCovered,retry]);
+ const editSteps=(update:(steps:DraftStep[])=>DraftStep[])=>{
+  browserDraft.steps=update(browserDraft.steps);
+  setSteps(browserDraft.steps);
  };
- const update=(id:number,step:Step)=>setSteps(old=>old.map(s=>s.id===id?{...step,id}:s));
- const move=(id:number,direction:-1|1)=>setSteps(old=>{
+ const add=(step:Step)=>{
+  const draft:DraftStep={...step,id:browserDraft.nextId++};
+  editSteps(old=>old.length<20?[...old,draft]:old);
+ };
+ const update=(id:number,step:Step)=>editSteps(old=>old.map(s=>s.id===id?{...step,id}:s));
+ const move=(id:number,direction:-1|1)=>editSteps(old=>{
   const from=old.findIndex(s=>s.id===id),to=from+direction;
   if(from<0||to<0||to>=old.length)return old;
   const next=[...old];[next[from],next[to]]=[next[to],next[from]];return next;
@@ -77,7 +97,8 @@ export default function BrowserPage(){
   if(steps.some(s=>s.kind==="click"&&!s.selector.trim()||s.kind==="scroll"&&s.pixels===0)||steps.reduce((n,s)=>n+(s.kind==="wait"?s.seconds:0),0)>600){
     toast.error(l("Kiểm tra kịch bản","Check recipe"));return;
   }
-  setApplied(steps.map(({id: _id,...step})=>step));setToolsOpen(false);
+  browserDraft.applied=steps.map(({id: _id,...step})=>step);
+  setApplied(browserDraft.applied);setToolsOpen(false);
  };
  if(locked)return null;
  if(!supported)return <section className="td-page text-sm">{l("Trình duyệt native hiện chỉ hỗ trợ iPhone/iPad.","The native browser currently supports iPhone/iPad only.")}</section>;
@@ -86,7 +107,7 @@ export default function BrowserPage(){
    <Button variant="ghost" size="sm" onClick={()=>setToolsOpen(true)}><Puzzle className="size-4"/>{l("Kịch bản Auto","Auto recipe")}</Button>
   </div>
   <div ref={slot} className="relative min-h-0 flex-1 overflow-hidden rounded-lg bg-background">
-   {failed&&<div className="p-3 text-sm text-muted-foreground">{l("Không mở được trình duyệt. Chuyển tab rồi quay lại để thử lại.","Browser unavailable. Switch tabs and return to retry.")}</div>}
+   {failed&&<div className="p-3 text-sm text-muted-foreground">{l("Không mở được trình duyệt.","Browser unavailable.")}{" "}<Button size="sm" variant="outline" onClick={()=>setRetry(n=>n+1)}>{l("Thử lại","Retry")}</Button></div>}
   </div>
   <Dialog open={toolsOpen} onOpenChange={setToolsOpen}>
    <DialogContent className="w-[calc(100%-24px)] max-w-sm max-h-[85dvh] overflow-y-auto p-4">
@@ -103,7 +124,7 @@ export default function BrowserPage(){
     <div className="flex shrink-0 items-center gap-0">
      <Button type="button" variant="ghost" size="icon" className="size-8" disabled={i===0} aria-label={l("Di chuyển bước lên","Move step up")} onClick={()=>move(s.id,-1)}><ArrowUp className="size-4"/></Button>
      <Button type="button" variant="ghost" size="icon" className="size-8" disabled={i===steps.length-1} aria-label={l("Di chuyển bước xuống","Move step down")} onClick={()=>move(s.id,1)}><ArrowDown className="size-4"/></Button>
-     <Button type="button" variant="ghost" size="icon" className="size-8" aria-label={l("Bỏ bước","Remove step")} onClick={()=>setSteps(old=>old.filter(item=>item.id!==s.id))}><Trash2 className="size-4 text-destructive"/></Button>
+     <Button type="button" variant="ghost" size="icon" className="size-8" aria-label={l("Bỏ bước","Remove step")} onClick={()=>editSteps(old=>old.filter(item=>item.id!==s.id))}><Trash2 className="size-4 text-destructive"/></Button>
     </div>
    </div>)}
    <div className="grid grid-cols-3 gap-1">
