@@ -214,6 +214,7 @@ const IndexQueuePill = React.memo(function IndexQueuePill() {
 export default function DriveLayout() {
   const navigate = useNavigate();
   const location = useLocation();
+  const browserRoute=location.pathname==="/drive/browser";
   const { t,i18n } = useTranslation("drive");
   const vi=i18n.language.startsWith("vi");
   const isLocked = useAppLockStore((state) => state.isLocked);
@@ -835,12 +836,12 @@ export default function DriveLayout() {
       {/* Drive workspace and navigation */}
       <div className="flex flex-1 overflow-hidden bg-background">
         <main
-          onTouchStart={handleTouchStart}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleTouchEnd}
-          className="td-surface flex-1 overflow-y-auto pb-[calc(var(--mobile-nav-height)+var(--safe-area-bottom,0px)+4.5rem)] relative z-10"
+          onTouchStart={browserRoute?undefined:handleTouchStart}
+          onTouchMove={browserRoute?undefined:handleTouchMove}
+          onTouchEnd={browserRoute?undefined:handleTouchEnd}
+          className={cn("td-surface flex-1 relative z-10",browserRoute?"flex min-h-0 flex-col overflow-hidden pb-[calc(var(--mobile-nav-height)+var(--safe-area-bottom,0px))]":"overflow-y-auto pb-[calc(var(--mobile-nav-height)+var(--safe-area-bottom,0px)+4.5rem)]")}
         >
-          <IndexLoadBanner />
+          {!browserRoute&&<IndexLoadBanner />}
           {/* Mobile FAB */}
           {(location.pathname==="/drive/my-drive"||location.pathname.startsWith("/drive/folder/")) && <NewActionButton isFab />}
           {/* Pull to refresh spinner */}
@@ -858,7 +859,7 @@ export default function DriveLayout() {
               <Loader2 className={cn("h-4.5 w-4.5 text-brand-500", isRefreshing && "animate-spin")} />
             </div>
           )}
-          <div className="min-h-full w-full">
+          <div className={browserRoute?"flex-1 min-h-0 w-full":"min-h-full w-full"}>
             <Outlet />
           </div>
         </main>

@@ -1303,6 +1303,7 @@ pub fn run() {
              smart_ocr::recognize_image_text,
             private_browser::open_private_browser,
             private_browser::close_private_browser,
+            private_browser::hide_private_browser,
             cancel_backup_walk,
             get_app_data_dir,
             read_file_chunk,
