@@ -15,7 +15,24 @@ static NSURL *TDHTTPS(NSString *raw) {
     return parts.URL;
 }
 static const NSUInteger TDMaxTabs=8;
-static NSURL *TDAddress(NSString *raw) {
+// Fixed HTTPS provider allowlist. Search preferences never change the recipe's approved origin.
+static NSArray<NSDictionary<NSString *,NSString *> *> *TDSearchEngines(void) {
+    return @[
+      @{@"id":@"google",@"name":@"Google",@"home":@"https://www.google.com/",@"search":@"https://www.google.com/search",@"parameter":@"q"},
+      @{@"id":@"duckduckgo",@"name":@"DuckDuckGo",@"home":@"https://duckduckgo.com/",@"search":@"https://duckduckgo.com/",@"parameter":@"q"},
+      @{@"id":@"bing",@"name":@"Bing",@"home":@"https://www.bing.com/",@"search":@"https://www.bing.com/search",@"parameter":@"q"},
+      @{@"id":@"brave",@"name":@"Brave Search",@"home":@"https://search.brave.com/",@"search":@"https://search.brave.com/search",@"parameter":@"q"},
+      @{@"id":@"yahoo",@"name":@"Yahoo",@"home":@"https://search.yahoo.com/",@"search":@"https://search.yahoo.com/search",@"parameter":@"p"},
+      @{@"id":@"ecosia",@"name":@"Ecosia",@"home":@"https://www.ecosia.org/",@"search":@"https://www.ecosia.org/search",@"parameter":@"q"}
+    ];
+}
+static NSDictionary<NSString *,NSString *> *TDSearchEngine(NSString *identifier) {
+    NSArray *engines=TDSearchEngines();
+    for(NSDictionary *engine in engines)if([engine[@"id"] isEqualToString:identifier])return engine;
+    return engines.firstObject;
+}
+static NSURL *TDAddress(NSString *raw,NSString *engineID,BOOL *isSearch) {
+    if(isSearch)*isSearch=NO;
     NSString *text=[raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     if(!text.length||text.length>2048)return nil;
     NSURL *direct=TDHTTPS(text);if(direct)return direct;
@@ -25,8 +42,10 @@ static NSURL *TDAddress(NSString *raw) {
         NSURL *candidate=TDHTTPS([@"https://" stringByAppendingString:text]);
         if([candidate.host containsString:@"."]||[candidate.host isEqualToString:@"localhost"])return candidate;
     }
-    NSURLComponents *query=[NSURLComponents componentsWithString:@"https://www.google.com/search"];
-    query.queryItems=@[[NSURLQueryItem queryItemWithName:@"q" value:text]];
+    NSDictionary *engine=TDSearchEngine(engineID);
+    NSURLComponents *query=[NSURLComponents componentsWithString:engine[@"search"]];
+    query.queryItems=@[[NSURLQueryItem queryItemWithName:engine[@"parameter"] value:text]];
+    if(isSearch)*isSearch=YES;
     return query.URL;
 }
 static NSString *TDOrigin(NSURL *url) {
@@ -83,7 +102,8 @@ static UIViewController *TDPresenter(void) {
             (void)action;TDBrowserList *owner=weakSelf;if(owner.onSelect)owner.onSelect(selected);
         }] forControlEvents:UIControlEventValueChanged];
         cell.accessoryView=toggle;
-    }else if(![row[@"disabled"] boolValue])cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
+    }else if(row[@"checked"])cell.accessoryType=[row[@"checked"] boolValue]?UITableViewCellAccessoryCheckmark:UITableViewCellAccessoryNone;
+    else if(![row[@"disabled"] boolValue])cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
     if([row[@"disabled"] boolValue])cell.selectionStyle=UITableViewCellSelectionStyleNone;
     return cell;
 }
@@ -107,6 +127,11 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,strong) UIButton *toolsButton;
 @property(nonatomic,strong) UIButton *recipeButton;
 @property(nonatomic,strong) UIButton *settingsButton;
+@property(nonatomic,strong) UIButton *homeButton;
+@property(nonatomic,copy) NSString *searchEngineID;
+- (NSURL *)searchHomeURL;
+- (void)goHome;
+- (void)showSearchEnginesFrom:(TDBrowserList *)list;
 @property(nonatomic,strong) NSURL *historyURL;
 @property(nonatomic,strong) NSMutableArray<NSDictionary *> *historyEntries;
 @property(nonatomic,assign) BOOL historyEnabled;
@@ -284,6 +309,9 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     self.status=[UILabel new];self.status.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     self.status.textColor=UIColor.secondaryLabelColor;self.status.numberOfLines=2;
     self.status.text=[self label:@"Trình duyệt riêng tư" en:@"Private browser"];
+    self.homeButton=[self button:@"" action:@selector(goHome)];
+    [self.homeButton setImage:[UIImage systemImageNamed:@"house"] forState:UIControlStateNormal];
+    [self.homeButton.widthAnchor constraintEqualToConstant:44].active=YES;
     self.toolsButton=[self button:@"" action:@selector(showTools)];
     [self.toolsButton setImage:[UIImage systemImageNamed:@"puzzlepiece.extension"]?:[UIImage systemImageNamed:@"ellipsis.circle"] forState:UIControlStateNormal];
     [self.toolsButton.widthAnchor constraintEqualToConstant:44].active=YES;
@@ -305,7 +333,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     // Keep a single accessible reload control, not a conflicting clear-text accessory.
     self.address.clearButtonMode=UITextFieldViewModeNever;
     [self.address setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-    UIStackView *addressBar=[[UIStackView alloc] initWithArrangedSubviews:@[self.address,self.toolsButton,self.recipeButton]];
+    UIStackView *addressBar=[[UIStackView alloc] initWithArrangedSubviews:@[self.homeButton,self.address,self.toolsButton,self.recipeButton]];
     addressBar.alignment=UIStackViewAlignmentCenter;addressBar.spacing=4;
     UIButton *backButton=[self button:@"" action:@selector(back)];
     [backButton setImage:[UIImage systemImageNamed:@"chevron.left"] forState:UIControlStateNormal];
@@ -384,6 +412,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 - (void)updateLanguage:(BOOL)vietnamese {
     self.vi=vietnamese;
     self.address.placeholder=[self label:@"Tìm kiếm hoặc nhập địa chỉ" en:@"Search or enter address"];
+    self.homeButton.accessibilityLabel=[self label:@"Trang chủ" en:@"Home"];
     self.toolsButton.accessibilityLabel=[self label:@"Tiện ích mở rộng" en:@"Extensions and tools"];
     self.recipeButton.accessibilityLabel=[self label:@"Kịch bản" en:@"Recipe"];
 
@@ -596,6 +625,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 }
 - (void)loadBrowserPreferences {
     self.historyEntries=[NSMutableArray array];self.historyEnabled=YES;self.restoreTabsEnabled=YES;
+    self.searchEngineID=@"google";
     NSURL *root=[NSFileManager.defaultManager URLForDirectory:NSApplicationSupportDirectory inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:NULL];
     NSURL *dir=[root URLByAppendingPathComponent:@"TeleDriveBrowserHistory" isDirectory:YES];
     if(!dir||![NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:@{NSFileProtectionKey:NSFileProtectionComplete} error:NULL])return;
@@ -609,6 +639,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     if(![state isKindOfClass:NSDictionary.class]||![state[@"entries"] isKindOfClass:NSArray.class]){self.historyURL=nil;return;}
     if([state[@"enabled"] isKindOfClass:NSNumber.class])self.historyEnabled=[state[@"enabled"] boolValue];
     if([state[@"restore"] isKindOfClass:NSNumber.class])self.restoreTabsEnabled=[state[@"restore"] boolValue];
+    if([state[@"searchEngine"] isKindOfClass:NSString.class])self.searchEngineID=TDSearchEngine(state[@"searchEngine"])[@"id"];
     for(id row in state[@"entries"]){
         if(self.historyEntries.count>=500)break;
         if(![row isKindOfClass:NSDictionary.class]||![row[@"url"] isKindOfClass:NSString.class]||
@@ -619,7 +650,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 }
 - (BOOL)saveBrowserPreferences {
     if(!self.historyURL)return NO;
-    NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"enabled":@(self.historyEnabled),@"restore":@(self.restoreTabsEnabled),@"entries":self.historyEntries} options:0 error:NULL];
+    NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"enabled":@(self.historyEnabled),@"restore":@(self.restoreTabsEnabled),@"searchEngine":TDSearchEngine(self.searchEngineID)[@"id"],@"entries":self.historyEntries} options:0 error:NULL];
     return data&&data.length<=4194304&&[data writeToURL:self.historyURL options:NSDataWritingAtomic|NSDataWritingFileProtectionComplete error:NULL];
 }
 - (void)recordVisit:(WKWebView *)web {
@@ -643,7 +674,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     if(self.closed||self.foregroundInactive||self.clearingBrowserData||[self activeBrowserModal])return;
     [self.address resignFirstResponder];
     TDBrowserList *list=[[TDBrowserList alloc] initWithStyle:UITableViewStyleInsetGrouped];
-    list.title=[self label:@"Quyền riêng tư & bảo mật" en:@"Privacy & security"];
+    list.title=[self label:@"Cài đặt trình duyệt" en:@"Browser settings"];
     list.view.tintColor=self.view.tintColor;
     list.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:list action:@selector(done)];
     __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakList=list;
@@ -662,6 +693,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
             [o refreshBrowserSettings:page];
         }else if(i==2)[o showHistoryFrom:page];
         else if(i==3)[o showDeleteDataFrom:page];
+        else if(i==4)[o showSearchEnginesFrom:page];
     };
     [self refreshBrowserSettings:list];
     UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
@@ -673,9 +705,45 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
       @{@"title":[self label:@"Lưu lịch sử truy cập" en:@"Save browsing history"],@"detail":[self label:@"Chỉ lưu các trang HTTPS đã tải; không lưu tham số URL." en:@"Completed HTTPS pages only; URL parameters are omitted."],@"toggle":@(self.historyEnabled)},
       @{@"title":[self label:@"Khôi phục tab trước đó" en:@"Restore previous tabs"],@"detail":[self label:@"Mở lại tab khi khởi động ứng dụng." en:@"Reopen tabs when launching the app."],@"toggle":@(self.restoreTabsEnabled)},
       @{@"title":[self label:@"Lịch sử truy cập" en:@"Browsing history"],@"detail":[NSString stringWithFormat:@"%lu %@",(unsigned long)self.historyEntries.count,[self label:@"lượt truy cập" en:@"visits"]]},
-      @{@"title":[self label:@"Xóa dữ liệu duyệt web" en:@"Delete browsing data"],@"destructive":@YES}
+      @{@"title":[self label:@"Xóa dữ liệu duyệt web" en:@"Delete browsing data"],@"destructive":@YES},
+      @{@"title":[self label:@"Công cụ tìm kiếm" en:@"Search engine"],@"detail":TDSearchEngine(self.searchEngineID)[@"name"]}
     ];
     [list.tableView reloadData];
+}
+- (NSURL *)searchHomeURL {
+    return TDHTTPS(TDSearchEngine(self.searchEngineID)[@"home"]);
+}
+- (void)goHome {
+    [self navigateAddress:[self searchHomeURL]];
+}
+- (void)showSearchEnginesFrom:(TDBrowserList *)list {
+    NSArray *engines=TDSearchEngines();
+    TDBrowserList *picker=[[TDBrowserList alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    picker.title=[self label:@"Công cụ tìm kiếm" en:@"Search engine"];
+    NSMutableArray *rows=[NSMutableArray array];
+    NSString *selected=TDSearchEngine(self.searchEngineID)[@"id"];
+    for(NSDictionary *engine in engines){
+        [rows addObject:@{@"title":engine[@"name"],@"detail":TDHTTPS(engine[@"home"]).host?:@"",
+            @"checked":@([selected isEqualToString:engine[@"id"]])}];
+    }
+    picker.rows=rows;
+    __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakPicker=picker;__weak TDBrowserList *weakList=list;
+    picker.onSelect=^(NSUInteger index){
+        TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakPicker;
+        if(!o||!page||o.closed||o.foregroundInactive||o.clearingBrowserData||index>=engines.count)return;
+        NSString *old=o.searchEngineID;
+        o.searchEngineID=engines[index][@"id"];
+        if(![o saveBrowserPreferences]){
+            o.searchEngineID=old;
+            UIAlertController *alert=[UIAlertController alertControllerWithTitle:[o label:@"Không lưu được cài đặt" en:@"Could not save settings"] message:nil preferredStyle:UIAlertControllerStyleAlert];
+            [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+            [page presentViewController:alert animated:YES completion:nil];
+            return;
+        }
+        [o refreshBrowserSettings:weakList];
+        [page.navigationController popViewControllerAnimated:YES];
+    };
+    [list.navigationController pushViewController:picker animated:YES];
 }
 - (void)showHistoryFrom:(TDBrowserList *)list {
     TDBrowserList *history=[[TDBrowserList alloc] initWithStyle:UITableViewStyleInsetGrouped];
@@ -738,7 +806,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     if(!TDClearingProfiles)TDClearingProfiles=[NSMutableSet set];
     NSString *scope=[self.accountScope copy];[TDClearingProfiles addObject:scope];
     list.navigationItem.rightBarButtonItem.enabled=NO;
-    self.address.enabled=NO;self.toolsButton.enabled=NO;self.recipeButton.enabled=NO;self.settingsButton.enabled=NO;self.tabPicker.enabled=NO;
+    self.address.enabled=NO;self.homeButton.enabled=NO;self.toolsButton.enabled=NO;self.recipeButton.enabled=NO;self.settingsButton.enabled=NO;self.tabPicker.enabled=NO;
     WKWebsiteDataStore *store=self.dataStore;
     NSSet *types=all?[WKWebsiteDataStore allWebsiteDataTypes]:[NSSet setWithObjects:WKWebsiteDataTypeDiskCache,WKWebsiteDataTypeMemoryCache,nil];
     if(all){
@@ -756,7 +824,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
             TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;if(!o||o.closed)return;
             o.clearingBrowserData=NO;
             page.navigationController.modalInPresentation=NO;
-            o.address.enabled=YES;o.toolsButton.enabled=YES;o.recipeButton.enabled=YES;o.settingsButton.enabled=YES;o.tabPicker.enabled=YES;
+            o.address.enabled=YES;o.homeButton.enabled=YES;o.toolsButton.enabled=YES;o.recipeButton.enabled=YES;o.settingsButton.enabled=YES;o.tabPicker.enabled=YES;
             page.tableView.userInteractionEnabled=YES;page.navigationItem.rightBarButtonItem.enabled=YES;
             if(all&&!o.tabs.count){
                 // Create a blank tab without opening the keyboard or a network page.
@@ -859,7 +927,7 @@ static NSDictionary *TDMetadata(NSString *source) {
         }
     }
     NSArray *rows=[state[@"tabs"] isKindOfClass:NSArray.class]?state[@"tabs"]:nil;
-    if(!self.restoreTabsEnabled||!rows.count||rows.count>TDMaxTabs){[self createTab:self.initialURL];return;}
+    if(!self.restoreTabsEnabled||!rows.count||rows.count>TDMaxTabs){[self createTab:[self searchHomeURL]];return;}
     self.restoringTabs=YES;
     for(id row in rows){
         WKWebView *tab=[self attachTabWithConfiguration:[self newTabConfiguration]];
@@ -868,7 +936,7 @@ static NSDictionary *TDMetadata(NSString *source) {
         if(url){[self.restorableURLs setObject:url forKey:tab];[self.deferredURLs setObject:url forKey:tab];}
     }
     self.restoringTabs=NO;
-    if(!self.tabs.count){[self createTab:self.initialURL];return;}
+    if(!self.tabs.count){[self createTab:[self searchHomeURL]];return;}
     NSUInteger selected=[state[@"selected"] isKindOfClass:NSNumber.class]?[state[@"selected"] unsignedIntegerValue]:0;
     [self showTab:self.tabs[MIN(selected,self.tabs.count-1)]];
 }
@@ -1520,7 +1588,8 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
        !self.address.isFirstResponder||self.tabOverview||[self activeBrowserModal])return;
     NSString *input=self.addressShowingRecent?@"":(self.address.text?:@"");
     NSArray *matches=[self addressMatches:input];
-    NSURL *destination=TDAddress(input);
+    BOOL search=NO;
+    NSURL *destination=TDAddress(input,self.searchEngineID,&search);
     if(!matches.count&&!destination)return;
     UIScrollView *panel=[UIScrollView new];
     panel.backgroundColor=UIColor.secondarySystemBackgroundColor;
@@ -1546,8 +1615,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     }
     if(destination){
         // Explicit submit only. A history search never calls a remote suggestion service.
-        BOOL search=[destination.host isEqualToString:@"www.google.com"]&&[destination.path isEqualToString:@"/search"]&&!TDHTTPS(input)&&![input containsString:@"://"];
-        NSString *title=search?[self label:@"Tìm trên Google" en:@"Search Google"]:[self label:@"Mở địa chỉ" en:@"Open address"];
+        NSString *title=search?[NSString stringWithFormat:[self label:@"Tìm trên %@" en:@"Search %@"],TDSearchEngine(self.searchEngineID)[@"name"]]:[self label:@"Mở địa chỉ" en:@"Open address"];
         [rows addArrangedSubview:[self suggestionButton:title detail:input icon:search?@"magnifyingglass":@"arrow.up.right" url:destination]];
     }
     NSLayoutConstraint *height=[panel.heightAnchor constraintEqualToConstant:48*(matches.count+(destination?1:0))+(matches.count?24:0)];
@@ -1590,7 +1658,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     });
 }
 - (BOOL)textFieldShouldReturn:(UITextField *)field {
-    NSURL *url=TDAddress(field.text?:@"");if(!url){[self notice:[self label:@"Địa chỉ không hợp lệ hoặc không phải HTTPS" en:@"Invalid address or not HTTPS"]];return NO;}
+    NSURL *url=TDAddress(field.text?:@"",self.searchEngineID,NULL);if(!url){[self notice:[self label:@"Địa chỉ không hợp lệ hoặc không phải HTTPS" en:@"Invalid address or not HTTPS"]];return NO;}
     [self navigateAddress:url];return YES;
 }
 - (BOOL)valid:(NSUInteger)token {
