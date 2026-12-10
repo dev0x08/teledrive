@@ -213,6 +213,8 @@ static UIViewController *TDPresenter(void) {
 - (void)importExtensionManifest:(NSData *)manifestData readFile:(NSData *(^)(NSString *))readFile origin:(NSString *)origin;
 @end
 static TDPrivateBrowser *currentBrowser;
+// Main-thread only: prevent reopening a profile while its asynchronous deletion is pending.
+static NSMutableSet<NSString *> *TDClearingProfiles;
 @implementation TDPrivateBrowser
 - (NSString *)label:(NSString *)vi en:(NSString *)en {return self.vi?vi:en;}
 - (UIButton *)button:(NSString *)label action:(SEL)action {
@@ -285,7 +287,6 @@ static TDPrivateBrowser *currentBrowser;
     [self.recipeButton.widthAnchor constraintEqualToConstant:78].active=YES;
     self.settingsButton=[self button:@"" action:@selector(showBrowserSettings)];
     [self.settingsButton setImage:[UIImage systemImageNamed:@"gearshape"] forState:UIControlStateNormal];
-    [self.settingsButton.widthAnchor constraintEqualToConstant:44].active=YES;
     UIButton *reloadButton=[self button:@"" action:@selector(reload)];
     [reloadButton setImage:[UIImage systemImageNamed:@"arrow.clockwise"] forState:UIControlStateNormal];
     self.reloadButton=reloadButton;
@@ -616,7 +617,7 @@ static TDPrivateBrowser *currentBrowser;
 - (void)recordVisit:(WKWebView *)web {
     if(!self.historyEnabled||!self.historyURL||self.closed||self.clearingBrowserData||web!=self.web)return;
     NSURLComponents *parts=[NSURLComponents componentsWithURL:web.URL resolvingAgainstBaseURL:NO];
-    // Do not persist query/fragment tokens, search queries, or form data in history.
+    // Do not persist query/fragment URL parameters or form bodies in history.
     parts.query=nil;parts.fragment=nil;
     NSString *url=parts.URL.absoluteString;
     if(!url.length||url.length>4096||!TDHTTPS(url))return;
@@ -725,6 +726,9 @@ static TDPrivateBrowser *currentBrowser;
 - (void)clearWebsiteData:(BOOL)all from:(TDBrowserList *)list {
     if(self.closed||self.foregroundInactive||self.clearingBrowserData)return;
     self.clearingBrowserData=YES;list.tableView.userInteractionEnabled=NO;
+    list.navigationController.modalInPresentation=YES;
+    if(!TDClearingProfiles)TDClearingProfiles=[NSMutableSet set];
+    NSString *scope=[self.accountScope copy];[TDClearingProfiles addObject:scope];
     list.navigationItem.rightBarButtonItem.enabled=NO;
     self.address.enabled=NO;self.toolsButton.enabled=NO;self.recipeButton.enabled=NO;self.settingsButton.enabled=NO;self.tabPicker.enabled=NO;
     WKWebsiteDataStore *store=self.dataStore;
@@ -740,8 +744,10 @@ static TDPrivateBrowser *currentBrowser;
     __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakList=list;
     [store removeDataOfTypes:types modifiedSince:NSDate.distantPast completionHandler:^{
         dispatch_async(dispatch_get_main_queue(),^{
+            [TDClearingProfiles removeObject:scope];
             TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;if(!o||o.closed)return;
             o.clearingBrowserData=NO;
+            page.navigationController.modalInPresentation=NO;
             o.address.enabled=YES;o.toolsButton.enabled=YES;o.recipeButton.enabled=YES;o.settingsButton.enabled=YES;o.tabPicker.enabled=YES;
             page.tableView.userInteractionEnabled=YES;page.navigationItem.rightBarButtonItem.enabled=YES;
             if(all&&!o.tabs.count){
@@ -1641,6 +1647,7 @@ int32_t td_open_private_browser(const char *rawURL,const char *rawRecipe,bool vi
         __block int32_t result=0;
         void(^open)(void)=^{
             CGRect fraction=CGRectMake(x,y,width,height);
+            if([TDClearingProfiles containsObject:scope]&&(!currentBrowser||![currentBrowser.accountScope isEqualToString:scope]))return;
             if(currentBrowser&&![currentBrowser.accountScope isEqualToString:scope])[currentBrowser closeBrowser];
             if(currentBrowser){
                 TDPrivateBrowser *browser=currentBrowser;
