@@ -1,7 +1,7 @@
 import {useEffect,useState,useRef} from "react";
 import {useTranslation} from "react-i18next";
 import {invoke} from "@tauri-apps/api/core";
-import {Globe,Plus,Trash2,Play,Shield,ArrowUpDown,Clock,MousePointerClick,Puzzle} from "lucide-react";
+import {Plus,Trash2,Play,ArrowUpDown,Clock,MousePointerClick,Puzzle} from "lucide-react";
 import {Button} from "@/components/ui/button";
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from "@/components/ui/dialog";
 import {getPlatform} from "@/lib/platform";
@@ -10,53 +10,74 @@ import {useAuthStore} from "@/stores/authStore";
 import {useAppLockStore} from "@/stores/appLockStore";
 import {toast} from "sonner";
 
+import {queueBrowserCommand} from "@/lib/browser/nativeSession";
+
 type Step={kind:"wait";seconds:number}|{kind:"scroll";pixels:number}|{kind:"click";selector:string};
 export default function BrowserPage(){
  const {i18n}=useTranslation(),vi=i18n.language.startsWith("vi"),l=(a:string,b:string)=>vi?a:b;
  const account=useAuthStore(s=>s.phoneNumber),session=useAuthStore(s=>s.sessionString),locked=useAppLockStore(s=>s.isLocked);
- const [url,setUrl]=useState(""),[steps,setSteps]=useState<Step[]>([]),[busy,setBusy]=useState(false);
- const [toolsOpen,setToolsOpen]=useState(false);
- const mounted=useRef(false);
+ const [steps,setSteps]=useState<Step[]>([]),[applied,setApplied]=useState<Step[]>([]);
+ const [toolsOpen,setToolsOpen]=useState(false),[failed,setFailed]=useState(false);
+ const slot=useRef<HTMLDivElement>(null);
  const supported=isTauriRuntime()&&getPlatform()==="ios";
  useEffect(()=>{
-  mounted.current=true;
-  const close=()=>{if(supported)void invoke("close_private_browser").catch(()=>{});};
-  const auth=useAuthStore.subscribe(s=>{if(!s.isAuthenticated||s.phoneNumber!==account||s.sessionString!==session)close();});
-  const lock=useAppLockStore.subscribe(s=>{if(s.isLocked)close();});
-  return()=>{mounted.current=false;auth();lock();close();};
- },[account,session,supported]);
+  if(!supported||!account||locked)return;
+  let alive=true,raf=0,last="";
+  const sync=()=>{
+   if(!alive)return;
+   const r=slot.current?.getBoundingClientRect(),w=window.innerWidth,h=window.innerHeight;
+   const blocked=toolsOpen||!!document.querySelector('[role="dialog"][data-state="open"], [aria-modal="true"]');
+   // Native lifecycle owns background privacy; do not detach the browser on document.hidden.
+   if(document.hidden)return;
+   const x=Math.max(0,r?.left??0),y=Math.max(0,r?.top??0);
+   const right=Math.min(w,r?.right??0),bottom=Math.min(h,r?.bottom??0);
+   const visible=!blocked&&w>0&&h>0&&right-x>=100&&bottom-y>=100;
+   const region=visible?{x:x/w,y:y/h,width:(right-x)/w,height:(bottom-y)/h}:null;
+   const key=JSON.stringify(region);
+   if(key===last)return;last=key;
+   void queueBrowserCommand(async()=>{
+     if(!alive)return;
+     const auth=useAuthStore.getState();
+     if(!auth.isAuthenticated||auth.phoneNumber!==account||auth.sessionString!==session||useAppLockStore.getState().isLocked)return;
+     if(!region){await invoke("hide_private_browser");return;}
+     try{
+       await invoke("open_private_browser",{url:"https://www.google.com/",steps:applied,vietnamese:vi,account,region});
+       if(!alive||useAppLockStore.getState().isLocked){await invoke("hide_private_browser");return;}
+       setFailed(false);
+     }catch{last="";if(alive)setFailed(true);}
+   }).catch(()=>{if(alive)setFailed(true);});
+  };
+  const schedule=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(sync);};
+  const observer=new ResizeObserver(schedule);if(slot.current)observer.observe(slot.current);
+  const modalObserver=new MutationObserver(schedule);
+  modalObserver.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["data-state","aria-modal"]});
+  window.addEventListener("resize",schedule);window.addEventListener("scroll",schedule,true);
+  window.visualViewport?.addEventListener("resize",schedule);
+  document.addEventListener("visibilitychange",schedule);window.addEventListener("focus",schedule);
+  schedule();
+  return()=>{alive=false;cancelAnimationFrame(raf);observer.disconnect();modalObserver.disconnect();
+    window.removeEventListener("resize",schedule);window.removeEventListener("scroll",schedule,true);
+    window.visualViewport?.removeEventListener("resize",schedule);document.removeEventListener("visibilitychange",schedule);window.removeEventListener("focus",schedule);
+    void queueBrowserCommand(()=>invoke("hide_private_browser")).catch(()=>{});
+  };
+ },[account,session,locked,supported,vi,toolsOpen,applied]);
  const add=(step:Step)=>setSteps(old=>old.length<20?[...old,step]:old);
  const update=(index:number,step:Step)=>setSteps(old=>old.map((s,i)=>i===index?step:s));
- const open=async(recipe:Step[])=>{
-  if(busy||locked||!supported||!account)return;
-  const raw=url.trim();
-  let target:URL;
-  try{
-    if(/^https:\/\//i.test(raw))target=new URL(raw);
-    else if(raw.includes("://")||/^(javascript|data|file):/i.test(raw))throw Error();
-    else if(!/\s/.test(raw)&&/^[^/?#]+\.[^/?#]+/.test(raw))target=new URL("https://"+raw);
-    else {target=new URL("https://www.google.com/search");target.searchParams.set("q",raw);}
-    if(target.protocol!=="https:"||target.username||target.password)throw Error();
-   }
-  catch{toast.error(l("Nhập địa chỉ HTTPS hợp lệ","Enter a valid HTTPS address"));return;}
-  if(recipe.some(s=>s.kind==="click"&&!s.selector.trim())||recipe.reduce((n,s)=>n+(s.kind==="wait"?s.seconds:0),0)>600){toast.error(l("Kiểm tra kịch bản (tối đa 10 phút chờ)","Check recipe (maximum 10 minutes waiting)"));return;}
-  setBusy(true);
-  try{
-   await invoke("open_private_browser",{url:target.href,steps:recipe,vietnamese:vi,account});
-   const a=useAuthStore.getState();
-   if(!mounted.current||a.phoneNumber!==account||a.sessionString!==session||!a.isAuthenticated||useAppLockStore.getState().isLocked)await invoke("close_private_browser");
-  }catch{if(mounted.current)toast.error(l("Không mở được trình duyệt","Could not open browser"));}
-  finally{if(mounted.current)setBusy(false);}
+ const apply=()=>{
+  if(steps.some(s=>s.kind==="click"&&!s.selector.trim()||s.kind==="scroll"&&s.pixels===0)||steps.reduce((n,s)=>n+(s.kind==="wait"?s.seconds:0),0)>600){
+    toast.error(l("Kiểm tra kịch bản","Check recipe"));return;
+  }
+  setApplied(steps);setToolsOpen(false);
  };
  if(locked)return null;
  if(!supported)return <section className="td-page text-sm">{l("Trình duyệt native hiện chỉ hỗ trợ iPhone/iPad.","The native browser currently supports iPhone/iPad only.")}</section>;
- return <section className="td-page space-y-3">
-  <div className="td-panel p-3 space-y-2">
-   <label htmlFor="browser-address" className="flex items-center gap-2 text-sm font-semibold"><Globe className="size-4 text-primary"/>{l("Tìm kiếm hoặc nhập địa chỉ","Search or enter address")}</label>
-   <input id="browser-address" className="td-search w-full min-h-11 px-3 text-sm" placeholder={l("Tìm kiếm hoặc nhập URL","Search or enter URL")} inputMode="search" autoCapitalize="none" autoCorrect="off" value={url} onChange={e=>setUrl(e.target.value)}/>
-   <Button className="w-full" variant="outline" disabled={!url.trim()||busy} onClick={()=>void open([])}>{l("Mở trình duyệt","Open browser")}</Button>
+ return <section className="flex h-full min-h-0 w-full flex-col px-2 pb-1">
+  <div className="flex shrink-0 items-center justify-end py-1">
+   <Button variant="ghost" size="sm" onClick={()=>setToolsOpen(true)}><Puzzle className="size-4"/>{l("Kịch bản Auto","Auto recipe")}</Button>
   </div>
-  <Button variant="outline" className="w-full justify-start gap-2" onClick={()=>setToolsOpen(true)}><Puzzle className="size-4 text-primary"/>{l("Tiện ích mở rộng","Extensions")}<span className="ml-auto text-xs text-muted-foreground">{steps.length}/20</span></Button>
+  <div ref={slot} className="relative min-h-0 flex-1 overflow-hidden rounded-lg bg-background">
+   {failed&&<div className="p-3 text-sm text-muted-foreground">{l("Không mở được trình duyệt. Chuyển tab rồi quay lại để thử lại.","Browser unavailable. Switch tabs and return to retry.")}</div>}
+  </div>
   <Dialog open={toolsOpen} onOpenChange={setToolsOpen}>
    <DialogContent className="w-[calc(100%-24px)] max-w-sm max-h-[85dvh] overflow-y-auto p-4">
     <DialogHeader><DialogTitle>{l("Tiện ích mở rộng","Extensions")}</DialogTitle><DialogDescription>{l("Công cụ tích hợp · Automation","Built-in tools · Automation")}</DialogDescription></DialogHeader>
@@ -76,11 +97,10 @@ export default function BrowserPage(){
     <Button variant="outline" size="sm" className="h-11 px-1" disabled={steps.length>=20} onClick={()=>add({kind:"scroll",pixels:400})}><Plus className="size-3"/>{l("Cuộn","Scroll")}</Button>
     <Button variant="outline" size="sm" className="h-11 px-1" disabled={steps.length>=20} onClick={()=>add({kind:"click",selector:""})}><Plus className="size-3"/>Click</Button>
    </div>
-   <Button className="w-full" disabled={!url.trim()||!steps.length||busy} onClick={()=>{setToolsOpen(false);void open(steps);}}><Play className="size-4"/>{l("Mở kịch bản Auto","Open Auto recipe")}</Button>
+   <Button className="w-full" onClick={apply}><Play className="size-4"/>{l("Lưu kịch bản","Save recipe")}</Button>
    <p className="text-xs text-muted-foreground">{l("Chạy trong trang đã chọn; xác nhận từng click. Có thể tạm dừng khi chờ. Chỉ dùng trên trang bạn được phép tự động hóa.","Runs on the selected page; confirm each click. Waiting can be paused. Use only on sites where automation is permitted.")}</p>
    </div>
    </DialogContent>
   </Dialog>
-  <div className="flex items-start gap-2 px-1 text-xs text-muted-foreground"><Shield className="size-4 shrink-0 text-primary"/>{l("Tối đa 8 tab riêng tư, dùng chung phiên trong trình duyệt.","Up to 8 private tabs sharing one browser session.")}</div>
  </section>;
 }

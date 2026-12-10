@@ -33,6 +33,11 @@ static NSString *TDOrigin(NSURL *url) {
     if(!url || ![url.scheme.lowercaseString isEqualToString:@"https"] || !url.host.length) return @"";
     return [NSString stringWithFormat:@"https://%@:%@",url.host.lowercaseString,url.port?:@443];
 }
+static WKWebView *TDHostWeb(UIView *view) {
+    if([view isKindOfClass:WKWebView.class])return (WKWebView *)view;
+    for(UIView *sub in view.subviews){WKWebView *found=TDHostWeb(sub);if(found)return found;}
+    return nil;
+}
 static UIViewController *TDPresenter(void) {
     for(UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if(scene.activationState!=UISceneActivationStateForegroundActive || ![scene isKindOfClass:UIWindowScene.class])continue;
@@ -54,6 +59,10 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,strong) UIView *privacyCover;
 @property(nonatomic,assign) BOOL foregroundInactive;
 @property(nonatomic,weak) UIViewController *embeddedHost;
+@property(nonatomic,weak) WKWebView *hostWeb;
+@property(nonatomic,assign) BOOL regionVisible;
+- (BOOL)setRegion:(CGRect)fraction;
+- (void)hideRegion;
 @property(nonatomic,weak) UIViewController *browserModal;
 - (void)attachToHost:(UIViewController *)host;
 - (void)applicationResigned:(NSNotification *)notification;
@@ -141,6 +150,7 @@ static TDPrivateBrowser *currentBrowser;
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor=UIColor.systemBackgroundColor;
+    self.view.clipsToBounds=YES;
     self.view.tintColor=[UIColor colorWithRed:0.03 green:0.36 blue:0.24 alpha:1];
     [self loadLibrary];
     self.scriptLogs=[NSMutableDictionary dictionary];
@@ -179,17 +189,17 @@ static TDPrivateBrowser *currentBrowser;
     self.toolsButton=[self button:@"" action:@selector(showTools)];
     [self.toolsButton setImage:[UIImage systemImageNamed:@"puzzlepiece.extension"]?:[UIImage systemImageNamed:@"ellipsis.circle"] forState:UIControlStateNormal];
     self.toolsButton.accessibilityLabel=[self label:@"Tiện ích mở rộng" en:@"Extensions and tools"];
+    [self.toolsButton.widthAnchor constraintEqualToConstant:44].active=YES;
     UIStackView *navigation=[[UIStackView alloc] initWithArrangedSubviews:@[
         [self button:@"‹" action:@selector(back)], [self button:@"›" action:@selector(forward)],
-        [self button:[self label:@"Tải lại" en:@"Reload"] action:@selector(reload)],
-        self.toolsButton,
-        [self button:[self label:@"Đóng" en:@"Close"] action:@selector(closeBrowser)]]];
+        [self button:[self label:@"Tải lại" en:@"Reload"] action:@selector(reload)]]];
     navigation.distribution=UIStackViewDistributionFillEqually;
-    UIStackView *tabBar=[[UIStackView alloc] initWithArrangedSubviews:@[self.tabPicker,self.addTabButton,self.closeTabButton]];
+    UIStackView *tabBar=[[UIStackView alloc] initWithArrangedSubviews:@[self.tabPicker,self.addTabButton,self.closeTabButton,self.toolsButton]];
     tabBar.spacing=4;tabBar.alignment=UIStackViewAlignmentCenter;
     UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[tabBar,self.address,self.status,self.webContainer,navigation]];
     stack.axis=UILayoutConstraintAxisVertical;stack.spacing=4;stack.translatesAutoresizingMaskIntoConstraints=NO;
-    [self.view addSubview:stack];UILayoutGuide *safe=self.view.safeAreaLayoutGuide;
+    [self.view addSubview:stack];UILayoutGuide *safe=self.view.layoutMarginsGuide;
+    self.view.insetsLayoutMarginsFromSafeArea=NO;self.view.layoutMargins=UIEdgeInsetsZero;
     [NSLayoutConstraint activateConstraints:@[
         [stack.topAnchor constraintEqualToAnchor:safe.topAnchor],
         [stack.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
@@ -203,24 +213,46 @@ static TDPrivateBrowser *currentBrowser;
     [self createTab:self.initialURL];
 }
 - (void)attachToHost:(UIViewController *)host {
-    self.embeddedHost=host;
+    self.embeddedHost=host;self.hostWeb=TDHostWeb(host.view);
     [host addChildViewController:self];
-    self.view.translatesAutoresizingMaskIntoConstraints=NO;
+    self.view.translatesAutoresizingMaskIntoConstraints=YES;
+    self.view.autoresizingMask=UIViewAutoresizingNone;
+    self.view.hidden=YES;self.view.frame=CGRectZero;
     [host.view addSubview:self.view];
-    [NSLayoutConstraint activateConstraints:@[
-        [self.view.topAnchor constraintEqualToAnchor:host.view.topAnchor],
-        [self.view.bottomAnchor constraintEqualToAnchor:host.view.bottomAnchor],
-        [self.view.leadingAnchor constraintEqualToAnchor:host.view.leadingAnchor],
-        [self.view.trailingAnchor constraintEqualToAnchor:host.view.trailingAnchor]
-    ]];
     [self didMoveToParentViewController:host];
+}
+- (BOOL)setRegion:(CGRect)fraction {
+    UIViewController *host=self.embeddedHost;WKWebView *source=self.hostWeb;
+    if(self.closed||!host||!source||!source.window||self.foregroundInactive)return NO;
+    CGRect bounds=source.bounds;
+    CGRect relative=CGRectMake(bounds.origin.x+fraction.origin.x*bounds.size.width,
+        bounds.origin.y+fraction.origin.y*bounds.size.height,
+        fraction.size.width*bounds.size.width,fraction.size.height*bounds.size.height);
+    CGRect frame=CGRectIntersection([source convertRect:relative toView:host.view],host.view.bounds);
+    if(CGRectIsNull(frame)||frame.size.width<100||frame.size.height<100){[self hideRegion];return NO;}
+    self.view.frame=frame;self.regionVisible=YES;self.view.hidden=NO;
+    return YES;
+}
+- (void)hideRegion {
+    if(self.closed)return;
+    if(self.regionVisible){
+        self.documentEpoch++;
+        if(self.running||self.paused)[self stopRecipe];
+        [self.view endEditing:YES];
+        UIViewController *modal=[self activeBrowserModal];
+        if(modal)[modal dismissViewControllerAnimated:NO completion:nil];
+        self.browserModal=nil;
+        self.importPicker.delegate=nil;self.importPicker=nil;self.importKind=nil;self.importOrigin=nil;
+    }
+    self.regionVisible=NO;self.view.hidden=YES;
+    [self.privacyCover removeFromSuperview];self.privacyCover=nil;
 }
 - (UIViewController *)activeBrowserModal {
     UIViewController *modal=self.browserModal;
     return (modal.presentingViewController||modal.isBeingPresented)?modal:nil;
 }
 - (void)presentBrowserModal:(UIViewController *)modal {
-    if(self.closed||self.foregroundInactive||!self.embeddedHost||self.embeddedHost.presentedViewController)return;
+    if(self.closed||!self.regionVisible||self.foregroundInactive||!self.embeddedHost||self.embeddedHost.presentedViewController)return;
     self.browserModal=modal;
     [self.embeddedHost presentViewController:modal animated:YES completion:nil];
 }
@@ -664,7 +696,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(scoped)[url stopAccessingSecurityScopedResource];
 }
 - (void)confirmScript {
-    if(self.closed||self.foregroundInactive||self.running||self.paused||self.scriptInFlight||self.web.loading||!self.scriptSource.length||
+    if(self.closed||!self.regionVisible||self.foregroundInactive||self.running||self.paused||self.scriptInFlight||self.web.loading||!self.scriptSource.length||
        ![self.scriptOrigin isEqualToString:TDOrigin(self.web.URL)])return;
     NSDictionary *record=nil;
     for(NSDictionary *item in self.scriptLibrary)if([item[@"id"] isEqual:self.scriptID]){record=item;break;}
@@ -688,7 +720,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     __weak typeof(self) weakSelf=self;
     [alert addAction:[UIAlertAction actionWithTitle:[self label:@"Chạy một lần" en:@"Run once"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
         TDPrivateBrowser *o=weakSelf;
-        if(!o||o.closed||o.scriptInFlight||o.web!=tab||tab.loading||o.documentEpoch!=epoch||![origin isEqualToString:TDOrigin(tab.URL)]||
+        if(!o||o.closed||!o.regionVisible||o.scriptInFlight||o.web!=tab||tab.loading||o.documentEpoch!=epoch||![origin isEqualToString:TDOrigin(tab.URL)]||
             ![o.scriptLibrary containsObject:record]||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
         o.scriptInFlight=YES;NSUInteger token=++o.scriptRunToken;
         NSDictionary *stored=[record[@"values"] isKindOfClass:NSDictionary.class]?record[@"values"]:@{};
@@ -706,7 +738,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
                 TDPrivateBrowser *owner=weakSelf;
                 if(!owner||owner.closed||owner.scriptRunToken!=token)return;
                 owner.scriptInFlight=NO;
-                if(owner.foregroundInactive||owner.web!=tab||owner.documentEpoch!=epoch||![origin isEqualToString:TDOrigin(tab.URL)]||![owner.scriptLibrary containsObject:record])return;
+                if(!owner.regionVisible||owner.foregroundInactive||owner.web!=tab||owner.documentEpoch!=epoch||![origin isEqualToString:TDOrigin(tab.URL)]||![owner.scriptLibrary containsObject:record])return;
                 NSData *data=[result isKindOfClass:NSString.class]?[result dataUsingEncoding:NSUTF8StringEncoding]:nil;
                 id value=data.length<=65536&&data?[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]:nil;
                 if(error||![value isKindOfClass:NSDictionary.class]||![value[@"values"] isKindOfClass:NSDictionary.class]||![value[@"logs"] isKindOfClass:NSArray.class]){
@@ -901,7 +933,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
         [WKWebExtension extensionWithResourceBaseURL:target completionHandler:^(WKWebExtension *extension,NSError *error){
             dispatch_async(dispatch_get_main_queue(),^{
                 TDPrivateBrowser *o=weakSelf;
-                if(!o||o.closed||o.foregroundInactive||error||!extension||extension.errors.count||extension.requestedPermissions.count||
+                if(!o||o.closed||!o.regionVisible||o.foregroundInactive||error||!extension||extension.errors.count||extension.requestedPermissions.count||
                     ![origin isEqualToString:TDOrigin(o.web.URL)]){
                     if(o){o.extensionLoading=NO;if(!o.closed)[o notice:[o label:@"Extension không hợp lệ hoặc trang đã thay đổi." en:@"Invalid extension or page changed."]];}[NSFileManager.defaultManager removeItemAtURL:target error:NULL];return;
                 }
@@ -932,7 +964,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     self.documentEpoch++;
     if(self.running||self.paused)[self stopRecipe];
     UIWindow *window=self.view.window;
-    if(window&&!self.privacyCover){
+    if(window&&self.regionVisible&&!self.privacyCover){
         UIView *cover=[[UIView alloc] initWithFrame:window.bounds];
         cover.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
         cover.backgroundColor=UIColor.systemBackgroundColor;
@@ -987,7 +1019,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     [self stopForActiveNavigation];[field resignFirstResponder];[self.web loadRequest:[NSURLRequest requestWithURL:url]];return YES;
 }
 - (BOOL)valid:(NSUInteger)token {
-    return self.running&&!self.paused&&!self.closed&&!self.foregroundInactive&&self.generation==token&&self.web==self.recipeWeb&&!self.web.loading&&
+    return self.running&&!self.paused&&!self.closed&&self.regionVisible&&!self.foregroundInactive&&self.generation==token&&self.web==self.recipeWeb&&!self.web.loading&&
        [TDOrigin(self.web.URL) isEqualToString:self.approvedOrigin]&&
        UIApplication.sharedApplication.applicationState==UIApplicationStateActive;
 }
@@ -1112,7 +1144,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 - (WKWebView *)webView:(WKWebView *)web createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration forNavigationAction:(WKNavigationAction *)action windowFeatures:(WKWindowFeatures *)features {
     // Standard user-tapped HTTPS links with target=_blank become managed tabs.
     // Script-generated windows and untrusted schemes remain blocked.
-    if(self.closed||self.foregroundInactive||web!=self.web||action.targetFrame||
+    if(self.closed||!self.regionVisible||self.foregroundInactive||web!=self.web||action.targetFrame||
        action.navigationType!=WKNavigationTypeLinkActivated||![action.request.HTTPMethod isEqualToString:@"GET"]||
        !TDHTTPS(action.request.URL.absoluteString?:@"")||configuration.websiteDataStore!=self.dataStore)return nil;
     if(self.tabs.count>=TDMaxTabs){
@@ -1122,7 +1154,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 }
 @end
 
-int32_t td_open_private_browser(const char *rawURL,const char *rawRecipe,bool vi,const char *rawScope) {
+int32_t td_open_private_browser(const char *rawURL,const char *rawRecipe,bool vi,const char *rawScope,double x,double y,double width,double height) {
     @autoreleasepool {
         NSString *urlString=rawURL?[NSString stringWithUTF8String:rawURL]:nil;
         NSURL *url=TDHTTPS(urlString?:@"");
@@ -1133,14 +1165,29 @@ int32_t td_open_private_browser(const char *rawURL,const char *rawRecipe,bool vi
             [scope rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"] invertedSet]].location!=NSNotFound)return 0;
         __block int32_t result=0;
         void(^open)(void)=^{
-            UIViewController *host=TDPresenter();if(!host||currentBrowser||host.isBeingDismissed||[host isKindOfClass:UIAlertController.class])return;
+            CGRect fraction=CGRectMake(x,y,width,height);
+            if(currentBrowser&&![currentBrowser.accountScope isEqualToString:scope])[currentBrowser closeBrowser];
+            if(currentBrowser){
+                TDPrivateBrowser *browser=currentBrowser;
+                if(![browser.steps isEqual:steps]){
+                    if(browser.running||browser.paused)[browser stopRecipe];
+                    browser.steps=steps;
+                }
+                result=[browser setRegion:fraction]?1:0;return;
+            }
+            UIViewController *host=TDPresenter();if(!host||!TDHostWeb(host.view)||host.isBeingDismissed||[host isKindOfClass:UIAlertController.class])return;
             TDPrivateBrowser *browser=[TDPrivateBrowser new];browser.initialURL=url;browser.steps=steps;browser.vi=vi;browser.accountScope=scope;
             currentBrowser=browser;
-            [browser attachToHost:host];result=1;
+            [browser attachToHost:host];result=[browser setRegion:fraction]?1:0;
+            if(!result)[browser closeBrowser];
         };
         if(NSThread.isMainThread)open();else dispatch_sync(dispatch_get_main_queue(),open);
         return result;
     }
+}
+void td_hide_private_browser(void) {
+    void(^hide)(void)=^{[currentBrowser hideRegion];};
+    if(NSThread.isMainThread)hide();else dispatch_sync(dispatch_get_main_queue(),hide);
 }
 void td_close_private_browser(void) {
     void(^close)(void)=^{[currentBrowser closeBrowser];};
