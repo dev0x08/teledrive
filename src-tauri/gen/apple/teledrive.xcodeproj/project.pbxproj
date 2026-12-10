@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A7D50E103E774B4DA0181CA1 /* libz.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = A7D50E103E774B4DA0181CA2 /* libz.tbd */; };
 		01B538C683043197AE6E1289 /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = C406AD5391AE95C1CBBB1E6B /* libapp.a */; };
 		1F1EB652501A19791E7A96B3 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 85CEFE341D04A1FD76DAB2E6 /* UIKit.framework */; };
 		5C6E483B258EA02A62357786 /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 4510204FD1C2226795FA8BA8 /* assets */; };
@@ -22,6 +23,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		A7D50E103E774B4DA0181CA2 /* libz.tbd */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.text-based-dylib-definition; name = libz.tbd; path = usr/lib/libz.tbd; sourceTree = SDKROOT; };
 		10B119ED2B994D25FF20D819 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
 		2300130E33135F75342ED1FD /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
 		28D3C45846F9B0D5F675FAC1 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
@@ -55,6 +57,7 @@
 				6AC1D9D309515354EA82CA22 /* Security.framework in Frameworks */,
 				1F1EB652501A19791E7A96B3 /* UIKit.framework in Frameworks */,
 				D7B08F053AAB8D1459B63260 /* WebKit.framework in Frameworks */,
+				A7D50E103E774B4DA0181CA1 /* libz.tbd in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -146,6 +149,7 @@
 				5CF3B4A37F835253CEA9F48D /* Security.framework */,
 				85CEFE341D04A1FD76DAB2E6 /* UIKit.framework */,
 				2300130E33135F75342ED1FD /* WebKit.framework */,
+				A7D50E103E774B4DA0181CA2 /* libz.tbd */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
