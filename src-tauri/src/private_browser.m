@@ -4,6 +4,7 @@
 #import <stdint.h>
 #import <math.h>
 #import "browser_archive.h"
+#import "browser_gm_generated.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <Availability.h>
 
@@ -49,6 +50,10 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,strong) NSMutableArray<NSDictionary *> *scriptLibrary;
 @property(nonatomic,strong) NSMutableArray<NSDictionary *> *extensionLibrary;
 @property(nonatomic,copy) NSString *activeExtensionID;
+@property(nonatomic,copy) NSString *scriptID;
+@property(nonatomic,strong) NSMutableDictionary<NSString *,NSArray *> *scriptLogs;
+@property(nonatomic,assign) BOOL scriptInFlight;
+@property(nonatomic,assign) NSUInteger scriptRunToken;
 @property(nonatomic,copy) NSString *scriptSource;
 @property(nonatomic,copy) NSString *scriptName;
 @property(nonatomic,copy) NSString *scriptOrigin;
@@ -106,6 +111,7 @@ static TDPrivateBrowser *currentBrowser;
     self.view.backgroundColor=UIColor.systemBackgroundColor;
     self.view.tintColor=[UIColor colorWithRed:0.03 green:0.36 blue:0.24 alpha:1];
     [self loadLibrary];
+    self.scriptLogs=[NSMutableDictionary dictionary];
     self.tabs=[NSMutableArray array];
     self.dataStore=WKWebsiteDataStore.nonPersistentDataStore;
     self.processPool=[WKProcessPool new];
@@ -252,14 +258,14 @@ static TDPrivateBrowser *currentBrowser;
         }];
         action.enabled=enabled;[menu addAction:action];
     };
-    BOOL canStart=!self.running&&!self.paused&&!self.web.loading&&self.steps.count>0&&
+    BOOL canStart=!self.running&&!self.paused&&!self.scriptInFlight&&!self.web.loading&&self.steps.count>0&&
         [TDOrigin(self.web.URL) isEqualToString:TDOrigin(self.initialURL)];
     add([self label:@"Chạy Auto" en:@"Run Auto"],UIAlertActionStyleDefault,canStart,^(TDPrivateBrowser *o){[o startRecipe];});
     if(self.running)add([self label:@"Tạm dừng" en:@"Pause"],UIAlertActionStyleDefault,self.waiting,^(TDPrivateBrowser *o){[o pauseRecipe];});
     if(self.paused)add([self label:@"Tiếp tục" en:@"Resume"],UIAlertActionStyleDefault,self.web==self.recipeWeb,^(TDPrivateBrowser *o){[o resumeRecipe];});
     if(self.running||self.paused)add([self label:@"Dừng tác vụ" en:@"Stop task"],UIAlertActionStyleDestructive,YES,^(TDPrivateBrowser *o){[o stopRecipe];});
-    add([self label:@"Userscript" en:@"Userscript"],UIAlertActionStyleDefault,!self.running&&!self.paused,^(TDPrivateBrowser *o){[o showScriptTools];});
-    add([self label:@"Extension bên thứ ba" en:@"Third-party extension"],UIAlertActionStyleDefault,!self.running&&!self.paused,^(TDPrivateBrowser *o){[o showExtensionTools];});
+    add([self label:@"Userscript" en:@"Userscript"],UIAlertActionStyleDefault,!self.running&&!self.paused&&!self.scriptInFlight,^(TDPrivateBrowser *o){[o showScriptTools];});
+    add([self label:@"Extension bên thứ ba" en:@"Third-party extension"],UIAlertActionStyleDefault,!self.running&&!self.paused&&!self.scriptInFlight,^(TDPrivateBrowser *o){[o showExtensionTools];});
     add([self label:@"Sao chép địa chỉ" en:@"Copy page address"],UIAlertActionStyleDefault,self.web.URL!=nil,^(TDPrivateBrowser *o){
         UIPasteboard.generalPasteboard.string=o.web.URL.absoluteString;
     });
@@ -380,10 +386,10 @@ static NSDictionary *TDMetadata(NSString *source) {
         [weakSelf afterSheet:^{
             TDPrivateBrowser *o=weakSelf;
             if(![o.scriptLibrary containsObject:record]||![record[@"enabled"] boolValue])return;
-            o.scriptSource=record[@"source"];o.scriptName=record[@"name"];o.scriptOrigin=record[@"origin"];[o confirmScript];
+            o.scriptID=record[@"id"];o.scriptSource=record[@"source"];o.scriptName=record[@"name"];o.scriptOrigin=record[@"origin"];[o confirmScript];
         }];
     }];
-    run.enabled=enabled&&[record[@"origin"] isEqualToString:TDOrigin(self.web.URL)]&&!self.web.loading;[menu addAction:run];
+    run.enabled=enabled&&!self.scriptInFlight&&[record[@"origin"] isEqualToString:TDOrigin(self.web.URL)]&&!self.web.loading;[menu addAction:run];
     [menu addAction:[UIAlertAction actionWithTitle:enabled?[self label:@"Tắt" en:@"Disable"]:[self label:@"Bật" en:@"Enable"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
         TDPrivateBrowser *o=weakSelf;NSUInteger index=[o.scriptLibrary indexOfObject:record];if(!o||index==NSNotFound)return;
         NSMutableDictionary *updated=[record mutableCopy];updated[@"enabled"]=@(!enabled);o.scriptLibrary[index]=updated;
@@ -402,11 +408,28 @@ static NSDictionary *TDMetadata(NSString *source) {
             [o presentViewController:reader animated:YES completion:nil];
         }];
     }]];
+    NSArray *logs=self.scriptLogs[record[@"id"]];
+    if(logs.count)[menu addAction:[UIAlertAction actionWithTitle:[self label:@"Nhật ký lần chạy" en:@"Last run log"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        [weakSelf afterSheet:^{
+            TDPrivateBrowser *o=weakSelf;if(!o)return;
+            UIAlertController *log=[UIAlertController alertControllerWithTitle:[o label:@"Nhật ký" en:@"Log"] message:[logs componentsJoinedByString:@"\n"] preferredStyle:UIAlertControllerStyleAlert];
+            [log addAction:[UIAlertAction actionWithTitle:[o label:@"Đóng" en:@"Close"] style:UIAlertActionStyleCancel handler:nil]];
+            [o presentViewController:log animated:YES completion:nil];
+        }];
+    }]];
+    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Xóa dữ liệu script" en:@"Clear script data"] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){
+        TDPrivateBrowser *o=weakSelf;if(!o||o.scriptInFlight)return;
+        NSUInteger index=[o.scriptLibrary indexOfObject:record];if(index==NSNotFound)return;
+        NSMutableDictionary *updated=[record mutableCopy];[updated removeObjectForKey:@"values"];
+        o.scriptLibrary[index]=updated;
+        if(![o saveLibrary]){o.scriptLibrary[index]=record;[o notice:[o label:@"Không lưu được thay đổi" en:@"Could not save change"]];}
+        else [o.scriptLogs removeObjectForKey:record[@"id"]];
+    }]];
     [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Gỡ script" en:@"Remove script"] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){
         TDPrivateBrowser *o=weakSelf;NSUInteger index=[o.scriptLibrary indexOfObject:record];if(!o||index==NSNotFound)return;
         [o.scriptLibrary removeObjectAtIndex:index];
         if(![o saveLibrary]){[o.scriptLibrary insertObject:record atIndex:index];[o notice:[o label:@"Không lưu được thay đổi" en:@"Could not save change"]];}
-        o.scriptSource=nil;o.scriptName=nil;o.scriptOrigin=nil;
+        [o.scriptLogs removeObjectForKey:record[@"id"]];o.scriptID=nil;o.scriptSource=nil;o.scriptName=nil;o.scriptOrigin=nil;
     }]];
     [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Đóng" en:@"Close"] style:UIAlertActionStyleCancel handler:nil]];
     [self showSubmenu:menu];
@@ -501,26 +524,68 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(scoped)[url stopAccessingSecurityScopedResource];
 }
 - (void)confirmScript {
-    if(self.closed||self.running||self.paused||self.web.loading||!self.scriptSource.length||
+    if(self.closed||self.running||self.paused||self.scriptInFlight||self.web.loading||!self.scriptSource.length||
        ![self.scriptOrigin isEqualToString:TDOrigin(self.web.URL)])return;
+    NSDictionary *record=nil;
+    for(NSDictionary *item in self.scriptLibrary)if([item[@"id"] isEqual:self.scriptID]){record=item;break;}
+    if(!record||![record[@"enabled"] boolValue]||![record[@"source"] isEqual:self.scriptSource])return;
     NSString *source=[self.scriptSource copy],*origin=[self.scriptOrigin copy];
+    NSDictionary *meta=TDMetadata(source);
+    NSArray *grants=meta[@"grant"]?:@[];
+    NSSet *supported=[NSSet setWithArray:@[@"none",@"GM_getValue",@"GM_setValue",@"GM_deleteValue",@"GM_listValues",@"GM_log",@"GM_info",
+        @"GM.getValue",@"GM.setValue",@"GM.deleteValue",@"GM.listValues",@"GM.log",@"GM.info"]];
+    for(NSString *grant in grants)if(![supported containsObject:grant]){
+        [self notice:[NSString stringWithFormat:@"%@: %@",[self label:@"API chưa hỗ trợ" en:@"Unsupported API"],grant]];return;
+    }
+    if([meta[@"require"] count]||[meta[@"resource"] count]||[meta[@"connect"] count]){
+        [self notice:[self label:@"Script yêu cầu tài nguyên/quyền mạng chưa hỗ trợ." en:@"Script requests unsupported resources/network privileges."]];return;
+    }
     WKWebView *tab=self.web;NSUInteger epoch=self.documentEpoch;
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:[self label:@"Chạy Userscript?" en:@"Run Userscript?"]
-        message:[NSString stringWithFormat:@"%@\n%@\n%@",self.scriptName,origin,[self label:@"Script có thể đọc và thay đổi nội dung trang. Chỉ chạy mã đã kiểm tra trên trang bạn được phép tự động hóa." en:@"Scripts can read and modify this page. Only run reviewed code on sites where you have permission."]] preferredStyle:UIAlertControllerStyleAlert];
+        message:[NSString stringWithFormat:@"%@\n%@\n%@",self.scriptName,origin,[self label:@"Chỉ chạy mã đã kiểm tra trên trang được phép. Dữ liệu GM được lưu riêng cho script." en:@"Only run reviewed code on authorized sites. GM data is stored per script."]] preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:[self label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
     __weak typeof(self) weakSelf=self;
     [alert addAction:[UIAlertAction actionWithTitle:[self label:@"Chạy một lần" en:@"Run once"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
         TDPrivateBrowser *o=weakSelf;
-        if(!o||o.closed||o.web!=tab||tab.loading||o.documentEpoch!=epoch||![origin isEqualToString:TDOrigin(tab.URL)]||
-            UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
-        // Separate JS world, no native message handlers or GM/browser APIs.
-        [tab evaluateJavaScript:source inFrame:nil inContentWorld:[WKContentWorld worldWithName:@"TeleDriveReviewedScript"]
-            completionHandler:^(id result,NSError *error){
-                if(!o.closed&&o.web==tab&&o.documentEpoch==epoch)[o notice:error?[o label:@"Script báo lỗi" en:@"Script failed"]:[o label:@"Đã gửi script vào trang" en:@"Script evaluated"]];
+        if(!o||o.closed||o.scriptInFlight||o.web!=tab||tab.loading||o.documentEpoch!=epoch||![origin isEqualToString:TDOrigin(tab.URL)]||
+            ![o.scriptLibrary containsObject:record]||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
+        o.scriptInFlight=YES;NSUInteger token=++o.scriptRunToken;
+        NSDictionary *stored=[record[@"values"] isKindOfClass:NSDictionary.class]?record[@"values"]:@{};
+        NSData *storedJSON=[NSJSONSerialization dataWithJSONObject:stored options:0 error:NULL];
+        if(!storedJSON||storedJSON.length>32768)stored=@{};
+        NSDictionary *manifest=[record[@"extensionManifest"] isKindOfClass:NSDictionary.class]?record[@"extensionManifest"]:@{};
+        // The script executes only on this foreground document. No host message handlers.
+        NSString *body=[NSString stringWithFormat:@"%@\nconst __td=createBrowserRuntime(initial,meta,grants,isExtension?manifest:null);\n"
+            @"const {GM_getValue,GM_setValue,GM_deleteValue,GM_listValues,GM_log,GM_info}=__td.legacy;\n"
+            @"const GM=__td.GM, chrome=__td.chrome, browser=__td.chrome;\n"
+            @"await (async function(){\n%@\n})();\nreturn __td.finish();",TD_BROWSER_GM_RUNTIME,source];
+        NSString *world=[@"TeleDriveScript-" stringByAppendingString:record[@"id"]];
+        [tab callAsyncJavaScript:body arguments:@{@"initial":stored,@"meta":meta,@"grants":grants,@"isExtension":@(manifest.count>0),@"manifest":manifest}
+            inFrame:nil inContentWorld:[WKContentWorld worldWithName:world] completionHandler:^(id result,NSError *error){
+                TDPrivateBrowser *owner=weakSelf;
+                if(!owner||owner.closed||owner.scriptRunToken!=token)return;
+                owner.scriptInFlight=NO;
+                if(owner.web!=tab||owner.documentEpoch!=epoch||![origin isEqualToString:TDOrigin(tab.URL)]||![owner.scriptLibrary containsObject:record])return;
+                NSData *data=[result isKindOfClass:NSString.class]?[result dataUsingEncoding:NSUTF8StringEncoding]:nil;
+                id value=data.length<=65536&&data?[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]:nil;
+                if(error||![value isKindOfClass:NSDictionary.class]||![value[@"values"] isKindOfClass:NSDictionary.class]||![value[@"logs"] isKindOfClass:NSArray.class]){
+                    [owner notice:[owner label:@"Script lỗi hoặc kết quả không hợp lệ" en:@"Script failed or invalid result"]];return;
+                }
+                NSData *encoded=[NSJSONSerialization dataWithJSONObject:value[@"values"] options:0 error:NULL];
+                if(!encoded||encoded.length>32768){[owner notice:[owner label:@"Vượt dung lượng dữ liệu script" en:@"Script data quota exceeded"]];return;}
+                NSMutableArray *logs=[NSMutableArray array];
+                for(id line in value[@"logs"]){if(logs.count>=20)break;if([line isKindOfClass:NSString.class])[logs addObject:[line length]>240?[line substringToIndex:240]:line];}
+                owner.scriptLogs[record[@"id"]]=logs;
+                NSUInteger index=[owner.scriptLibrary indexOfObject:record];if(index==NSNotFound)return;
+                NSMutableDictionary *updated=[record mutableCopy];updated[@"values"]=value[@"values"];owner.scriptLibrary[index]=updated;
+                if(![owner saveLibrary]){owner.scriptLibrary[index]=record;[owner notice:[owner label:@"Script chạy xong, nhưng không lưu được dữ liệu." en:@"Script finished, but storage write failed."]];}
+                else [owner notice:[owner label:@"Script hoàn tất" en:@"Script finished"]];
             }];
+        [o notice:[o label:@"Đang chạy script…" en:@"Running script…"]];
     }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
+
 - (BOOL)removeExtension {
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
     if(@available(iOS 18.4,*)){
@@ -636,14 +701,14 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
         [source appendFormat:@"\n/* file: %@ */\n%@\n;\n",file,part];
     }
     if([source lengthOfBytesUsingEncoding:NSUTF8StringEncoding]>262144)return NO;
-    NSDictionary *record=@{@"id":NSUUID.UUID.UUIDString,@"name":name,@"source":[source copy],@"origin":origin,@"enabled":@NO};
+    NSDictionary *record=@{@"id":NSUUID.UUID.UUIDString,@"name":name,@"source":[source copy],@"origin":origin,@"enabled":@NO,@"extensionManifest":@{@"name":name,@"manifest_version":manifest[@"manifest_version"],@"version":[manifest[@"version"] isKindOfClass:NSString.class]?manifest[@"version"]:@"0"}};
     // File picker dismissal can still be in progress. Present review only after it ends.
     __weak typeof(self) weakSelf=self;
     [self afterSheet:^{
         TDPrivateBrowser *o=weakSelf;
         if(!o||o.closed||![origin isEqualToString:TDOrigin(o.web.URL)]||o.scriptLibrary.count>=12)return;
         UIAlertController *alert=[UIAlertController alertControllerWithTitle:[o label:@"Nhập dưới dạng Userscript?" en:@"Import as Userscript?"]
-            message:[NSString stringWithFormat:@"%@\n%@\n%@",name,origin,[o label:@"Không phải Extension đầy đủ. Chỉ lưu các file JS để xem và chạy thủ công. Không hỗ trợ API Chrome, chạy nền hay tự chèn mã." en:@"Not a full extension. Saves JS files for review and manual execution only. No Chrome APIs, background execution or automatic injection."]] preferredStyle:UIAlertControllerStyleAlert];
+            message:[NSString stringWithFormat:@"%@\n%@\n%@",name,origin,[o label:@"Không phải Extension đầy đủ. Chỉ chạy thủ công với chrome.storage.local và runtime.getManifest giới hạn. Không chạy nền hay tự chèn mã." en:@"Not a full extension. Manual execution with limited chrome.storage.local and runtime.getManifest. No background or automatic injection."]] preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:[o label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
         [alert addAction:[UIAlertAction actionWithTitle:[o label:@"Lưu để xem" en:@"Save for review"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
             TDPrivateBrowser *owner=weakSelf;if(!owner||owner.closed||owner.scriptLibrary.count>=12||![origin isEqualToString:TDOrigin(owner.web.URL)])return;
@@ -727,9 +792,9 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 }
 - (void)closeBrowser {
     if(self.closed)return;
-    self.closed=YES;[self stopRecipe];
+    self.closed=YES;self.scriptInFlight=NO;self.scriptRunToken++;[self stopRecipe];
     self.toolsPopup=nil;self.importPicker.delegate=nil;self.importPicker=nil;
-    [self removeExtension];self.scriptSource=nil;self.scriptOrigin=nil;self.scriptName=nil;
+    [self removeExtension];self.scriptID=nil;self.scriptSource=nil;self.scriptOrigin=nil;self.scriptName=nil;[self.scriptLogs removeAllObjects];
     for(WKWebView *tab in self.tabs){[tab stopLoading];tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab removeFromSuperview];}
     [self.tabs removeAllObjects];self.web=nil;self.dataStore=nil;self.processPool=nil;self.extensionController=nil;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
@@ -751,7 +816,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
        UIApplication.sharedApplication.applicationState==UIApplicationStateActive;
 }
 - (void)startRecipe {
-    if(self.running||self.paused||self.web.loading||!self.steps.count||self.closed)return;
+    if(self.running||self.paused||self.scriptInFlight||self.web.loading||!self.steps.count||self.closed)return;
     if(![TDOrigin(self.web.URL) isEqualToString:TDOrigin(self.initialURL)]){
         self.status.text=[self label:@"Chỉ chạy trên miền HTTPS đã chọn ban đầu" en:@"Run only on the original approved HTTPS origin"];return;
     }
