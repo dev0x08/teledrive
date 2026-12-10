@@ -9,7 +9,7 @@ static BOOL TDSameOrigin(NSURL *a,NSURL *b) {
     return a&&b&&[a.scheme.lowercaseString isEqual:b.scheme.lowercaseString]&&
         [a.host.lowercaseString isEqual:b.host.lowercaseString]&&[(a.port?:@443) isEqual:(b.port?:@443)];
 }
-@interface TDTabSync ()
+@interface TDTabSync () <WKScriptMessageHandler>
 @property(nonatomic,weak,readwrite) WKWebView *leader;
 @property(nonatomic,readwrite,getter=isActive) BOOL active;
 @property(nonatomic,strong) NSHashTable<WKWebView *> *targets;
@@ -17,12 +17,19 @@ static BOOL TDSameOrigin(NSURL *a,NSURL *b) {
 @property(nonatomic,assign) CFTimeInterval lastScroll;
 @property(nonatomic,assign) NSUInteger controlsGeneration;
 @property(nonatomic,assign) BOOL controlsBusy;
+@property(nonatomic,strong) NSHashTable<WKUserContentController *> *accountControllers;
+@property(nonatomic,copy) NSString *accountArmToken;
+@property(nonatomic,strong) NSURL *accountArmURL;
+@property(nonatomic,assign) NSUInteger accountGeneration;
+@property(nonatomic,assign) BOOL accountArming;
+@property(nonatomic,assign) CFTimeInterval accountArmTime;
 @end
 @implementation TDTabSync
 - (instancetype)init {
     if((self=[super init])){
         _targets=[NSHashTable weakObjectsHashTable];_getItems=[NSMapTable weakToStrongObjectsMapTable];
-        _navigationEnabled=YES;_scrollEnabled=YES;_linksEnabled=NO;_controlsEnabled=NO;
+        _navigationEnabled=YES;_scrollEnabled=YES;_linksEnabled=NO;_controlsEnabled=NO;_accountActionsEnabled=NO;
+        _accountControllers=[NSHashTable weakObjectsHashTable];
     }
     return self;
 }
@@ -42,11 +49,11 @@ static BOOL TDSameOrigin(NSURL *a,NSURL *b) {
     for(WKWebView *tab in tabs)if(tab!=self.leader)[self.targets addObject:tab];
 }
 - (BOOL)start {
-    self.active=self.leader!=nil&&self.targetCount>0&&(self.navigationEnabled||self.scrollEnabled||self.linksEnabled||self.controlsEnabled);
-    self.lastScroll=0;self.controlsGeneration++;self.controlsBusy=NO;return self.active;
+    self.active=self.leader!=nil&&self.targetCount>0&&(self.navigationEnabled||self.scrollEnabled||self.linksEnabled||self.controlsEnabled||self.accountActionsEnabled);
+    self.lastScroll=0;self.controlsGeneration++;self.controlsBusy=NO;self.accountGeneration++;[self invalidateAccountActionArm];return self.active;
 }
 - (void)invalidateControlCapture {self.controlsGeneration++;self.controlsBusy=NO;}
-- (void)pause {self.active=NO;self.lastScroll=0;[self invalidateControlCapture];}
+- (void)pause {self.active=NO;self.lastScroll=0;[self invalidateControlCapture];self.accountGeneration++;[self invalidateAccountActionArm];}
 - (void)reset {[self pause];self.leader=nil;[self.targets removeAllObjects];}
 - (void)removeTab:(WKWebView *)tab {
     if(!tab)return;
@@ -84,7 +91,7 @@ static BOOL TDSameOrigin(NSURL *a,NSURL *b) {
     return count;
 }
 - (NSUInteger)mirrorLinkFrom:(WKWebView *)source URL:(NSURL *)url {
-    if(![self canMirror:source]||!self.linksEnabled||!TDGroupURL(url)||!TDSameOrigin(source.URL,url))return 0;
+    if(![self canMirror:source]||!self.linksEnabled||self.accountActionsEnabled||!TDGroupURL(url)||!TDSameOrigin(source.URL,url))return 0;
     NSUInteger count=0;
     for(WKWebView *target in self.targets.allObjects){
         if(target==source||target.loading||![target.URL isEqual:source.URL])continue;
@@ -137,6 +144,55 @@ static BOOL TDSameOrigin(NSURL *a,NSURL *b) {
             [target callAsyncJavaScript:apply arguments:@{@"expectedURL":url.absoluteString,@"changes":changes} inFrame:nil inContentWorld:world completionHandler:nil];
         }
     }];
+}
+
+- (void)installAccountActionHandler:(WKUserContentController *)controller {
+    if(!controller||[self.accountControllers containsObject:controller])return;
+    [controller addScriptMessageHandler:self contentWorld:[WKContentWorld worldWithName:@"TeleDriveAccountSync"] name:@"tdAccountAction"];
+    [self.accountControllers addObject:controller];
+}
+- (void)invalidateAccountActionArm {
+    self.accountArmToken=nil;self.accountArmURL=nil;self.accountArming=NO;self.accountArmTime=0;
+}
+- (void)armAccountActionsFrom:(WKWebView *)source {
+    if(!self.accountActionsEnabled||![self canMirror:source]||source.loading||!TDGroupURL(source.URL)||self.accountArming)return;
+    if(self.accountArmToken&&[self.accountArmURL isEqual:source.URL])return;
+    [self installAccountActionHandler:source.configuration.userContentController];
+    NSURL *url=source.URL;NSString *token=NSUUID.UUID.UUIDString;
+    self.accountArmToken=token;self.accountArmURL=url;self.accountArming=YES;self.accountArmTime=NSProcessInfo.processInfo.systemUptime;
+    NSString *script=@"const labels = new Map([['sign in','login'],['log in','login'],['login','login'],['đăng nhập','login'],['sign out','logout'],['log out','logout'],['logout','logout'],['đăng xuất','logout']]);\nconst norm = s => String(s||'').normalize('NFC').trim().replace(/\\s+/g,' ').toLowerCase();\nconst selector='a[href],button,[role=\"button\"],[role=\"link\"]';\nconst describe = el => {\n  if (!el || !el.matches(selector) || el.closest('form,[contenteditable=\"true\"],[hidden],[inert],[aria-hidden=\"true\"]') || el.form || el.matches(':disabled,[aria-disabled=\"true\"]')) return null;\n  if (document.querySelector('input[type=\"password\"],input[autocomplete=\"one-time-code\"],input[autocomplete=\"current-password\"],input[autocomplete=\"new-password\"]')) return null;\n  const rect=el.getBoundingClientRect(), css=getComputedStyle(el);\n  if (rect.width<=0 || rect.height<=0 || css.visibility!=='visible' || css.display==='none' || Number(css.opacity)===0) return null;\n  const label=norm(el.getAttribute('aria-label')||el.innerText||el.textContent);\n  const kind=labels.get(label);\n  if(!kind) return null;\n  const tag=el instanceof HTMLAnchorElement?'link':'button';\n  if(tag==='link'){\n    let url;try{url=new URL(el.href,location.href)}catch{return null}\n    if(url.protocol!=='https:'||url.username||url.password||el.hasAttribute('download'))return null;\n  }\n  return {kind,label,tag};\n};\nconst find=(kind,label,tag)=>{\n  const nodes=document.querySelectorAll(selector);\n  if(nodes.length>5000)return [];\n  return Array.from(nodes).filter(el=>{const x=describe(el);return x&&x.kind===kind&&x.label===label&&x.tag===tag;});\n};\nif(location.href!==expectedURL || window!==window.top)return false;\nif(globalThis.__tdAccountListener)document.removeEventListener('click',globalThis.__tdAccountListener,true);\nconst listener=e=>{\n  if(!e.isTrusted||e.defaultPrevented||e.button!==0||!(e.target instanceof Element)||location.href!==expectedURL)return;\n  const el=e.target.closest(selector), x=describe(el);\n  if(!x||find(x.kind,x.label,x.tag).length!==1)return;\n  document.removeEventListener('click',listener,true);globalThis.__tdAccountListener=null;\n  try{window.webkit.messageHandlers.tdAccountAction.postMessage({token,kind:x.kind,label:x.label,tag:x.tag});}catch{}\n};\nglobalThis.__tdAccountListener=listener;\ndocument.addEventListener('click',listener,true);return true;";
+    __weak typeof(self) weakSelf=self;
+    [source callAsyncJavaScript:script arguments:@{@"expectedURL":url.absoluteString,@"token":token} inFrame:nil inContentWorld:[WKContentWorld worldWithName:@"TeleDriveAccountSync"] completionHandler:^(id result,NSError *error){
+        TDTabSync *owner=weakSelf;if(!owner||![owner.accountArmToken isEqual:token])return;
+        owner.accountArming=NO;if(error||![result isKindOfClass:NSNumber.class]||![result boolValue])[owner invalidateAccountActionArm];
+    }];
+}
+- (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
+    (void)controller;
+    WKWebView *source=message.webView;id body=message.body;
+    if(![message.name isEqual:@"tdAccountAction"]||!message.frameInfo.isMainFrame||!self.accountActionsEnabled||
+       ![self canMirror:source]||![body isKindOfClass:NSDictionary.class]||[body count]!=4||!self.accountArmToken||
+       ![self.accountArmToken isEqual:body[@"token"]]||![message.frameInfo.request.URL isEqual:self.accountArmURL])return;
+    NSString *kind=body[@"kind"],*label=body[@"label"],*tag=body[@"tag"];
+    NSDictionary *labels=@{@"sign in":@"login",@"log in":@"login",@"login":@"login",@"đăng nhập":@"login",@"sign out":@"logout",@"log out":@"logout",@"logout":@"logout",@"đăng xuất":@"logout"};
+    if(![label isKindOfClass:NSString.class]||![labels[label] isEqual:kind]||![@[@"link",@"button"] containsObject:tag])return;
+    NSURL *url=self.accountArmURL;NSUInteger generation=self.accountGeneration;
+    [self invalidateAccountActionArm];
+    NSMutableArray<WKWebView *> *eligible=[NSMutableArray array];
+    for(WKWebView *target in self.selectedTabs)if(target!=source&&!target.loading&&[target.URL isEqual:url])[eligible addObject:target];
+    if(!eligible.count||!self.accountActionProposal)return;
+    NSString *script=@"const labels = new Map([['sign in','login'],['log in','login'],['login','login'],['đăng nhập','login'],['sign out','logout'],['log out','logout'],['logout','logout'],['đăng xuất','logout']]);\nconst norm = s => String(s||'').normalize('NFC').trim().replace(/\\s+/g,' ').toLowerCase();\nconst selector='a[href],button,[role=\"button\"],[role=\"link\"]';\nconst describe = el => {\n  if (!el || !el.matches(selector) || el.closest('form,[contenteditable=\"true\"],[hidden],[inert],[aria-hidden=\"true\"]') || el.form || el.matches(':disabled,[aria-disabled=\"true\"]')) return null;\n  if (document.querySelector('input[type=\"password\"],input[autocomplete=\"one-time-code\"],input[autocomplete=\"current-password\"],input[autocomplete=\"new-password\"]')) return null;\n  const rect=el.getBoundingClientRect(), css=getComputedStyle(el);\n  if (rect.width<=0 || rect.height<=0 || css.visibility!=='visible' || css.display==='none' || Number(css.opacity)===0) return null;\n  const label=norm(el.getAttribute('aria-label')||el.innerText||el.textContent);\n  const kind=labels.get(label);\n  if(!kind) return null;\n  const tag=el instanceof HTMLAnchorElement?'link':'button';\n  if(tag==='link'){\n    let url;try{url=new URL(el.href,location.href)}catch{return null}\n    if(url.protocol!=='https:'||url.username||url.password||el.hasAttribute('download'))return null;\n  }\n  return {kind,label,tag};\n};\nconst find=(kind,label,tag)=>{\n  const nodes=document.querySelectorAll(selector);\n  if(nodes.length>5000)return [];\n  return Array.from(nodes).filter(el=>{const x=describe(el);return x&&x.kind===kind&&x.label===label&&x.tag===tag;});\n};\nif(location.href!==expectedURL||window!==window.top)return false;\nconst matches=find(kind,label,tag);if(matches.length!==1)return false;\n// Execute only the independently resolved account entry/exit control.\n// No URL/token copying, form submission, credential entry or simulated trusted input.\nmatches[0].click();return true;";
+    __weak typeof(self) weakSelf=self;__weak WKWebView *weakSource=source;
+    // Native confirmation is required for every account action. No page can approve it.
+    self.accountActionProposal(kind,eligible.count,^{
+        TDTabSync *owner=weakSelf;WKWebView *leader=weakSource;
+        if(!owner||!owner.accountActionsEnabled||owner.accountGeneration!=generation||![owner canMirror:leader])return;
+        for(WKWebView *target in eligible){
+            if(![owner containsTarget:target]||target.loading||![target.URL isEqual:url])continue;
+            [target callAsyncJavaScript:script arguments:@{@"expectedURL":url.absoluteString,@"kind":kind,@"label":label,@"tag":tag}
+                 inFrame:nil inContentWorld:[WKContentWorld worldWithName:@"TeleDriveAccountSync"] completionHandler:nil];
+        }
+    });
 }
 
 @end
