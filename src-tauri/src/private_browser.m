@@ -230,12 +230,12 @@ static TDPrivateBrowser *currentBrowser;
 }
 - (void)stopRecipe {
     [self finish:[self label:@"Đã dừng" en:@"Stopped"]];
-    [self.pendingConfirmation dismissViewControllerAnimated:NO completion:nil];self.pendingConfirmation=nil;
+    if(!self.closed)[self.pendingConfirmation dismissViewControllerAnimated:NO completion:nil];self.pendingConfirmation=nil;
 }
 - (void)closeBrowser {
     if(self.closed)return;
     self.closed=YES;[self stopRecipe];
-    [self.toolsPopup dismissViewControllerAnimated:NO completion:nil];self.toolsPopup=nil;
+    self.toolsPopup=nil;
     for(WKWebView *tab in self.tabs){[tab stopLoading];tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab removeFromSuperview];}
     [self.tabs removeAllObjects];self.web=nil;self.dataStore=nil;self.processPool=nil;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
@@ -283,6 +283,8 @@ static TDPrivateBrowser *currentBrowser;
         if(!owner||![owner valid:token]){[timer invalidate];return;}
         NSTimeInterval left=owner.waitDeadline-NSProcessInfo.processInfo.systemUptime;
         if(left<=0){
+            // Never present a click confirmation on top of the tools sheet.
+            if(owner.presentedViewController){[owner pauseRecipe];return;}
             [timer invalidate];owner.waitTimer=nil;owner.waiting=NO;[owner advance:token];
         }else [owner updateWaitStatus:left];
     }];
