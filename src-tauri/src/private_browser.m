@@ -171,6 +171,8 @@ static UIViewController *TDPresenter(void) {
 // A compact native, scrollable settings/history sheet. No web content or IPC in this controller.
 @interface TDBrowserList : UITableViewController
 @property(nonatomic,copy) NSArray<NSDictionary *> *rows;
+@property(nonatomic,copy) NSArray<NSNumber *> *sectionLengths;
+@property(nonatomic,copy) NSArray<NSString *> *sectionTitles;
 @property(nonatomic,copy) void (^onSelect)(NSUInteger);
 @property(nonatomic,copy) void (^onClose)(void);
 @end
@@ -181,12 +183,21 @@ static UIViewController *TDPresenter(void) {
     self.tableView.estimatedRowHeight=64;
     self.tableView.cellLayoutMarginsFollowReadableWidth=YES;
 }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)table {(void)table;return self.sectionLengths.count?:1;}
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
-    (void)table;(void)section;return self.rows.count;
+    (void)table;return self.sectionLengths.count?[self.sectionLengths[section] integerValue]:self.rows.count;
+}
+- (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section {
+    (void)table;return section<self.sectionTitles.count?self.sectionTitles[section]:nil;
+}
+- (NSUInteger)flatIndex:(NSIndexPath *)index {
+    NSUInteger row=index.row;
+    for(NSUInteger i=0;i<index.section&&i<self.sectionLengths.count;i++)row+=[self.sectionLengths[i] unsignedIntegerValue];
+    return row;
 }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)index {
     (void)table;
-    NSDictionary *row=self.rows[index.row];
+    NSUInteger flat=[self flatIndex:index];NSDictionary *row=self.rows[flat];
     UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
     cell.textLabel.text=row[@"title"];cell.textLabel.numberOfLines=0;
     cell.detailTextLabel.text=row[@"detail"];cell.detailTextLabel.numberOfLines=2;
@@ -198,7 +209,7 @@ static UIViewController *TDPresenter(void) {
         UISwitch *toggle=[UISwitch new];toggle.on=[row[@"toggle"] boolValue];toggle.enabled=![row[@"disabled"] boolValue];
         toggle.onTintColor=self.view.tintColor;
         __weak typeof(self) weakSelf=self;
-        NSUInteger selected=index.row;
+        NSUInteger selected=flat;
         [toggle addAction:[UIAction actionWithHandler:^(UIAction *action){
             (void)action;TDBrowserList *owner=weakSelf;if(owner.onSelect)owner.onSelect(selected);
         }] forControlEvents:UIControlEventValueChanged];
@@ -210,7 +221,8 @@ static UIViewController *TDPresenter(void) {
 }
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)index {
     [table deselectRowAtIndexPath:index animated:YES];
-    if(index.row<self.rows.count&&![self.rows[index.row][@"disabled"] boolValue]&&self.onSelect)self.onSelect(index.row);
+    NSUInteger flat=[self flatIndex:index];
+    if(flat<self.rows.count&&![self.rows[flat][@"disabled"] boolValue]&&self.onSelect)self.onSelect(flat);
 }
 - (void)done {if(self.onClose)self.onClose();}
 @end
@@ -447,6 +459,7 @@ static UIViewController *TDPresenter(void) {
 - (void)showTabSync;
 - (void)refreshTabSync:(TDBrowserList *)list;
 - (void)pauseTabSync;
+- (void)refreshTabSyncButton;
 - (BOOL)canSyncTabs;
 - (void)syncPan:(UIPanGestureRecognizer *)pan;
 - (void)mirrorTabAction:(TDTabSyncAction)action URL:(NSURL *)url;
@@ -1121,7 +1134,9 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     NSURL *promotedURL=nil;
     if(tab==self.preloadingTab){promotedURL=self.preloadingURL;self.preloadingTab=nil;self.preloadingURL=nil;}
     else [self cancelSavedHomePreload];
-    if(self.tabSync.isActive&&tab!=self.tabSync.leader)[self pauseTabSync];
+    // Looking at a follower suspends dispatch without disabling the group.
+    // The existing canSyncTabs guard permits only the visible leader to dispatch.
+    [self.tabSync invalidateControlCapture];
     [self.address resignFirstResponder];[self hideAddressSuggestions];
     [self cancelPageDialog];
     [self capturePreview:self.web];
@@ -1140,7 +1155,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     for(WKWebView *view in self.tabs)view.hidden=view!=tab;
     NSURL *deferred=[self.deferredURLs objectForKey:tab];
     self.address.text=(deferred?:tab.URL?:promotedURL).absoluteString?:@"";
-    [self refreshTabs];[self refreshStatus];[self refreshPageProgress];
+    [self refreshTabs];[self refreshStatus];[self refreshPageProgress];[self refreshTabSyncButton];
     if(deferred){[self.deferredURLs removeObjectForKey:tab];[tab loadRequest:[NSURLRequest requestWithURL:deferred]];}
     [self saveTabSession];[self scheduleSavedHomePreload];
 }
@@ -1200,7 +1215,8 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self.failedPageURLs removeObjectForKey:tab];
     [self.pendingGetURLs removeObjectForKey:tab];
     [self.restorableURLs removeObjectForKey:tab];[self.deferredURLs removeObjectForKey:tab];
-    [self.tabSync removeTab:tab];[self pauseTabSync];
+    [self.tabSync removeTab:tab];[self.tabSync invalidateControlCapture];
+    if(!self.tabSync.isActive)[self pauseTabSync];else [self refreshTabSyncButton];
     [self.tabRecipes removeObjectForKey:tab];[self.pausedRecipes removeObjectForKey:tab];
     if(tab==self.executingScriptWeb){self.scriptRunToken++;self.scriptInFlight=NO;self.executingScriptWeb=nil;self.autoScriptQueue=nil;}
     [self.tabs removeObjectAtIndex:index];
@@ -1256,9 +1272,14 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 - (void)pauseTabSync {
     [self.tabSyncControlTimer invalidate];self.tabSyncControlTimer=nil;
     [self.tabSync pause];
-    self.syncButton.backgroundColor=UIColor.clearColor;
-    self.syncButton.accessibilityValue=[self label:@"Tắt" en:@"Off"];
-    [self.syncButton setImage:[UIImage systemImageNamed:@"rectangle.2.swap"]?:[UIImage systemImageNamed:@"arrow.triangle.2.circlepath"] forState:UIControlStateNormal];
+    [self refreshTabSyncButton];
+}
+- (void)refreshTabSyncButton {
+    BOOL enabled=self.tabSync.isActive,leader=self.web==self.tabSync.leader;
+    self.syncButton.backgroundColor=enabled?[self.view.tintColor colorWithAlphaComponent:0.16]:UIColor.clearColor;
+    self.syncButton.accessibilityValue=!enabled?[self label:@"Tắt" en:@"Off"]:leader?[self label:@"Đang đồng bộ" en:@"On"]:[self label:@"Đang bật · đang xem tab phụ" en:@"On · viewing follower"];
+    UIImage *image=enabled?[UIImage systemImageNamed:leader?@"checkmark.circle.fill":@"pause.circle"]:[UIImage systemImageNamed:@"rectangle.2.swap"];
+    [self.syncButton setImage:image?:[UIImage systemImageNamed:@"arrow.triangle.2.circlepath"] forState:UIControlStateNormal];
 }
 - (void)mirrorTabAction:(TDTabSyncAction)action URL:(NSURL *)url {
     if(![self canSyncTabs])return;
@@ -1277,25 +1298,23 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     NSString *leaderText=leader==NSNotFound?@"—":[NSString stringWithFormat:@"Tab %lu · %@",(unsigned long)leader+1,self.tabSync.leader.URL.host?:@"—"];
     BOOL active=self.tabSync.isActive;
     BOOL canStart=self.tabSync.targetCount>0&&self.tabSync.leader==self.web&&!self.running&&!self.paused&&!self.scriptInFlight&&!self.tabOverview;
-    NSString *status=active?[self label:@"Đang bật · trở về tab chính để thao tác" en:@"On · return to leader to interact"]:
+    NSString *status=active?(self.web==self.tabSync.leader?[self label:@"Đang bật" en:@"On"]:[self label:@"Đang bật · trở về tab chính để tiếp tục" en:@"On · return to leader to continue"]):
       !self.tabSync.targetCount?[self label:@"Chưa chọn tab phụ" en:@"No followers selected"]:
       self.tabSync.leader!=self.web?[self label:@"Hãy mở tab chính trước" en:@"Open the leader first"]:
       !canStart?[self label:@"Dừng tác vụ hoặc đóng quản lý tab trước" en:@"Stop tasks or close tab overview first"]:
       [self label:@"Đã chọn tab · chưa bật đồng bộ" en:@"Tabs selected · synchronization off"];
     NSMutableArray *rows=[NSMutableArray arrayWithArray:@[
       @{@"title":[self label:@"Tab điều khiển" en:@"Leader tab"],@"detail":leaderText,@"disabled":@YES},
-      @{@"title":[self label:@"Dùng tab hiện tại làm chính" en:@"Make current tab leader"]},
-      @{@"title":[self label:@"Đồng bộ nhóm" en:@"Group synchronization"],@"detail":status,@"toggle":@(active),@"disabled":@(!active&&!canStart)},
-      @{@"title":[self label:@"Chọn tất cả tab phụ" en:@"Select all followers"]},
-      @{@"title":[self label:@"Hủy nhóm đồng bộ" en:@"Clear group"],@"destructive":@YES}
+      @{@"title":[self label:@"Dùng tab hiện tại làm chính" en:@"Make current tab leader"],@"action":@"leader",@"disabled":@(self.tabSync.leader==self.web)},
+      @{@"title":[self label:@"Đồng bộ nhóm" en:@"Group synchronization"],@"detail":status,@"toggle":@(active),@"action":@"toggle",@"disabled":@(!active&&!canStart)}
     ]];
+    NSMutableArray *selectedRows=[NSMutableArray array],*availableRows=[NSMutableArray array];
     for(WKWebView *tab in self.tabs){
-        NSUInteger i=[self.tabs indexOfObjectIdenticalTo:tab];
-        BOOL primary=tab==self.tabSync.leader,selected=[self.tabSync containsTarget:tab];
+        if(tab==self.tabSync.leader)continue;
+        NSUInteger i=[self.tabs indexOfObjectIdenticalTo:tab];BOOL selected=[self.tabSync containsTarget:tab];
         NSString *title=[NSString stringWithFormat:@"Tab %lu · %@",(unsigned long)i+1,tab.title.length?tab.title:(tab.URL.host?:[self label:@"Tab mới" en:@"New tab"])];
         NSString *detail=tab.URL.host?:[self.deferredURLs objectForKey:tab].host?:@"—";
-        if(primary)detail=[self label:@"Tab chính" en:@"Leader"];
-        else if(selected){
+        if(selected){
             NSURLComponents *parts=tab.URL?[NSURLComponents componentsWithURL:tab.URL resolvingAgainstBaseURL:NO]:nil;
             NSURL *leaderURL=self.tabSync.leader.URL;
             NSURLComponents *leaderParts=leaderURL?[NSURLComponents componentsWithURL:leaderURL resolvingAgainstBaseURL:NO]:nil;
@@ -1308,9 +1327,15 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
             else reason=[self label:@"Cùng trang · hỗ trợ cuộn" en:@"Same page · scroll supported"];
             detail=[NSString stringWithFormat:@"%@ · %@",detail,reason];
         }
-        [rows addObject:@{@"title":title,@"detail":detail,@"disabled":@(primary),@"checked":@(primary||selected)}];
+        [(selected?selectedRows:availableRows) addObject:@{@"title":title,@"detail":detail,@"checked":@(selected),@"action":@"member",@"tabIndex":@(i)}];
     }
-    [rows addObject:@{@"title":[self label:@"Phạm vi đồng bộ" en:@"Synchronization scope"],@"detail":[self label:@"Điều hướng HTTPS phù hợp, lịch sử GET, cuộn cùng trang; không sao chép mã, biểu mẫu hoặc xác minh." en:@"Eligible HTTPS navigation, GET history and same-page scrolling; no codes, forms or verification."],@"disabled":@YES}];
+    if(!selectedRows.count)[selectedRows addObject:@{@"title":[self label:@"Chưa có tab phụ" en:@"No followers"],@"disabled":@YES}];
+    if(availableRows.count)[availableRows insertObject:@{@"title":[self label:@"Chọn tất cả tab phụ" en:@"Select all followers"],@"action":@"all"} atIndex:0];
+    else [availableRows addObject:@{@"title":[self label:@"Không còn tab để thêm" en:@"No remaining tabs"],@"disabled":@YES}];
+    [rows addObjectsFromArray:selectedRows];[rows addObjectsFromArray:availableRows];
+    [rows addObject:@{@"title":[self label:@"Hủy nhóm đồng bộ" en:@"Clear group"],@"action":@"clear",@"destructive":@YES,@"disabled":@(!active&&!self.tabSync.targetCount)}];
+    list.sectionTitles=@[[self label:@"Điều khiển" en:@"Controls"],[NSString stringWithFormat:@"%@ (%lu)",[self label:@"Tab được đồng bộ" en:@"Selected followers"],(unsigned long)self.tabSync.targetCount],[self label:@"Tab có thể thêm" en:@"Available tabs"],[self label:@"Hủy đồng bộ" en:@"Remove synchronization"]];
+    list.sectionLengths=@[@3,@(selectedRows.count),@(availableRows.count),@1];
     list.rows=rows;[list.tableView reloadData];
 }
 - (void)showTabSync {
@@ -1323,23 +1348,20 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakList=list;
     list.onClose=^{[weakList.navigationController dismissViewControllerAnimated:YES completion:nil];};
     list.onSelect=^(NSUInteger index){
-        TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;if(!o||!page||o.closed||o.foregroundInactive||o.clearingBrowserData)return;
-        if(index==1){[o pauseTabSync];[o.tabSync setLeaderTab:o.web];}
-        else if(index==2){
+        TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;if(!o||!page||o.closed||o.foregroundInactive||o.clearingBrowserData||index>=page.rows.count)return;
+        NSDictionary *row=page.rows[index];NSString *action=row[@"action"];
+        if([action isEqual:@"leader"]){[o pauseTabSync];[o.tabSync setLeaderTab:o.web];}
+        else if([action isEqual:@"toggle"]){
             if(o.tabSync.isActive)[o pauseTabSync];
             else if(o.tabSync.leader==o.web&&!o.running&&!o.paused&&!o.scriptInFlight&&!o.tabOverview){
-                if([o.tabSync start]){
-                    o.syncButton.backgroundColor=[o.view.tintColor colorWithAlphaComponent:0.16];
-                    o.syncButton.accessibilityValue=[o label:@"Đang đồng bộ" en:@"On"];
-                    [o.syncButton setImage:[UIImage systemImageNamed:@"checkmark.circle.fill"] forState:UIControlStateNormal];
-                    // The timer is armed here; its existing modal guard prevents work until dismissal.
-                    [o startTabSyncControlTimer];
-                    [o refreshTabSync:page];return;
-                }
+                if([o.tabSync start]){[o refreshTabSyncButton];[o startTabSyncControlTimer];}
             }
-        }else if(index==3){[o pauseTabSync];[o.tabSync selectAllFrom:o.tabs];}
-        else if(index==4){[o pauseTabSync];[o.tabSync reset];[o.tabSync setLeaderTab:o.web];}
-        else if(index>=5&&index-5<o.tabs.count){[o pauseTabSync];[o.tabSync toggleTarget:o.tabs[index-5]];}
+        }else if([action isEqual:@"all"]){[o pauseTabSync];[o.tabSync selectAllFrom:o.tabs];}
+        else if([action isEqual:@"clear"]){[o pauseTabSync];[o.tabSync reset];[o.tabSync setLeaderTab:o.web];}
+        else if([action isEqual:@"member"]){
+            NSUInteger tabIndex=[row[@"tabIndex"] unsignedIntegerValue];
+            if(tabIndex<o.tabs.count){[o pauseTabSync];[o.tabSync toggleTarget:o.tabs[tabIndex]];}
+        }
         [o refreshTabSync:page];
     };
     [self refreshTabSync:list];
