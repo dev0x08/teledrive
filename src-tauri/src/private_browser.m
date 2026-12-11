@@ -531,6 +531,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 }
 - (void)presentBrowserModal:(UIViewController *)modal {
     if(self.closed||!self.regionVisible||self.foregroundInactive||!self.embeddedHost||self.embeddedHost.presentedViewController)return;
+    [self cancelSavedHomePreload];
     [self.address resignFirstResponder];[self hideAddressSuggestions];
     [self.tabSync invalidateControlCapture];
     self.browserModal=modal;
@@ -576,7 +577,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 }
 - (void)showTabOverview {
     if(self.closed||self.foregroundInactive||self.clearingBrowserData)return;
-    if(self.tabOverview){[self hideTabOverview];return;}
+    if(self.tabOverview){[self cancelSavedHomePreload];[self hideTabOverview];return;}
     [self.tabSync invalidateControlCapture];
     [self.address resignFirstResponder];
     [self capturePreview:self.web];
@@ -624,7 +625,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [grid addArrangedSubview:overviewHeader];
     UIButton *prepare=[self button:self.preloadingTab?[self label:@"Đang tải trước…" en:@"Preloading…"]:[self label:@"Tải trước tab trang chủ đã lưu" en:@"Preload saved home tab"] action:@selector(preloadSavedHomeTab)];
     BOOL hasCandidate=NO;for(WKWebView *tab in self.tabs)if([self canPreloadSavedHomeTab:tab]){hasCandidate=YES;break;}
-    prepare.enabled=hasCandidate&&!self.preloadingTab&&!self.web.loading&&!self.tabSync.isActive&&!self.running&&!self.paused&&!self.scriptInFlight;
+    prepare.enabled=hasCandidate&&!self.preloadingTab&&!self.web.loading&&!self.tabSync.isActive&&!self.running&&!self.paused&&!self.scriptInFlight&&!self.extensionContext&&!self.extensionLoading&&!NSProcessInfo.processInfo.lowPowerModeEnabled;
     [grid addArrangedSubview:prepare];
     __weak typeof(self) weakSelf=self;
     for(NSUInteger i=0;i<self.tabs.count;i+=2){
@@ -710,7 +711,8 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self hideTabOverview];
     if(tab==self.web)return;
     // Promoting an in-flight preload reuses the same request and document.
-    if(tab==self.preloadingTab){self.preloadingTab=nil;self.preloadingURL=nil;}
+    NSURL *promotedURL=nil;
+    if(tab==self.preloadingTab){promotedURL=self.preloadingURL;self.preloadingTab=nil;self.preloadingURL=nil;}
     else [self cancelSavedHomePreload];
     if(self.tabSync.isActive&&tab!=self.tabSync.leader)[self pauseTabSync];
     [self.address resignFirstResponder];[self hideAddressSuggestions];
@@ -730,7 +732,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     self.web=tab;
     for(WKWebView *view in self.tabs)view.hidden=view!=tab;
     NSURL *deferred=[self.deferredURLs objectForKey:tab];
-    self.address.text=(deferred?:tab.URL).absoluteString?:@"";
+    self.address.text=(deferred?:tab.URL?:promotedURL).absoluteString?:@"";
     [self refreshTabs];[self refreshStatus];
     if(deferred){[self.deferredURLs removeObjectForKey:tab];[tab loadRequest:[NSURLRequest requestWithURL:deferred]];}
     [self saveTabSession];
@@ -2223,10 +2225,11 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     self.embeddedHost=nil;
 }
 - (void)stopForActiveNavigation {if(self.web==self.recipeWeb)[self stopRecipe];}
-- (void)back {[self.address resignFirstResponder];[self hideAddressSuggestions];[self stopForActiveNavigation];if(self.web.canGoBack){[self mirrorTabAction:TDTabSyncBack URL:nil];[self.web goBack];}}
-- (void)forward {[self.address resignFirstResponder];[self hideAddressSuggestions];[self stopForActiveNavigation];if(self.web.canGoForward){[self mirrorTabAction:TDTabSyncForward URL:nil];[self.web goForward];}}
+- (void)back {[self cancelSavedHomePreload];[self.address resignFirstResponder];[self hideAddressSuggestions];[self stopForActiveNavigation];if(self.web.canGoBack){[self mirrorTabAction:TDTabSyncBack URL:nil];[self.web goBack];}}
+- (void)forward {[self cancelSavedHomePreload];[self.address resignFirstResponder];[self hideAddressSuggestions];[self stopForActiveNavigation];if(self.web.canGoForward){[self mirrorTabAction:TDTabSyncForward URL:nil];[self.web goForward];}}
 // FIX: A failed provisional load has no committed page for WebKit to reload.
 - (void)reload {
+    [self cancelSavedHomePreload];
     [self.address resignFirstResponder];[self hideAddressSuggestions];
     [self hideTabOverview];[self cancelPageDialog];[self stopForActiveNavigation];
     if(!self.web)return;
