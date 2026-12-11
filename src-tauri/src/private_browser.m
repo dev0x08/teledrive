@@ -312,7 +312,6 @@ static UIViewController *TDPresenter(void) {
 - (void)cancelFileImport;
 - (void)completeFileImport;
 - (void)showFileImportResult;
-- (void)openFilePicker:(NSString *)kind;
 @property(nonatomic,strong) TDPackageDownload *packageDownload;
 @property(nonatomic,weak) UIAlertController *packageProgress;
 - (void)showURLImport:(NSString *)kind;
@@ -1669,7 +1668,7 @@ static NSDictionary *TDMetadata(NSString *source) {
     BOOL scriptOK=[self canImportPackage:@"script"],extensionOK=[self canImportPackage:@"extension"];
     [rows addObject:@{@"title":[self label:@"Nhập Userscript từ file" en:@"Import userscript from file"],@"detail":@".js / .user.js",@"disabled":@(!scriptOK)}];
     [rows addObject:@{@"title":[self label:@"Nhập Userscript từ URL" en:@"Import userscript from URL"],@"detail":@"HTTPS · 256 KB",@"disabled":@(!scriptOK)}];
-    [rows addObject:@{@"title":[self label:@"Nhập Extension từ file" en:@"Import extension from file"],@"detail":@"ZIP / CRX / folder",@"disabled":@(!extensionOK)}];
+    [rows addObject:@{@"title":[self label:@"Nhập Extension từ file" en:@"Import extension from file"],@"detail":[self label:@"ZIP / CRX / thư mục" en:@"ZIP / CRX / folder"],@"disabled":@(!extensionOK)}];
     [rows addObject:@{@"title":[self label:@"Nhập Extension từ URL" en:@"Import extension from URL"],@"detail":@"HTTPS · ZIP / CRX · 8 MB",@"disabled":@(!extensionOK)}];
     [rows addObject:@{@"title":[self label:@"Dừng JavaScript đang chạy" en:@"Stop running JavaScript"],@"detail":[self label:@"Tải lại tab để dừng ngữ cảnh script." en:@"Reload the tab to end the script context."],@"destructive":@YES,@"disabled":@(!self.scriptInFlight)}];
     for(NSDictionary *record in self.scriptLibrary){
@@ -1970,23 +1969,13 @@ static NSDictionary *TDMetadata(NSString *source) {
 }
 - (void)pickImport:(NSString *)kind {
     if(![self canImportPackage:kind]||[self activeBrowserModal])return;
-    if([kind isEqual:@"script"]){[self openFilePicker:@"script"];return;}
-    // A copied archive and a security-scoped folder require different picker modes.
-    UIAlertController *menu=[UIAlertController alertControllerWithTitle:[self label:@"Nhập Extension từ file" en:@"Import extension from file"] message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-    __weak typeof(self) weakSelf=self;
-    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Chọn file ZIP / CRX" en:@"Choose ZIP / CRX file"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){(void)a;[weakSelf afterSheet:^{[weakSelf openFilePicker:@"extension"];}];}]];
-    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Chọn thư mục Extension" en:@"Choose extension folder"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){(void)a;[weakSelf afterSheet:^{[weakSelf openFilePicker:@"folder"];}];}]];
-    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
-    [self showSubmenu:menu];
-}
-- (void)openFilePicker:(NSString *)kind {
-    BOOL folder=[kind isEqual:@"folder"];
-    if(![self canImportPackage:folder?@"extension":kind]||[self activeBrowserModal])return;
+    BOOL script=[kind isEqual:@"script"];
     [self pauseTabSync];self.importKind=kind;self.importOrigin=TDOrigin(self.web.URL);self.fileImportTab=self.web;
-    // File providers may report .user.js/.crx as public.data or a dynamic UTI.
-    // Permit selecting data, then check the actual suffix and contents ourselves.
-    NSArray *types=folder?@[UTTypeFolder]:@[UTTypeData];
-    UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc] initForOpeningContentTypes:types asCopy:!folder];
+    // One picker for all extension inputs. Folder selection needs open-in-place
+    // mode; archives use the same scoped, coordinated reader, never write to the source.
+    // Scripts still use copy mode for compatibility with third-party Files providers.
+    NSArray *types=script?@[UTTypeData]:@[UTTypeData,UTTypeFolder];
+    UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc] initForOpeningContentTypes:types asCopy:script];
     picker.allowsMultipleSelection=NO;picker.delegate=self;self.importPicker=picker;
     [self presentBrowserModal:picker];
     if(self.browserModal!=picker)[self cancelFileImport];
@@ -2040,22 +2029,31 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
         [self notice:[self label:@"Đã đổi trang hoặc trình duyệt đang bận. Hãy nhập lại tệp." en:@"Page changed or browser busy. Import the file again."]];return;
     }
     self.lastTaskStatus=nil;
-    NSString *suffix=url.pathExtension.lowercaseString;
-    if([kind isEqual:@"script"]&&![suffix isEqual:@"js"]){
-        [self notice:[self label:@"Hãy chọn tệp .js hoặc .user.js." en:@"Select a .js or .user.js file."]];
-    }else if([kind isEqual:@"extension"]&&![@[@"zip",@"crx"] containsObject:suffix]){
-        [self notice:[self label:@"Hãy chọn tệp .zip hoặc .crx." en:@"Select a .zip or .crx file."]];
-    }else{
-        // Coordinate reads for third-party/iCloud file providers, including folders.
-        NSFileCoordinator *coordinator=[[NSFileCoordinator alloc] initWithFilePresenter:nil];
-        NSError *error=nil;
-        [coordinator coordinateReadingItemAtURL:url options:0 error:&error byAccessor:^(NSURL *readURL){
-            if([kind isEqual:@"script"])[self saveImportedScript:TDReadSmallFile(readURL,262144) name:url.lastPathComponent origin:origin];
-            else if([kind isEqual:@"folder"])[self importCSSFolder:readURL origin:origin];
-            else if([kind isEqual:@"extension"])[self importExtensionData:TDReadSmallFile(readURL,8*1024*1024) origin:origin];
-        }];
-        if(error)[self notice:[self label:@"Không đọc được tệp từ Files. Hãy tải tệp về thiết bị rồi thử lại." en:@"Could not read from Files. Download the file locally and try again."]];
-    }
+    // Inspect the selected item inside the coordinated read, not by folder name
+    // or provider-specific UTI. A directory may itself have a .zip/.js suffix.
+    NSFileCoordinator *coordinator=[[NSFileCoordinator alloc] initWithFilePresenter:nil];
+    NSError *error=nil;
+    [coordinator coordinateReadingItemAtURL:url options:0 error:&error byAccessor:^(NSURL *readURL){
+        NSNumber *directory=nil,*link=nil;
+        if(![readURL getResourceValue:&directory forKey:NSURLIsDirectoryKey error:NULL]||
+           ![readURL getResourceValue:&link forKey:NSURLIsSymbolicLinkKey error:NULL]||link.boolValue){
+            [self notice:[self label:@"Không đọc được loại tệp hoặc thư mục." en:@"Could not identify file or folder."]];return;
+        }
+        NSString *suffix=url.pathExtension.lowercaseString;
+        if([kind isEqual:@"script"]){
+            if(directory.boolValue||![suffix isEqual:@"js"]){
+                [self notice:[self label:@"Hãy chọn tệp .js hoặc .user.js." en:@"Select a .js or .user.js file."]];return;
+            }
+            [self saveImportedScript:TDReadSmallFile(readURL,262144) name:url.lastPathComponent origin:origin];
+        }else if([kind isEqual:@"extension"]){
+            if(directory.boolValue){[self importCSSFolder:readURL origin:origin];return;}
+            if(![@[@"zip",@"crx"] containsObject:suffix]){
+                [self notice:[self label:@"Hãy chọn tệp .zip, .crx hoặc thư mục Extension." en:@"Select a .zip, .crx or extension folder."]];return;
+            }
+            [self importExtensionData:TDReadSmallFile(readURL,8*1024*1024) origin:origin];
+        }
+    }];
+    if(error)[self notice:[self label:@"Không đọc được tệp từ Files. Hãy tải tệp về thiết bị rồi thử lại." en:@"Could not read from Files. Download the file locally and try again."]];
     if(scoped)[url stopAccessingSecurityScopedResource];
     // A compatible JS extension may have its own pending review dialog.
     if(self.lastTaskStatus.length)[self showFileImportResult];
