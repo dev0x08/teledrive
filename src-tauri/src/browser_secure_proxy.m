@@ -1,4 +1,5 @@
 #import "browser_secure_proxy.h"
+#import "browser_tls_first_flight.h"
 #import <Network/Network.h>
 #import <Availability.h>
 
@@ -8,6 +9,8 @@
 @property(nonatomic,strong) nw_connection_t client;
 @property(nonatomic,strong) nw_connection_t upstream;
 @property(nonatomic,strong) NSMutableData *header;
+@property(nonatomic,strong) NSMutableData *firstFlight;
+@property(nonatomic,assign) BOOL firstFlightDone;
 @property(nonatomic,copy) NSString *authorization;
 @property(nonatomic,copy) void (^onClose)(void);
 @property(nonatomic,assign) BOOL closed;
@@ -19,6 +22,10 @@
 - (void)reject:(NSString *)response;
 - (void)connectHost:(NSString *)host early:(NSData *)early;
 - (void)pump:(nw_connection_t)source to:(nw_connection_t)destination;
+- (void)readFirstFlight:(NSData *)early;
+- (void)receiveFirstFlight;
+- (void)processFirstFlight;
+- (void)writeFirstFlight:(NSData *)data;
 @end
 
 static dispatch_data_t TDProxyData(NSData *data) {
@@ -42,7 +49,7 @@ static NSString *TDProxyHost(NSString *authority) {
     self.closed=YES;
     if(self.client){nw_connection_set_state_changed_handler(self.client,nil);nw_connection_cancel(self.client);self.client=nil;}
     if(self.upstream){nw_connection_set_state_changed_handler(self.upstream,nil);nw_connection_cancel(self.upstream);self.upstream=nil;}
-    self.header=nil;self.authorization=nil;
+    self.header=nil;self.firstFlight=nil;self.authorization=nil;
     void (^callback)(void)=self.onClose;self.onClose=nil;if(callback)callback();
 }
 - (void)reject:(NSString *)response {
@@ -113,13 +120,59 @@ static NSString *TDProxyHost(NSString *authority) {
                 nw_connection_send(o.client,TDProxyData([@"HTTP/1.1 200 Connection Established\r\n\r\n" dataUsingEncoding:NSASCIIStringEncoding]),NW_CONNECTION_DEFAULT_MESSAGE_CONTEXT,false,^(nw_error_t sendError){
                     TDSecureTunnel *p=weakSelf;if(!p||p.closed)return;if(sendError){[p close];return;}
                     [p pump:p.upstream to:p.client];
-                    if(early.length)nw_connection_send(p.upstream,TDProxyData(early),NW_CONNECTION_DEFAULT_MESSAGE_CONTEXT,false,^(nw_error_t e){TDSecureTunnel *q=weakSelf;if(!q||q.closed)return;if(e)[q close];else [q pump:q.client to:q.upstream];});
-                    else [p pump:p.client to:p.upstream];
+                    [p readFirstFlight:early];
                 });
             }else if(state==nw_connection_state_failed||state==nw_connection_state_cancelled)[o close];
         });
         nw_connection_start(self.upstream);
     }else [self close];
+}
+- (void)readFirstFlight:(NSData *)early {
+    if(self.closed)return;
+    self.firstFlight=[early mutableCopy]?:[NSMutableData data];
+    __weak typeof(self) weakSelf=self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,10*NSEC_PER_SEC),dispatch_get_main_queue(),^{TDSecureTunnel *o=weakSelf;if(o&&!o.firstFlightDone)[o close];});
+    [self processFirstFlight];
+}
+- (void)processFirstFlight {
+    if(self.closed||self.firstFlightDone)return;
+    NSData *data=self.firstFlight;size_t record=0,split=0;
+    int decision=td_tls_first_flight(data.bytes,data.length,&record,&split);
+    if(decision==0){[self receiveFirstFlight];return;}
+    if(decision!=2){[self writeFirstFlight:data];return;}
+    // Preserve handshake payload and record version. Only split the initial
+    // unencrypted handshake record; preserve all subsequent bytes verbatim.
+    const uint8_t *bytes=data.bytes;
+    size_t left=split-5,right=record-split;
+    uint8_t h1[5]={bytes[0],bytes[1],bytes[2],(uint8_t)(left>>8),(uint8_t)left};
+    uint8_t h2[5]={bytes[0],bytes[1],bytes[2],(uint8_t)(right>>8),(uint8_t)right};
+    NSMutableData *output=[NSMutableData dataWithCapacity:data.length+5];
+    [output appendBytes:h1 length:5];[output appendBytes:bytes+5 length:left];
+    [output appendBytes:h2 length:5];[output appendBytes:bytes+split length:right];
+    if(data.length>record)[output appendBytes:bytes+record length:data.length-record];
+    [self writeFirstFlight:output];
+}
+- (void)receiveFirstFlight {
+    if(self.closed||self.firstFlightDone)return;
+    // Read at most one TLS record. Already pipelined bytes are retained above.
+    NSUInteger remaining=16389-self.firstFlight.length;
+    if(!remaining){[self writeFirstFlight:self.firstFlight];return;}
+    __weak typeof(self) weakSelf=self;
+    nw_connection_receive(self.client,1,(uint32_t)remaining,^(dispatch_data_t content,nw_content_context_t context,bool complete,nw_error_t error){
+        (void)context;TDSecureTunnel *o=weakSelf;if(!o||o.closed||o.firstFlightDone)return;
+        if(error||complete||!content||!dispatch_data_get_size(content)){[o close];return;}
+        dispatch_data_apply(content,^bool(dispatch_data_t region,size_t offset,const void *buffer,size_t size){(void)region;(void)offset;[o.firstFlight appendBytes:buffer length:size];return true;});
+        [o processFirstFlight];
+    });
+}
+- (void)writeFirstFlight:(NSData *)data {
+    if(self.closed||self.firstFlightDone)return;
+    self.firstFlightDone=YES;self.firstFlight=nil;
+    __weak typeof(self) weakSelf=self;
+    nw_connection_send(self.upstream,TDProxyData(data),NW_CONNECTION_DEFAULT_MESSAGE_CONTEXT,false,^(nw_error_t error){
+        TDSecureTunnel *o=weakSelf;if(!o||o.closed)return;
+        if(error)[o close];else [o pump:o.client to:o.upstream];
+    });
 }
 - (void)pump:(nw_connection_t)source to:(nw_connection_t)destination {
     if(self.closed||!source||!destination)return;
@@ -128,7 +181,7 @@ static NSString *TDProxyHost(NSString *authority) {
         (void)context;TDSecureTunnel *o=weakSelf;if(!o||o.closed)return;
         if(error){[o close];return;}
         if(!content||!dispatch_data_get_size(content)){[o close];return;}
-        // Backpressure: only one pending write per direction. TLS bytes are untouched.
+        // Backpressure: only one pending write per direction. Subsequent TLS bytes are untouched.
         nw_connection_send(destination,content,NW_CONNECTION_DEFAULT_MESSAGE_CONTEXT,false,^(nw_error_t sendError){
             TDSecureTunnel *p=weakSelf;if(!p||p.closed)return;
             if(sendError||complete)[p close];else [p pump:source to:destination];
