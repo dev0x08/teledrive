@@ -354,6 +354,8 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,assign) BOOL scriptPauseRequested;
 @property(nonatomic,assign) BOOL scriptPauseChanging;
 @property(nonatomic,assign) BOOL scriptCheckpointPaused;
+@property(nonatomic,assign) BOOL scriptCheckpointPolling;
+@property(nonatomic,assign) NSUInteger scriptPauseRevision;
 @property(nonatomic,weak) TDBrowserList *scriptRunPanel;
 - (void)showRunningScriptPanel:(NSDictionary *)record;
 - (void)refreshRunningScriptPanel:(TDBrowserList *)list record:(NSDictionary *)record;
@@ -1673,7 +1675,7 @@ static NSDictionary *TDMetadata(NSString *source) {
 - (void)setCooperativeScriptPaused:(BOOL)paused {
     WKWebView *tab=self.executingScriptWeb;
     if(!self.scriptInFlight||!self.executingScriptCooperative||self.scriptPauseChanging||self.closed||self.foregroundInactive||!self.regionVisible||tab!=self.web||!self.executingScriptID.length)return;
-    NSUInteger token=self.scriptRunToken;self.scriptPauseChanging=YES;
+    NSUInteger token=self.scriptRunToken;self.scriptPauseChanging=YES;self.scriptPauseRevision++;
     NSString *world=[@"TeleDriveScript-" stringByAppendingString:self.executingScriptID];
     __weak typeof(self) weakSelf=self;
     [tab callAsyncJavaScript:@"const c=globalThis.__tdExecutionControl;return !!c&&c.token===runToken&&c.control.setPaused(paused);" arguments:@{@"runToken":[NSString stringWithFormat:@"%lu",(unsigned long)token],@"paused":@(paused)} inFrame:nil inContentWorld:[WKContentWorld worldWithName:world] completionHandler:^(id value,NSError *error){
@@ -1688,13 +1690,14 @@ static NSDictionary *TDMetadata(NSString *source) {
 }
 - (void)pollScriptCheckpoint {
     WKWebView *tab=self.executingScriptWeb;
-    if(!self.scriptInFlight||!self.executingScriptCooperative||!self.scriptPauseRequested||self.scriptPauseChanging||self.closed||self.foregroundInactive||tab!=self.web)return;
-    NSUInteger token=self.scriptRunToken;self.scriptPauseChanging=YES;
+    if(!self.scriptInFlight||!self.executingScriptCooperative||!self.scriptPauseRequested||self.scriptPauseChanging||self.scriptCheckpointPolling||self.closed||self.foregroundInactive||tab!=self.web)return;
+    NSUInteger token=self.scriptRunToken,revision=self.scriptPauseRevision;self.scriptCheckpointPolling=YES;
     NSString *world=[@"TeleDriveScript-" stringByAppendingString:self.executingScriptID];
     __weak typeof(self) weakSelf=self;
     [tab callAsyncJavaScript:@"const c=globalThis.__tdExecutionControl;return c&&c.token===runToken?c.control.state():null;" arguments:@{@"runToken":[NSString stringWithFormat:@"%lu",(unsigned long)token]} inFrame:nil inContentWorld:[WKContentWorld worldWithName:world] completionHandler:^(id value,NSError *error){
         TDPrivateBrowser *o=weakSelf;if(!o||o.scriptRunToken!=token||!o.scriptInFlight)return;
-        o.scriptPauseChanging=NO;
+        o.scriptCheckpointPolling=NO;
+        if(o.scriptPauseRevision!=revision||!o.scriptPauseRequested)return;
         if(!error&&[value isKindOfClass:NSString.class]){
             BOOL confirmed=[value isEqual:@"paused"];
             if(confirmed&&!o.scriptCheckpointPaused)[o notice:[o label:@"Đã tạm dừng tại checkpoint" en:@"Paused at checkpoint"]];
@@ -1705,7 +1708,7 @@ static NSDictionary *TDMetadata(NSString *source) {
 - (void)stopScriptExecution {
     if(self.closed||!self.scriptInFlight)return;
     WKWebView *tab=self.executingScriptWeb;
-    self.autoScriptQueue=nil;self.scriptRunToken++;self.scriptInFlight=NO;self.executingScriptWeb=nil;self.executingScriptID=nil;self.executingScriptCooperative=NO;self.scriptPauseRequested=NO;self.scriptPauseChanging=NO;self.scriptCheckpointPaused=NO;
+    self.autoScriptQueue=nil;self.scriptRunToken++;self.scriptInFlight=NO;self.executingScriptWeb=nil;self.executingScriptID=nil;self.executingScriptCooperative=NO;self.scriptPauseRequested=NO;self.scriptPauseChanging=NO;self.scriptCheckpointPaused=NO;self.scriptCheckpointPolling=NO;
     if(tab&&[self.tabs containsObject:tab]){
         // Do not resubmit a form or repeat an unknown navigation when stopping JS.
         NSURL *safeURL=[self.restorableURLs objectForKey:tab];
@@ -1868,7 +1871,7 @@ static NSDictionary *TDMetadata(NSString *source) {
         [rows addObject:@{@"title":status,@"titleColor":self.scriptPauseRequested?UIColor.systemOrangeColor:UIColor.systemGreenColor,@"disabled":@YES}];
         if(self.executingScriptCooperative&&self.executingScriptWeb==self.web){
             BOOL resume=self.scriptPauseRequested;
-            [rows addObject:@{@"title":resume?[self label:@"Tiếp tục" en:@"Resume"]:[self label:@"Tạm dừng" en:@"Pause"],@"titleColor":resume?UIColor.systemGreenColor:UIColor.systemOrangeColor,@"action":@"pause",@"disabled":@NO}];
+            [rows addObject:@{@"title":resume?[self label:@"Tiếp tục" en:@"Resume"]:[self label:@"Tạm dừng" en:@"Pause"],@"titleColor":resume?UIColor.systemGreenColor:UIColor.systemOrangeColor,@"action":@"pause",@"disabled":@(self.scriptPauseChanging)}];
         }
         [rows addObject:@{@"title":[self label:@"Tắt" en:@"Disable"],@"destructive":@YES,@"action":@"disable"}];
         [rows addObject:@{@"title":[self label:@"Dừng lần chạy này" en:@"Stop current run"],@"destructive":@YES,@"action":@"stop"}];
@@ -1888,7 +1891,9 @@ static NSDictionary *TDMetadata(NSString *source) {
         if([action isEqual:@"pause"]){[o setCooperativeScriptPaused:!o.scriptPauseRequested];[o refreshRunningScriptPanel:page record:record];return;}
         if([action isEqual:@"disable"]||[action isEqual:@"stop"]){
             [page.navigationController dismissViewControllerAnimated:YES completion:^{
-                if([action isEqual:@"disable"])[o setScriptEnabled:NO record:record];
+                if([action isEqual:@"disable"]){
+                    for(NSDictionary *current in [o.scriptLibrary copy])if([current[@"id"] isEqual:record[@"id"]]){[o setScriptEnabled:NO record:current];break;}
+                }
                 else if([record[@"id"] isEqual:o.executingScriptID])[o stopScriptExecution];
             }];
         }
@@ -2344,7 +2349,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     __weak typeof(self) weakSelf=self;
         [o pauseTabSync];
         o.scriptInFlight=YES;o.executingScriptWeb=tab;o.executingScriptID=record[@"id"];NSUInteger token=++o.scriptRunToken;
-        o.executingScriptCooperative=[meta[@"teledrive-pause"] isEqual:@"cooperative"];o.scriptPauseRequested=NO;o.scriptPauseChanging=NO;o.scriptCheckpointPaused=NO;
+        o.executingScriptCooperative=[meta[@"teledrive-pause"] isEqual:@"cooperative"];o.scriptPauseRequested=NO;o.scriptPauseChanging=NO;o.scriptCheckpointPaused=NO;o.scriptCheckpointPolling=NO;
         NSDictionary *stored=[record[@"values"] isKindOfClass:NSDictionary.class]?record[@"values"]:@{};
         NSData *storedJSON=[NSJSONSerialization dataWithJSONObject:stored options:0 error:NULL];
         if(!storedJSON||storedJSON.length>32768)stored=@{};
@@ -2360,7 +2365,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
             inFrame:nil inContentWorld:[WKContentWorld worldWithName:world] completionHandler:^(id result,NSError *error){
                 TDPrivateBrowser *owner=weakSelf;
                 if(!owner||owner.closed||owner.scriptRunToken!=token)return;
-                owner.scriptInFlight=NO;owner.executingScriptWeb=nil;owner.executingScriptID=nil;owner.executingScriptCooperative=NO;owner.scriptPauseRequested=NO;owner.scriptPauseChanging=NO;owner.scriptCheckpointPaused=NO;
+                owner.scriptInFlight=NO;owner.executingScriptWeb=nil;owner.executingScriptID=nil;owner.executingScriptCooperative=NO;owner.scriptPauseRequested=NO;owner.scriptPauseChanging=NO;owner.scriptCheckpointPaused=NO;owner.scriptCheckpointPolling=NO;
                 if(!owner.regionVisible||owner.foregroundInactive||owner.web!=tab||owner.documentEpoch!=epoch||![origin isEqualToString:TDOrigin(tab.URL)]||![owner.scriptLibrary containsObject:record])return;
                 NSData *data=[result isKindOfClass:NSString.class]?[result dataUsingEncoding:NSUTF8StringEncoding]:nil;
                 id value=data.length<=65536&&data?[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]:nil;
