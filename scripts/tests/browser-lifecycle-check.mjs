@@ -27,7 +27,7 @@ test('all mirror entry points check group activity', () => {
 });
 test('document replacement and termination clear stale execution', () => {
   assert.ok(part('- (void)webView:(WKWebView *)web didStartProvisionalNavigation:', '- (void)webView:(WKWebView *)web didFinishNavigation:').includes('if(web==self.executingScriptWeb){self.scriptRunToken++;self.scriptInFlight=NO'));
-  assert.ok(part('- (void)webViewWebContentProcessDidTerminate:').includes('[self pauseTabSync];self.documentEpoch++;self.autoScriptQueue=nil;'));
+  assert.ok(part('- (void)webViewWebContentProcessDidTerminate:').includes('[self.tabSync invalidateControlCapture];self.documentEpoch++;self.autoScriptQueue=nil;'));
 });
 test('stop script does not call reload on potentially submitted forms', () => {
   const stop = part('- (void)stopScriptExecution {','- (void)showExtensionManager {');
@@ -222,5 +222,33 @@ test('viewing a follower does not disable group and only leader can dispatch',()
   assert.ok(show.includes('[self refreshTabSyncButton]'));
   assert.ok(native.includes('self.tabSync.isActive&&self.web==self.tabSync.leader'));
   assert.ok(sync.includes('source==self.leader&&!source.hidden'));
-  assert.ok(native.includes('if(!self.tabSync.isActive)[self pauseTabSync];else [self refreshTabSyncButton]'));
+  assert.ok(native.includes('[self.tabSync removeTab:tab];[self.tabSync invalidateControlCapture];\n    [self refreshTabSyncButton];'));
+});
+
+test('sync switch survives temporary interruptions without background dispatch',()=>{
+  const hide=part('- (void)hideRegion {','- (UIViewController *)activeBrowserModal {');
+  const resign=part('- (void)applicationResigned:(NSNotification *)notification {','- (void)applicationBecameActive:(NSNotification *)notification {');
+  const activate=part('- (void)applicationBecameActive:(NSNotification *)notification {','- (void)dealloc');
+  const timer=part('- (void)startTabSyncControlTimer {','- (void)refreshTabSyncButton {');
+  for(const lifecycle of [hide,resign]){
+    assert.ok(lifecycle.includes('[self suspendTabSyncTimer]'));
+    assert.ok(!lifecycle.includes('[self pauseTabSync]'));
+  }
+  assert.ok(activate.includes('[self startTabSyncControlTimer]'));
+  assert.ok(timer.includes('self.tabSyncControlTimer.isValid'));
+  assert.ok(timer.includes('if([owner canSyncTabs])'));
+  assert.ok(native.includes('!self.fileReadInFlight&&!self.packageDownload&&!self.extensionLoading&&!self.tabOverview'));
+  assert.ok(sync.includes('self.active&&self.targetCount>0&&source&&source==self.leader'));
+});
+test('membership changes preserve user activation without automatic leader promotion',()=>{
+  const methods=sync.slice(sync.indexOf('- (void)setLeaderTab:'),sync.indexOf('- (BOOL)start'));
+  assert.ok(!methods.includes('[self pause]'));
+  const removal=sync.slice(sync.indexOf('- (void)removeTab:'),sync.indexOf('- (void)recordGET:'));
+  assert.ok(removal.includes('if(tab==self.leader)self.leader=nil'));
+  assert.ok(!removal.includes('[self pause]'));
+  assert.ok(!removal.includes('[self reset]'));
+  assert.ok(native.includes('if(!self.tabSync.leader&&!self.tabSync.isActive)'));
+  assert.ok(native.includes('Đang bật · thêm tab phụ'));
+  assert.ok(native.includes('if(o.tabSync.isActive)[o pauseTabSync]'));
+  assert.ok(native.includes('else if([action isEqual:@"clear"]){[o pauseTabSync];[o.tabSync reset]'));
 });
