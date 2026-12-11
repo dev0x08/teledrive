@@ -499,6 +499,14 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,strong) UIButton *tabPicker;
 @property(nonatomic,strong) UIView *tabOverview;
 @property(nonatomic,strong) NSMapTable<WKWebView *,UIImage *> *tabPreviews;
+@property(nonatomic,strong) NSMapTable<WKWebView *,NSObject *> *previewRequests;
+@property(nonatomic,strong) NSMapTable<WKWebView *,UIProgressView *> *cardProgress;
+@property(nonatomic,strong) NSMapTable<WKWebView *,UILabel *> *cardPlaceholder;
+@property(nonatomic,strong) UIProgressView *pageProgress;
+@property(nonatomic,strong) NSTimer *pageProgressTimer;
+- (void)startPageProgress;
+- (void)stopPageProgress;
+- (void)refreshPageProgress;
 - (void)showTabOverview;
 - (void)hideTabOverview;
 - (void)rebuildTabOverview;
@@ -685,7 +693,8 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     self.tabRecipes=[NSMapTable weakToStrongObjectsMapTable];self.pausedRecipes=[NSMapTable weakToStrongObjectsMapTable];
     self.suppressAutomaticOnce=[NSHashTable weakObjectsHashTable];
     self.tabs=[NSMutableArray array];
-    self.tabPreviews=[NSMapTable weakToStrongObjectsMapTable];
+    self.tabPreviews=[NSMapTable weakToStrongObjectsMapTable];self.previewRequests=[NSMapTable weakToStrongObjectsMapTable];
+    self.cardProgress=[NSMapTable weakToStrongObjectsMapTable];self.cardPlaceholder=[NSMapTable weakToStrongObjectsMapTable];
     self.failedPageURLs=[NSMapTable weakToStrongObjectsMapTable];
     self.pendingGetURLs=[NSMapTable weakToStrongObjectsMapTable];
     self.restorableURLs=[NSMapTable weakToStrongObjectsMapTable];
@@ -714,6 +723,13 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     }
 #endif
     self.webContainer=[UIView new];
+    // A thin overlay at the exact bottom edge of the web content, not a status row.
+    self.pageProgress=[[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleBar];
+    self.pageProgress.progressTintColor=self.view.tintColor;self.pageProgress.trackTintColor=UIColor.separatorColor;
+    self.pageProgress.translatesAutoresizingMaskIntoConstraints=NO;self.pageProgress.hidden=YES;self.pageProgress.userInteractionEnabled=NO;
+    self.pageProgress.accessibilityLabel=[self label:@"Tiến trình tải trang" en:@"Page loading progress"];
+    [self.webContainer addSubview:self.pageProgress];
+    [NSLayoutConstraint activateConstraints:@[[self.pageProgress.leadingAnchor constraintEqualToAnchor:self.webContainer.leadingAnchor],[self.pageProgress.trailingAnchor constraintEqualToAnchor:self.webContainer.trailingAnchor],[self.pageProgress.bottomAnchor constraintEqualToAnchor:self.webContainer.bottomAnchor],[self.pageProgress.heightAnchor constraintEqualToConstant:2]]];
     self.tabPicker=[self button:@"" action:@selector(showTabOverview)];
     self.tabPicker.titleLabel.lineBreakMode=NSLineBreakByTruncatingTail;
     [self.tabPicker setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
@@ -835,6 +851,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     CGRect frame=CGRectIntersection([source convertRect:relative toView:host.view],host.view.bounds);
     if(CGRectIsNull(frame)||frame.size.width<100||frame.size.height<100){[self hideRegion];return NO;}
     self.view.frame=frame;self.regionVisible=YES;self.view.hidden=NO;
+    [self startPageProgress];[self refreshPageProgress];
     [self scheduleSavedHomePreload];
     return YES;
 }
@@ -856,7 +873,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
         self.browserModal=nil;
         [self cancelFileImport];
     }
-    self.regionVisible=NO;self.view.hidden=YES;
+    self.regionVisible=NO;self.view.hidden=YES;[self stopPageProgress];
     [self.privacyCover removeFromSuperview];self.privacyCover=nil;
 }
 - (UIViewController *)activeBrowserModal {
@@ -893,21 +910,50 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     self.addTabButton.enabled=self.tabs.count<TDMaxTabs;
     if(self.tabOverview)[self rebuildTabOverview];
 }
+- (void)startPageProgress {
+    if(self.pageProgressTimer||self.closed||!self.regionVisible||self.foregroundInactive)return;
+    __weak typeof(self) weakSelf=self;
+    self.pageProgressTimer=[NSTimer timerWithTimeInterval:0.15 repeats:YES block:^(NSTimer *timer){
+        TDPrivateBrowser *o=weakSelf;if(!o||o.closed||!o.regionVisible||o.foregroundInactive){[timer invalidate];return;}
+        [o refreshPageProgress];
+    }];
+    [[NSRunLoop mainRunLoop] addTimer:self.pageProgressTimer forMode:NSRunLoopCommonModes];
+}
+- (void)stopPageProgress {
+    [self.pageProgressTimer invalidate];self.pageProgressTimer=nil;self.pageProgress.hidden=YES;self.pageProgress.progress=0;
+}
+- (void)refreshPageProgress {
+    if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData){self.pageProgress.hidden=YES;return;}
+    WKWebView *active=self.web;
+    BOOL loading=active&&active.loading;
+    self.pageProgress.hidden=!loading;
+    self.pageProgress.progress=loading?(float)MAX(0.0,MIN(1.0,active.estimatedProgress)):0;
+    if(loading)[self.webContainer bringSubviewToFront:self.pageProgress];
+    if(self.tabOverview)for(WKWebView *tab in self.tabs){
+        UIProgressView *bar=[self.cardProgress objectForKey:tab];
+        bar.hidden=!tab.loading;bar.progress=tab.loading?(float)MAX(0.0,MIN(1.0,tab.estimatedProgress)):0;
+        UILabel *placeholder=[self.cardPlaceholder objectForKey:tab];
+        if(placeholder)placeholder.text=tab.loading?[self label:@"Đang tải…" en:@"Loading…"]:
+          [self.deferredURLs objectForKey:tab]?[self label:@"Chưa mở" en:@"Not opened"]:
+          [self.failedPageURLs objectForKey:tab]?[self label:@"Không tải được trang" en:@"Page load failed"]:
+          [self label:@"Chưa có ảnh xem trước" en:@"No preview yet"];
+    }
+}
 - (void)capturePreview:(WKWebView *)tab {
-    if(self.closed||self.foregroundInactive||!tab||tab.hidden||tab.loading||!tab.URL)return;
-    NSURL *url=tab.URL;
+    if(self.closed||self.foregroundInactive||!self.regionVisible||!tab||tab.hidden||tab.loading||!tab.URL||CGRectIsEmpty(tab.bounds))return;
+    NSURL *url=tab.URL;NSObject *request=[NSObject new];[self.previewRequests setObject:request forKey:tab];
     WKSnapshotConfiguration *config=[WKSnapshotConfiguration new];config.snapshotWidth=@240;
     __weak typeof(self) weakSelf=self;
     [tab takeSnapshotWithConfiguration:config completionHandler:^(UIImage *image,NSError *error){
         TDPrivateBrowser *owner=weakSelf;
         if(!owner||owner.closed||owner.foregroundInactive||error||!image||
-           ![owner.tabs containsObject:tab]||![tab.URL isEqual:url])return;
+           ![owner.tabs containsObject:tab]||tab.loading||![tab.URL isEqual:url]||[owner.previewRequests objectForKey:tab]!=request)return;
         [owner.tabPreviews setObject:image forKey:tab];
         if(owner.tabOverview)[owner rebuildTabOverview];
     }];
 }
 - (void)hideTabOverview {
-    [self.tabOverview removeFromSuperview];self.tabOverview=nil;
+    [self.tabOverview removeFromSuperview];self.tabOverview=nil;[self.cardProgress removeAllObjects];[self.cardPlaceholder removeAllObjects];[self refreshPageProgress];
 }
 - (void)showTabOverview {
     if(self.closed||self.foregroundInactive||self.clearingBrowserData)return;
@@ -928,6 +974,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 }
 - (void)rebuildTabOverview {
     if(!self.tabOverview)return;
+    [self.cardProgress removeAllObjects];[self.cardPlaceholder removeAllObjects];
     // FIX: A snapshot arriving while the overview is open must not scroll the grid back to the top.
     CGFloat previousOffset=0;
     for(UIView *view in [self.tabOverview.subviews copy]){
@@ -965,15 +1012,30 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
             WKWebView *tab=self.tabs[j];
             UIStackView *card=[UIStackView new];card.axis=UILayoutConstraintAxisVertical;card.spacing=4;
             card.backgroundColor=UIColor.secondarySystemBackgroundColor;card.layer.cornerRadius=12;card.clipsToBounds=YES;
-            UIButton *preview=[UIButton buttonWithType:UIButtonTypeSystem];
+            UIView *preview=[[UIView alloc] initWithFrame:CGRectZero];
+            preview.backgroundColor=UIColor.tertiarySystemBackgroundColor;preview.clipsToBounds=YES;
+            [preview.heightAnchor constraintEqualToAnchor:preview.widthAnchor multiplier:1.15].active=YES;
             UIImage *image=[self.tabPreviews objectForKey:tab];
-            [preview setImage:image?[image imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal]:[UIImage systemImageNamed:@"globe"] forState:UIControlStateNormal];
-            preview.imageView.contentMode=UIViewContentModeScaleAspectFit;preview.clipsToBounds=YES;
-            [preview.heightAnchor constraintEqualToConstant:150].active=YES;
-            preview.accessibilityLabel=tab.title?:tab.URL.host?:[self.deferredURLs objectForKey:tab].host?:[self label:@"Tab mới" en:@"New tab"];
-            [preview addAction:[UIAction actionWithHandler:^(UIAction *action){
+            if(image){
+                UIImageView *thumb=[[UIImageView alloc] initWithImage:image];thumb.contentMode=UIViewContentModeScaleAspectFill;thumb.clipsToBounds=YES;
+                thumb.translatesAutoresizingMaskIntoConstraints=NO;[preview addSubview:thumb];
+                [NSLayoutConstraint activateConstraints:@[[thumb.leadingAnchor constraintEqualToAnchor:preview.leadingAnchor],[thumb.trailingAnchor constraintEqualToAnchor:preview.trailingAnchor],[thumb.topAnchor constraintEqualToAnchor:preview.topAnchor],[thumb.bottomAnchor constraintEqualToAnchor:preview.bottomAnchor]]];
+            }else{
+                UILabel *placeholder=[UILabel new];placeholder.font=[UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];placeholder.textColor=UIColor.secondaryLabelColor;placeholder.textAlignment=NSTextAlignmentCenter;placeholder.numberOfLines=2;
+                placeholder.translatesAutoresizingMaskIntoConstraints=NO;[preview addSubview:placeholder];
+                [NSLayoutConstraint activateConstraints:@[[placeholder.centerYAnchor constraintEqualToAnchor:preview.centerYAnchor],[placeholder.leadingAnchor constraintEqualToAnchor:preview.leadingAnchor constant:8],[placeholder.trailingAnchor constraintEqualToAnchor:preview.trailingAnchor constant:-8]]];
+                [self.cardPlaceholder setObject:placeholder forKey:tab];
+            }
+            UIButton *open=[UIButton buttonWithType:UIButtonTypeSystem];open.translatesAutoresizingMaskIntoConstraints=NO;
+            open.accessibilityLabel=tab.title?:tab.URL.host?:[self.deferredURLs objectForKey:tab].host?:[self label:@"Tab mới" en:@"New tab"];
+            [open addAction:[UIAction actionWithHandler:^(UIAction *action){
                 TDPrivateBrowser *owner=weakSelf;if([owner.tabs containsObject:tab])[owner showTab:tab];
             }] forControlEvents:UIControlEventTouchUpInside];
+            [preview addSubview:open];
+            [NSLayoutConstraint activateConstraints:@[[open.leadingAnchor constraintEqualToAnchor:preview.leadingAnchor],[open.trailingAnchor constraintEqualToAnchor:preview.trailingAnchor],[open.topAnchor constraintEqualToAnchor:preview.topAnchor],[open.bottomAnchor constraintEqualToAnchor:preview.bottomAnchor]]];
+            UIProgressView *bar=[[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleBar];bar.progressTintColor=self.view.tintColor;bar.trackTintColor=UIColor.separatorColor;bar.userInteractionEnabled=NO;bar.translatesAutoresizingMaskIntoConstraints=NO;bar.hidden=YES;
+            [preview addSubview:bar];[NSLayoutConstraint activateConstraints:@[[bar.leadingAnchor constraintEqualToAnchor:preview.leadingAnchor],[bar.trailingAnchor constraintEqualToAnchor:preview.trailingAnchor],[bar.bottomAnchor constraintEqualToAnchor:preview.bottomAnchor],[bar.heightAnchor constraintEqualToConstant:2]]];
+            [self.cardProgress setObject:bar forKey:tab];
             UILabel *label=[UILabel new];label.text=tab.title.length?tab.title:(tab.URL.host?:[self.deferredURLs objectForKey:tab].host?:[self label:@"Tab mới" en:@"New tab"]);
             label.font=[UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];label.lineBreakMode=NSLineBreakByTruncatingTail;
             [label setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
@@ -983,7 +1045,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
             [close addAction:[UIAction actionWithHandler:^(UIAction *action){[weakSelf closeSpecificTab:tab];}] forControlEvents:UIControlEventTouchUpInside];
             UIStackView *footer=[[UIStackView alloc] initWithArrangedSubviews:@[label,close]];
             footer.alignment=UIStackViewAlignmentCenter;footer.layoutMargins=UIEdgeInsetsMake(0,8,0,0);footer.layoutMarginsRelativeArrangement=YES;
-            [card addArrangedSubview:preview];[card addArrangedSubview:footer];
+            [card addArrangedSubview:footer];[card addArrangedSubview:preview];
             if(tab==self.web){card.layer.borderWidth=2;card.layer.borderColor=self.view.tintColor.CGColor;}
             [row addArrangedSubview:card];
         }
@@ -993,6 +1055,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self.tabOverview layoutIfNeeded];
     CGFloat maximumOffset=MAX(0,scroll.contentSize.height-scroll.bounds.size.height);
     scroll.contentOffset=CGPointMake(0,MIN(MAX(0,previousOffset),maximumOffset));
+    [self refreshPageProgress];
 }
 - (void)refreshStatus {
     if(self.running||self.paused){
@@ -1077,7 +1140,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     for(WKWebView *view in self.tabs)view.hidden=view!=tab;
     NSURL *deferred=[self.deferredURLs objectForKey:tab];
     self.address.text=(deferred?:tab.URL?:promotedURL).absoluteString?:@"";
-    [self refreshTabs];[self refreshStatus];
+    [self refreshTabs];[self refreshStatus];[self refreshPageProgress];
     if(deferred){[self.deferredURLs removeObjectForKey:tab];[tab loadRequest:[NSURLRequest requestWithURL:deferred]];}
     [self saveTabSession];[self scheduleSavedHomePreload];
 }
@@ -1133,7 +1196,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     if(wasActive){[self cancelURLImport];[self cancelFileImport];}
     if(tab==self.preloadingTab){self.preloadingTab=nil;self.preloadingURL=nil;}
     [tab stopLoading];tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab removeFromSuperview];
-    [self.tabPreviews removeObjectForKey:tab];
+    [self.tabPreviews removeObjectForKey:tab];[self.previewRequests removeObjectForKey:tab];
     [self.failedPageURLs removeObjectForKey:tab];
     [self.pendingGetURLs removeObjectForKey:tab];
     [self.restorableURLs removeObjectForKey:tab];[self.deferredURLs removeObjectForKey:tab];
@@ -2810,7 +2873,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     (void)notification;
     if(self.closed)return;
     [self saveTabSession];
-    self.foregroundInactive=YES;
+    self.foregroundInactive=YES;[self stopPageProgress];
     [self cancelURLImport];
     if(self.fileReadInFlight)[self cancelFileImport];
     [self cancelSavedHomePreload];
@@ -2834,7 +2897,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 - (void)applicationBecameActive:(NSNotification *)notification {
     (void)notification;
     if(self.closed)return;
-    self.foregroundInactive=NO;
+    self.foregroundInactive=NO;[self startPageProgress];[self refreshPageProgress];
     if(!self.clearingBrowserData&&!self.tabs.count)[self attachTabWithConfiguration:[self newTabConfiguration]];
     [self.privacyCover removeFromSuperview];self.privacyCover=nil;
     [self completeFileImport];
@@ -2858,11 +2921,11 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     [self cancelSavedHomePreload];
     [self cancelURLImport];
     [self pauseTabSync];[self.tabSync reset];
-    self.closed=YES;self.autoScriptQueue=nil;[self cancelPageDialog];self.scriptInFlight=NO;self.scriptRunToken++;[self stopRecipe];
+    self.closed=YES;[self stopPageProgress];self.autoScriptQueue=nil;[self cancelPageDialog];self.scriptInFlight=NO;self.scriptRunToken++;[self stopRecipe];
     self.toolsPopup=nil;[self cancelFileImport];
     [self removeExtension];self.scriptID=nil;self.scriptSource=nil;self.scriptOrigin=nil;self.scriptName=nil;[self.scriptLogs removeAllObjects];
     for(WKWebView *tab in self.tabs){[tab stopLoading];tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab removeFromSuperview];}
-    [self hideTabOverview];[self.tabPreviews removeAllObjects];
+    [self hideTabOverview];[self.tabPreviews removeAllObjects];[self.previewRequests removeAllObjects];
     [self.tabs removeAllObjects];self.web=nil;self.dataStore=nil;self.processPool=nil;self.extensionController=nil;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     if(currentBrowser==self)currentBrowser=nil;
@@ -3168,7 +3231,8 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     decisionHandler(allowed?WKNavigationActionPolicyAllow:WKNavigationActionPolicyCancel);
 }
 - (void)webView:(WKWebView *)web didStartProvisionalNavigation:(WKNavigation *)nav {
-    [self.tabPreviews removeObjectForKey:web];
+    [self.tabPreviews removeObjectForKey:web];[self.previewRequests removeObjectForKey:web];
+    if(self.tabOverview)[self rebuildTabOverview];[self refreshPageProgress];
     if(web==self.web){[self cancelURLImport];[self cancelFileImport];self.documentEpoch++;self.autoScriptQueue=nil;[self.tabSync invalidateControlCapture];}
     // A replaced document cannot own a live script result. Invalidate only that tab.
     if(web==self.executingScriptWeb){self.scriptRunToken++;self.scriptInFlight=NO;self.executingScriptWeb=nil;self.autoScriptQueue=nil;}
@@ -3191,8 +3255,11 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     [self refreshTabs];[self refreshStatus];
     if([self.suppressAutomaticOnce containsObject:web])[self.suppressAutomaticOnce removeObject:web];
     else if(web==self.web)[self queueAutomaticScriptsForWeb:web];
-    // Capture previews only on tab switching or opening the overview, not on every navigation.
-    [self scheduleSavedHomePreload];
+    // Capture a real thumbnail after the visible document finishes rendering.
+    if(web==self.web){__weak typeof(self) weakSelf=self;NSURL *finishedURL=web.URL;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,250*NSEC_PER_MSEC),dispatch_get_main_queue(),^{TDPrivateBrowser *o=weakSelf;if(o.web==web&&[web.URL isEqual:finishedURL]&&!web.loading)[o capturePreview:web];});
+    }
+    [self refreshPageProgress];[self scheduleSavedHomePreload];
 }
 - (void)webView:(WKWebView *)web didFailProvisionalNavigation:(WKNavigation *)nav withError:(NSError *)error {
     if(web==self.preloadingTab){
@@ -3220,7 +3287,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
         if(retry)[self.deferredURLs setObject:retry forKey:web];[self refreshTabs];
     }
     if(web==self.web){[self cancelURLImport];[self cancelFileImport];[self cancelPageDialog];[self pauseTabSync];self.documentEpoch++;self.autoScriptQueue=nil;}
-    [self.suppressAutomaticOnce removeObject:web];[self.pendingGetURLs removeObjectForKey:web];[self.tabPreviews removeObjectForKey:web];
+    [self.suppressAutomaticOnce removeObject:web];[self.pendingGetURLs removeObjectForKey:web];[self.tabPreviews removeObjectForKey:web];[self.previewRequests removeObjectForKey:web];
     [self.pausedRecipes removeObjectForKey:web];
     if(web==self.executingScriptWeb){self.scriptRunToken++;self.scriptInFlight=NO;self.executingScriptWeb=nil;self.autoScriptQueue=nil;}
     if(web==self.recipeWeb)[self finish:[self label:@"Trang đã dừng; hãy tải lại" en:@"Page stopped; reload to continue"]];
