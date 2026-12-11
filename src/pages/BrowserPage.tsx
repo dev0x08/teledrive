@@ -70,8 +70,8 @@ export default function BrowserPage(){
  },[account,session,locked,supported,vi,browserCovered,retry]);
  if(locked)return null;
  if(!supported)return <section className="td-page text-sm">{l("Trình duyệt native hiện chỉ hỗ trợ iPhone/iPad.","The native browser currently supports iPhone/iPad only.")}</section>;
- return <section className="flex h-full min-h-0 w-full flex-col px-2 pb-1">
-  <div ref={slot} className="relative min-h-0 flex-1 overflow-hidden rounded-lg bg-background">
+ return <section className="flex h-full min-h-0 min-w-0 w-full flex-col">
+  <div ref={slot} className="relative min-h-0 min-w-0 w-full flex-1 overflow-hidden bg-background">
    {failed&&<div className="p-3 text-sm text-muted-foreground">{l("Không mở được trình duyệt.","Browser unavailable.")}{" "}<Button size="sm" variant="outline" onClick={()=>setRetry(n=>n+1)}>{l("Thử lại","Retry")}</Button></div>}
   </div>
  </section>;
