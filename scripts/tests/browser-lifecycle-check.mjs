@@ -65,9 +65,25 @@ test('URL import uses shared validators and cancels stale downloads', () => {
   assert.ok(native.includes('showURLImport:@"script"'));
   assert.ok(native.includes('showURLImport:@"extension"'));
   assert.ok(native.includes('[owner importExtensionData:data origin:origin]'));
-  assert.ok(native.includes('[self saveImportedScript:data name:url.lastPathComponent'));
+  assert.ok(native.includes('[self saveImportedScript:TDReadSmallFile(readURL,262144) name:url.lastPathComponent'));
   assert.ok(native.includes('owner.web!=tab||owner.documentEpoch!=epoch'));
-  assert.ok(native.includes('if(web==self.web){[self cancelURLImport];self.documentEpoch++'));
+  assert.ok(native.includes('if(web==self.web){[self cancelURLImport];[self cancelFileImport];self.documentEpoch++'));
   assert.ok(native.includes('self.foregroundInactive=YES;\n    [self cancelURLImport]'));
   assert.ok(native.includes('[trim hasPrefix:@"<"]'));
+});
+
+test('Files import uses copied files and separate folder picker', () => {
+  assert.ok(native.includes('folder?@[UTTypeFolder]:@[UTTypeData]'));
+  assert.ok(native.includes('initForOpeningContentTypes:types asCopy:!folder'));
+  assert.ok(native.includes('coordinateReadingItemAtURL:url'));
+  assert.ok(native.includes('Hãy chọn tệp .js hoặc .user.js.'));
+  assert.ok(native.includes('Hãy chọn tệp .zip hoặc .crx.'));
+});
+test('Files callback retains selection until dismissal and foreground activation', () => {
+  assert.ok(native.includes('self.pendingImportURL=url;self.pendingImportReady=NO'));
+  assert.ok(native.includes('!self.pendingImportURL||!self.pendingImportReady||self.foregroundInactive'));
+  assert.ok(native.includes('o.pendingImportReady=YES;[o completeFileImport]'));
+  assert.ok(native.includes('[self completeFileImport];\n    // WebKit may suspend'));
+  assert.ok(native.includes('if(self.pendingImportScope)[self.pendingImportURL stopAccessingSecurityScopedResource]'));
+  assert.ok(native.includes('!tab||self.web!=tab||![origin isEqualToString:TDOrigin(tab.URL)]'));
 });
