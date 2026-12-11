@@ -64,3 +64,26 @@ test("GM_addStyle appends a style element and respects grants",async()=>{
     assert.equal(createBrowserRuntime({}, {}, [], null).legacy.GM_addStyle,undefined);
   }finally{if(old===undefined)delete globalThis.document;else globalThis.document=old;}
 });
+
+test("cooperative checkpoint blocks until resumed and rejects after finish", async()=>{
+  const r=createBrowserRuntime({}, {}, [], null);
+  assert.equal(r.control.setPaused(true),true);
+  let advanced=false;
+  const p=r.TD.checkpoint().then(()=>{advanced=true;});
+  await Promise.resolve();
+  assert.equal(advanced,false);
+  assert.equal(r.control.setPaused(false),true);
+  await p;assert.equal(advanced,true);
+  r.finish();
+  await assert.rejects(r.TD.checkpoint(),/Execution ended/);
+  assert.equal(r.control.setPaused(true),false);
+});
+test("extension local keys and byte counts are bounded to stored entries",async()=>{
+  const r=createBrowserRuntime({a:4,b:"hello"}, {}, [], {name:"Demo"});
+  assert.deepEqual(await r.chrome.storage.local.getKeys(),["a","b"]);
+  assert.equal(await r.chrome.storage.local.getBytesInUse("a"),2);
+  assert.equal(await r.chrome.storage.local.getBytesInUse(["missing"]),0);
+  assert.equal(await r.chrome.storage.local.getBytesInUse(null),10);
+  assert.equal(await new Promise(resolve=>r.chrome.storage.local.getKeys(resolve)).then(x=>x.length),2);
+  assert.equal(r.chrome.tabs,undefined);
+});
