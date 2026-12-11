@@ -8,6 +8,9 @@
 #import "browser_gm_generated.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <Availability.h>
+// Shared offline OCR implementation, also used by the app OCR utility.
+extern char *teledrive_recognize_image_text(const char *image);
+extern void teledrive_free_ocr_text(char *text);
 
 static NSURL *TDHTTPS(NSString *raw) {
     NSURLComponents *parts=[NSURLComponents componentsWithString:raw];
@@ -106,6 +109,9 @@ static BOOL TDValidRecipe(id steps) {
             double n=[value doubleValue];if(!isfinite(n)||floor(n)!=n)return NO;
             if(wait){if(n<1||n>120)return NO;total+=(NSUInteger)n;}
             else if(n==0||n< -4000||n>4000)return NO;
+        }else if([kind isEqual:@"ocr"]){
+            // OCR is a terminal, manually supplied document review, never an automation input.
+            if(![step[@"source"] isEqual:@"document"]||step!=[steps lastObject])return NO;
         }else if([kind isEqual:@"click"]){
             id selector=step[@"selector"];
             if(![selector isKindOfClass:NSString.class]||![selector stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length||
@@ -424,6 +430,74 @@ static UIViewController *TDPresenter(void) {
         else if(attempt<5)dispatch_after(dispatch_time(DISPATCH_TIME_NOW,400*NSEC_PER_MSEC),dispatch_get_main_queue(),^{[weakSelf checkCSS:attempt+1 generation:generation];});
         else{[o record:@"3D · CSS apply" status:error?@"FAIL":@"SKIP" detail:error.localizedDescription?:[o tr:@"Chưa xác nhận CSS trên HTML nội bộ; cần kiểm tra website HTTPS thật." en:@"CSS not confirmed on synthetic HTML; verify on a real HTTPS site."]];[o finishTest];}
     }];
+}
+@end
+
+// Separate review UI: no browsing context, script bridge, network or recipe callbacks.
+@interface TDAutoOCRReview : UIViewController <UIDocumentPickerDelegate>
+@property(nonatomic,assign) BOOL vi;
+@property(nonatomic,assign) BOOL busy;
+@property(nonatomic,assign) NSUInteger revision;
+@property(nonatomic,strong) UITextView *output;
+@property(nonatomic,strong) UILabel *message;
+@property(nonatomic,strong) UIButton *choose;
+@end
+@implementation TDAutoOCRReview
+- (NSString *)tr:(NSString *)vi en:(NSString *)en {return self.vi?vi:en;}
+- (void)viewDidLoad {
+    [super viewDidLoad];self.title=[self tr:@"OCR ảnh tài liệu" en:@"Document image OCR"];self.view.backgroundColor=UIColor.systemBackgroundColor;
+    self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(closeReview)];
+    self.choose=[UIButton buttonWithType:UIButtonTypeSystem];
+    [self.choose setTitle:[self tr:@"Chọn ảnh từ Files" en:@"Choose image from Files"] forState:UIControlStateNormal];
+    [self.choose addTarget:self action:@selector(pickImage) forControlEvents:UIControlEventTouchUpInside];
+    [self.choose.heightAnchor constraintEqualToConstant:48].active=YES;
+    self.message=[UILabel new];self.message.numberOfLines=0;self.message.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];self.message.textColor=UIColor.secondaryLabelColor;
+    self.message.text=[self tr:@"Chọn ảnh tài liệu thông thường. Nhận diện ngay trên thiết bị; không dùng cho CAPTCHA hoặc mã xác minh." en:@"Choose an ordinary document image. Recognition is on-device; not for CAPTCHA or verification codes."];
+    self.output=[UITextView new];self.output.editable=NO;self.output.selectable=NO;self.output.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];self.output.backgroundColor=UIColor.secondarySystemBackgroundColor;self.output.layer.cornerRadius=12;
+    UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[self.choose,self.message,self.output]];
+    stack.axis=UILayoutConstraintAxisVertical;stack.spacing=12;stack.translatesAutoresizingMaskIntoConstraints=NO;
+    [self.view addSubview:stack];UILayoutGuide *safe=self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[[stack.topAnchor constraintEqualToAnchor:safe.topAnchor constant:12],[stack.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-12],[stack.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],[stack.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16]]];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(backgrounded:) name:UIApplicationDidEnterBackgroundNotification object:nil];
+}
+- (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
+- (void)backgrounded:(NSNotification *)note {(void)note;self.revision++;self.busy=NO;self.choose.enabled=YES;self.output.text=@"";self.message.text=[self tr:@"Đã hủy nhận diện khi ứng dụng xuống nền." en:@"Recognition canceled in background."];}
+- (void)closeReview {self.revision++;self.output.text=@"";[self.navigationController dismissViewControllerAnimated:YES completion:nil];}
+- (void)pickImage {
+    if(self.busy||self.presentedViewController)return;
+    self.output.text=@"";
+    UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeImage] asCopy:YES];
+    picker.delegate=self;picker.allowsMultipleSelection=NO;[self presentViewController:picker animated:YES completion:nil];
+}
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {(void)controller;}
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    (void)controller;NSURL *url=urls.firstObject;if(!url.isFileURL||self.busy)return;
+    self.busy=YES;self.choose.enabled=NO;self.message.text=[self tr:@"Đang nhận diện…" en:@"Recognizing…"];NSUInteger token=++self.revision;
+    BOOL scoped=[url startAccessingSecurityScopedResource];__weak typeof(self) weakSelf=self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        @autoreleasepool {
+            __block NSString *result=nil;
+            NSFileCoordinator *coordinator=[[NSFileCoordinator alloc] initWithFilePresenter:nil];
+            [coordinator coordinateReadingItemAtURL:url options:0 error:NULL byAccessor:^(NSURL *readURL){
+                NSNumber *size=nil,*regular=nil,*link=nil;
+                if(![readURL getResourceValue:&size forKey:NSURLFileSizeKey error:NULL]||size.unsignedLongLongValue>8*1024*1024||
+                   ![readURL getResourceValue:&regular forKey:NSURLIsRegularFileKey error:NULL]||!regular.boolValue||
+                   ![readURL getResourceValue:&link forKey:NSURLIsSymbolicLinkKey error:NULL]||link.boolValue)return;
+                NSFileHandle *handle=[NSFileHandle fileHandleForReadingFromURL:readURL error:NULL];if(!handle)return;
+                NSData *data=[handle readDataUpToLength:8*1024*1024+1 error:NULL];[handle closeFile];
+                if(!data.length||data.length>8*1024*1024)return;
+                NSString *encoded=[data base64EncodedStringWithOptions:0];
+                char *recognized=teledrive_recognize_image_text(encoded.UTF8String);
+                if(recognized){result=[NSString stringWithUTF8String:recognized];teledrive_free_ocr_text(recognized);}
+            }];
+            if(scoped)[url stopAccessingSecurityScopedResource];
+            dispatch_async(dispatch_get_main_queue(),^{
+                TDAutoOCRReview *o=weakSelf;if(!o||o.revision!=token||!o.viewIfLoaded.window||UIApplication.sharedApplication.applicationState==UIApplicationStateBackground)return;
+                o.busy=NO;o.choose.enabled=YES;o.output.text=result?:@"";
+                o.message.text=result.length?[o tr:@"Nhận diện hoàn tất. Kết quả chỉ để xem." en:@"Recognition complete. Review only."]:result?[o tr:@"Không tìm thấy văn bản." en:@"No text found."]:[o tr:@"Không đọc được ảnh hoặc ảnh vượt giới hạn 8 MB." en:@"Could not read image or image exceeds 8 MB."];
+            });
+        }
+    });
 }
 @end
 
@@ -1413,11 +1487,11 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
           @{@"title":origin,@"detail":tabOnly?[o label:@"Chỉ áp dụng thay đổi cho tab này" en:@"Changes apply only to this tab"]:[o label:@"Chỉnh sửa trong thư viện" en:@"Editing library recipe"],@"disabled":@YES}]];
         for(NSUInteger i=0;i<steps.count;i++){
             NSDictionary *step=steps[i];NSString *kind=step[@"kind"];
-            NSString *title=[kind isEqual:@"wait"]?[o label:@"Chờ" en:@"Wait"]:[kind isEqual:@"scroll"]?[o label:@"Cuộn" en:@"Scroll"]:@"Click";
-            NSString *detail=[kind isEqual:@"wait"]?[NSString stringWithFormat:@"%@ s",step[@"seconds"]]:[kind isEqual:@"scroll"]?[NSString stringWithFormat:@"%@ px",step[@"pixels"]]:step[@"selector"];
+            NSString *title=[kind isEqual:@"wait"]?[o label:@"Chờ" en:@"Wait"]:[kind isEqual:@"scroll"]?[o label:@"Cuộn" en:@"Scroll"]:[kind isEqual:@"ocr"]?[o label:@"OCR ảnh tài liệu" en:@"Document OCR"]:@"Click";
+            NSString *detail=[kind isEqual:@"wait"]?[NSString stringWithFormat:@"%@ s",step[@"seconds"]]:[kind isEqual:@"scroll"]?[NSString stringWithFormat:@"%@ px",step[@"pixels"]]:[kind isEqual:@"ocr"]?[o label:@"Chọn ảnh, nhận diện và xem kết quả" en:@"Choose image and review result"]:step[@"selector"];
             [rows addObject:@{@"title":[NSString stringWithFormat:@"%lu. %@",(unsigned long)i+1,title],@"detail":detail}];
         }
-        [rows addObjectsFromArray:@[@{@"title":[o label:@"+ Chờ" en:@"+ Wait"],@"disabled":@(steps.count>=20)},@{@"title":[o label:@"+ Cuộn" en:@"+ Scroll"],@"disabled":@(steps.count>=20)},@{@"title":@"+ Click",@"disabled":@(steps.count>=20)},@{@"title":[o label:@"Lưu kịch bản" en:@"Save recipe"]}]];
+        [rows addObjectsFromArray:@[@{@"title":[o label:@"+ Chờ" en:@"+ Wait"],@"disabled":@(steps.count>=20)},@{@"title":[o label:@"+ Cuộn" en:@"+ Scroll"],@"disabled":@(steps.count>=20)},@{@"title":@"+ Click",@"disabled":@(steps.count>=20)},@{@"title":[o label:@"+ OCR ảnh tài liệu" en:@"+ Document OCR"],@"disabled":@(steps.count>=20||[steps.lastObject[@"kind"] isEqual:@"ocr"])},@{@"title":[o label:@"Lưu kịch bản" en:@"Save recipe"]}]];
         page.rows=rows;[page.tableView reloadData];
     };
     editor.onSelect=^(NSUInteger index){
@@ -1430,13 +1504,13 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
             [alert addAction:[UIAlertAction actionWithTitle:[o label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];[page presentViewController:alert animated:YES completion:nil];return;
         }
         if(index>=2&&index<steps.count+2){[o editRecipeStep:steps index:index-2 kind:steps[index-2][@"kind"] list:page refresh:refresh];return;}
-        if(index>=steps.count+2&&index<steps.count+5){if(steps.count<20)[o editRecipeStep:steps index:NSNotFound kind:@[@"wait",@"scroll",@"click"][index-steps.count-2] list:page refresh:refresh];return;}
-        if(index!=steps.count+5)return;
+        if(index>=steps.count+2&&index<steps.count+6){if(steps.count<20)[o editRecipeStep:steps index:NSNotFound kind:@[@"wait",@"scroll",@"click",@"ocr"][index-steps.count-2] list:page refresh:refresh];return;}
+        if(index!=steps.count+6)return;
         if(o.clearingBrowserData||o.scriptInFlight)return;
         if(tabOnly&&(!tab||o.web!=tab||![origin isEqual:TDOrigin(tab.URL)]||
             (record&&![[o.tabRecipes objectForKey:tab] isEqual:record[@"id"]])))return;
         if(!TDValidRecipe(steps)||!name.length||name.length>80){
-            UIAlertController *error=[UIAlertController alertControllerWithTitle:[o label:@"Kịch bản không hợp lệ" en:@"Invalid recipe"] message:[o label:@"1–20 bước; tổng thời gian chờ tối đa 600 giây." en:@"1–20 steps; total wait at most 600 seconds."] preferredStyle:UIAlertControllerStyleAlert];
+            UIAlertController *error=[UIAlertController alertControllerWithTitle:[o label:@"Kịch bản không hợp lệ" en:@"Invalid recipe"] message:[o label:@"1–20 bước; tổng thời gian chờ tối đa 600 giây; OCR phải là bước cuối." en:@"1–20 steps; total wait at most 600 seconds; OCR must be the final step."] preferredStyle:UIAlertControllerStyleAlert];
             [error addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];[page presentViewController:error animated:YES completion:nil];return;
         }
         NSUInteger i=record?[o.recipeLibrary indexOfObject:record]:NSNotFound;
@@ -1472,6 +1546,12 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 }
 - (void)editRecipeStep:(NSMutableArray *)steps index:(NSUInteger)index kind:(NSString *)kind list:(TDBrowserList *)list refresh:(void (^)(void))refresh {
     BOOL existing=index!=NSNotFound&&index<steps.count;BOOL wait=[kind isEqual:@"wait"],scroll=[kind isEqual:@"scroll"];
+    if([kind isEqual:@"ocr"]){
+        if(!existing){if(steps.count<20&&![steps.lastObject[@"kind"] isEqual:@"ocr"]){[steps addObject:@{@"kind":@"ocr",@"source":@"document"}];refresh();}return;}
+        UIAlertController *menu=[UIAlertController alertControllerWithTitle:[self label:@"OCR ảnh tài liệu" en:@"Document OCR"] message:[self label:@"Bước cuối: chọn ảnh và nhận diện chữ để xem." en:@"Final step: choose an image and review recognized text."] preferredStyle:UIAlertControllerStyleAlert];
+        [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Xóa bước" en:@"Delete step"] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){(void)a;[steps removeObjectAtIndex:index];refresh();}]];
+        [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Đóng" en:@"Close"] style:UIAlertActionStyleCancel handler:nil]];[list presentViewController:menu animated:YES completion:nil];return;
+    }
     NSString *key=wait?@"seconds":scroll?@"pixels":@"selector";
     NSString *title=wait?[self label:@"Chờ (1–120 giây)" en:@"Wait (1–120 seconds)"]:scroll?[self label:@"Cuộn (-4000…4000 px)" en:@"Scroll (-4000…4000 px)"]:[self label:@"CSS selector (xác nhận từng click)" en:@"CSS selector (confirm each click)"];
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:title message:nil preferredStyle:UIAlertControllerStyleAlert];
@@ -1481,11 +1561,11 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
         (void)a;NSString *text=[weakAlert.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];id value=text;
         if(wait||scroll){NSScanner *scanner=[NSScanner scannerWithString:text?:@""];NSInteger n=0;if(![scanner scanInteger:&n]||!scanner.isAtEnd)return;value=@(n);}
         NSDictionary *step=@{@"kind":kind,key:value?:@""};if(!TDValidRecipe(@[step]))return;
-        if(existing)steps[index]=step;else if(steps.count<20)[steps addObject:step];refresh();
+        if(existing)steps[index]=step;else if(steps.count<20){if([steps.lastObject[@"kind"] isEqual:@"ocr"])[steps insertObject:step atIndex:steps.count-1];else [steps addObject:step];}refresh();
     }]];
     if(existing){
         if(index>0)[alert addAction:[UIAlertAction actionWithTitle:[self label:@"Di chuyển lên" en:@"Move up"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){(void)a;[steps exchangeObjectAtIndex:index withObjectAtIndex:index-1];refresh();}]];
-        if(index+1<steps.count)[alert addAction:[UIAlertAction actionWithTitle:[self label:@"Di chuyển xuống" en:@"Move down"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){(void)a;[steps exchangeObjectAtIndex:index withObjectAtIndex:index+1];refresh();}]];
+        if(index+1<steps.count&&![steps[index+1][@"kind"] isEqual:@"ocr"])[alert addAction:[UIAlertAction actionWithTitle:[self label:@"Di chuyển xuống" en:@"Move down"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){(void)a;[steps exchangeObjectAtIndex:index withObjectAtIndex:index+1];refresh();}]];
         [alert addAction:[UIAlertAction actionWithTitle:[self label:@"Xóa bước" en:@"Delete step"] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){(void)a;[steps removeObjectAtIndex:index];refresh();}]];
     }
     [alert addAction:[UIAlertAction actionWithTitle:[self label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
@@ -3189,6 +3269,13 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
                 if(error){[self finish:[self label:@"Không cuộn được" en:@"Scroll failed"]];return;}
                 [self advance:token];
             }];
+    }else if([step[@"kind"] isEqual:@"ocr"]){
+        // End the recipe before showing OCR; no recognized text can feed later actions.
+        if(self.stepIndex!=self.steps.count||[self activeBrowserModal]){[self stopRecipe];return;}
+        [self finish:[self label:@"OCR ảnh tài liệu · chọn ảnh để nhận diện" en:@"Document OCR · choose image"]];
+        TDAutoOCRReview *review=[TDAutoOCRReview new];review.vi=self.vi;
+        UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:review];nav.modalPresentationStyle=UIModalPresentationFormSheet;
+        [self presentBrowserModal:nav];
     }else if([step[@"kind"] isEqual:@"click"]){
         // Explicit approval for each click: no unattended verification or ad interactions.
         NSString *selector=step[@"selector"];
