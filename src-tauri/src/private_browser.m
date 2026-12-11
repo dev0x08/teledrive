@@ -221,6 +221,11 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,strong) NSURL *tabSessionURL;
 @property(nonatomic,strong) NSMapTable<WKWebView *,NSURL *> *restorableURLs;
 @property(nonatomic,strong) NSMapTable<WKWebView *,NSURL *> *deferredURLs;
+@property(nonatomic,weak) WKWebView *preloadingTab;
+@property(nonatomic,strong) NSURL *preloadingURL;
+- (void)preloadSavedHomeTab;
+- (void)cancelSavedHomePreload;
+- (BOOL)canPreloadSavedHomeTab:(WKWebView *)tab;
 @property(nonatomic,assign) BOOL restoringTabs;
 - (void)restoreTabSession;
 - (void)saveTabSession;
@@ -503,6 +508,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 - (void)hideRegion {
     if(self.closed)return;
     if(self.regionVisible){
+        [self cancelSavedHomePreload];
         [self pauseTabSync];
         [self hideAddressSuggestions];
         [self saveTabSession];
@@ -616,6 +622,10 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     UIStackView *overviewHeader=[[UIStackView alloc] initWithArrangedSubviews:@[heading,self.addTabButton,done]];
     overviewHeader.alignment=UIStackViewAlignmentCenter;overviewHeader.spacing=4;
     [grid addArrangedSubview:overviewHeader];
+    UIButton *prepare=[self button:self.preloadingTab?[self label:@"Đang tải trước…" en:@"Preloading…"]:[self label:@"Tải trước tab trang chủ đã lưu" en:@"Preload saved home tab"] action:@selector(preloadSavedHomeTab)];
+    BOOL hasCandidate=NO;for(WKWebView *tab in self.tabs)if([self canPreloadSavedHomeTab:tab]){hasCandidate=YES;break;}
+    prepare.enabled=hasCandidate&&!self.preloadingTab&&!self.web.loading&&!self.tabSync.isActive&&!self.running&&!self.paused&&!self.scriptInFlight;
+    [grid addArrangedSubview:prepare];
     __weak typeof(self) weakSelf=self;
     for(NSUInteger i=0;i<self.tabs.count;i+=2){
         UIStackView *row=[UIStackView new];row.spacing=10;row.distribution=UIStackViewDistributionFillEqually;
@@ -661,10 +671,47 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
         self.status.text=self.lastTaskStatus;
     }
 }
+// Prepare one previously opened homepage on explicit request, using the actual
+// retained WebView and the standard HTTP cache. No speculative URL crawling,
+// background batches, query tokens or verification flow pre-execution.
+- (BOOL)canPreloadSavedHomeTab:(WKWebView *)tab {
+    if(!tab||tab==self.web||tab.loading||tab.URL)return NO;
+    NSURL *url=[self.deferredURLs objectForKey:tab];
+    NSURLComponents *c=url?[NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO]:nil;
+    return c&&[url isEqual:[self configuredHomeURL]]&&[c.scheme.lowercaseString isEqual:@"https"]&&c.host.length&&
+        !c.user&&!c.password&&!c.query&&!c.fragment&&(!c.path.length||[c.path isEqual:@"/"]);
+}
+- (void)preloadSavedHomeTab {
+    if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||!self.tabOverview||
+       self.preloadingTab||self.web.loading||self.tabSync.isActive||self.running||self.paused||self.scriptInFlight||
+       self.extensionContext||self.extensionLoading||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
+    if(NSProcessInfo.processInfo.lowPowerModeEnabled)return;
+    for(WKWebView *tab in self.tabs){
+        if(![self canPreloadSavedHomeTab:tab])continue;
+        NSURL *url=[self.deferredURLs objectForKey:tab];
+        self.preloadingTab=tab;self.preloadingURL=url;
+        [self.deferredURLs removeObjectForKey:tab];
+        [self.suppressAutomaticOnce addObject:tab];
+        [tab loadRequest:[NSURLRequest requestWithURL:url cachePolicy:NSURLRequestUseProtocolCachePolicy timeoutInterval:60]];
+        [self rebuildTabOverview];return;
+    }
+}
+- (void)cancelSavedHomePreload {
+    WKWebView *tab=self.preloadingTab;NSURL *url=self.preloadingURL;
+    self.preloadingTab=nil;self.preloadingURL=nil;
+    if(tab&&tab!=self.web&&[self.tabs containsObject:tab]){
+        if(url)[self.deferredURLs setObject:url forKey:tab];
+        [tab stopLoading];[self.pendingGetURLs removeObjectForKey:tab];
+        [self.suppressAutomaticOnce removeObject:tab];
+    }
+}
 - (void)showTab:(WKWebView *)tab {
     if(!tab||![self.tabs containsObject:tab])return;
     [self hideTabOverview];
     if(tab==self.web)return;
+    // Promoting an in-flight preload reuses the same request and document.
+    if(tab==self.preloadingTab){self.preloadingTab=nil;self.preloadingURL=nil;}
+    else [self cancelSavedHomePreload];
     if(self.tabSync.isActive&&tab!=self.tabSync.leader)[self pauseTabSync];
     [self.address resignFirstResponder];[self hideAddressSuggestions];
     [self cancelPageDialog];
@@ -734,6 +781,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     NSUInteger index=[self.tabs indexOfObjectIdenticalTo:tab];
     if(index==NSNotFound)return;
     BOOL wasActive=tab==self.web,overview=self.tabOverview!=nil;
+    if(tab==self.preloadingTab){self.preloadingTab=nil;self.preloadingURL=nil;}
     [tab stopLoading];tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab removeFromSuperview];
     [self.tabPreviews removeObjectForKey:tab];
     [self.failedPageURLs removeObjectForKey:tab];
@@ -1273,6 +1321,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 }
 - (void)clearWebsiteData:(BOOL)all from:(TDBrowserList *)list {
     if(self.closed||self.foregroundInactive||self.clearingBrowserData)return;
+    [self cancelSavedHomePreload];
     [self.tabSync reset];[self pauseTabSync];
     self.clearingBrowserData=YES;list.tableView.userInteractionEnabled=NO;
     list.navigationController.modalInPresentation=YES;
@@ -2113,6 +2162,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(self.closed)return;
     [self saveTabSession];
     self.foregroundInactive=YES;
+    [self cancelSavedHomePreload];
     [self pauseTabSync];
     [self.pausedRecipes removeAllObjects];
     [self.address resignFirstResponder];[self hideAddressSuggestions];
@@ -2153,6 +2203,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(self.closed)return;
     [self saveTabSession];
     [self.address resignFirstResponder];[self hideAddressSuggestions];
+    [self cancelSavedHomePreload];
     [self pauseTabSync];[self.tabSync reset];
     self.closed=YES;self.autoScriptQueue=nil;[self cancelPageDialog];self.scriptInFlight=NO;self.scriptRunToken++;[self stopRecipe];
     self.toolsPopup=nil;self.importPicker.delegate=nil;self.importPicker=nil;
@@ -2242,12 +2293,14 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 }
 - (void)navigateAddress:(NSURL *)url {
     if(!url||!self.web||self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData)return;
+    [self cancelSavedHomePreload];
     [self hideAddressSuggestions];[self hideTabOverview];
     [self cancelPageDialog];[self stopForActiveNavigation];
     [self.address resignFirstResponder];
     self.address.text=url.absoluteString;
+    // Start the visible tab first; followers never take priority over it.
+    [self.web loadRequest:[NSURLRequest requestWithURL:url cachePolicy:NSURLRequestUseProtocolCachePolicy timeoutInterval:60]];
     [self mirrorTabAction:TDTabSyncOpen URL:url];
-    [self.web loadRequest:[NSURLRequest requestWithURL:url]];
 }
 - (UIButton *)suggestionButton:(NSString *)title detail:(NSString *)detail icon:(NSString *)icon url:(NSURL *)url {
     UIButtonConfiguration *config=[UIButtonConfiguration plainButtonConfiguration];
@@ -2470,6 +2523,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(web==self.web&&!self.running&&!self.paused){self.lastTaskStatus=nil;[self refreshStatus];}
 }
 - (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)nav {
+    if(web==self.preloadingTab){self.preloadingTab=nil;self.preloadingURL=nil;}
     [self.failedPageURLs removeObjectForKey:web];
     // Only restore a successfully completed GET; never replay a POST body.
     if([self.pendingGetURLs objectForKey:web]){
@@ -2486,6 +2540,12 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     // Capture previews only on tab switching or opening the overview, not on every navigation.
 }
 - (void)webView:(WKWebView *)web didFailProvisionalNavigation:(WKNavigation *)nav withError:(NSError *)error {
+    if(web==self.preloadingTab){
+        NSURL *retry=self.preloadingURL;self.preloadingTab=nil;self.preloadingURL=nil;
+        if(retry)[self.deferredURLs setObject:retry forKey:web];
+        [self.suppressAutomaticOnce removeObject:web];[self.pendingGetURLs removeObjectForKey:web];
+        [self refreshTabs];return;
+    }
     if(error.code==NSURLErrorCancelled&&[error.domain isEqualToString:NSURLErrorDomain])return;
     NSURL *pendingGet=[self.pendingGetURLs objectForKey:web];
     if(pendingGet)[self.failedPageURLs setObject:pendingGet forKey:web];
@@ -2500,6 +2560,10 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     [self webView:web didFailProvisionalNavigation:nav withError:error];
 }
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)web {
+    if(web==self.preloadingTab){
+        NSURL *retry=self.preloadingURL;self.preloadingTab=nil;self.preloadingURL=nil;
+        if(retry)[self.deferredURLs setObject:retry forKey:web];[self refreshTabs];
+    }
     if(web==self.web){[self cancelPageDialog];[self pauseTabSync];self.documentEpoch++;self.autoScriptQueue=nil;}
     [self.suppressAutomaticOnce removeObject:web];[self.pendingGetURLs removeObjectForKey:web];[self.tabPreviews removeObjectForKey:web];
     [self.pausedRecipes removeObjectForKey:web];
