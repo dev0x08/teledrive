@@ -712,7 +712,6 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,assign) NSTimeInterval waitRemaining;
 @property(nonatomic,assign) BOOL waiting;
 @property(nonatomic,assign) BOOL paused;
-@property(nonatomic,strong) UIAlertController *toolsPopup;
 @property(nonatomic,copy) NSString *lastTaskStatus;
 @property(nonatomic,strong) NSURL *initialURL;
 @property(nonatomic,copy) NSArray<NSDictionary *> *steps;
@@ -2191,36 +2190,63 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     }];
 }
 - (void)showTools {
-    if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||[self activeBrowserModal])return;
-    UIAlertController *menu=[UIAlertController alertControllerWithTitle:[self label:@"Tiện ích mở rộng" en:@"Extensions"]
-        message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-    self.toolsPopup=menu;
-    __weak typeof(self) weakSelf=self;
-    void(^add)(NSString *,UIAlertActionStyle,BOOL,void(^)(TDPrivateBrowser *))=^(NSString *title,UIAlertActionStyle style,BOOL enabled,void(^run)(TDPrivateBrowser *)){
-        UIAlertAction *action=[UIAlertAction actionWithTitle:title style:style handler:^(UIAlertAction *a){
-            (void)a;TDPrivateBrowser *owner=weakSelf;owner.toolsPopup=nil;if(owner&&!owner.closed&&run){
-                // Action-sheet dismissal must finish before opening a second native modal.
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,400*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
-                    if(!owner.closed&&![owner activeBrowserModal])run(owner);
-                });
-            }
+    if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||!self.web||[self activeBrowserModal])return;
+    TDBrowserList *list=[[TDBrowserList alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    list.title=[self label:@"Tiện ích mở rộng" en:@"Extensions and tools"];
+    list.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:list action:@selector(done)];
+    list.view.tintColor=self.view.tintColor;
+    NSMutableArray<NSDictionary *> *rows=[NSMutableArray array];
+    NSMutableArray<NSNumber *> *lengths=[NSMutableArray array];
+    NSMutableArray<NSString *> *titles=[NSMutableArray array];
+    [titles addObject:[self label:@"Tiện ích" en:@"Add-ons"]];[lengths addObject:@1];
+    [rows addObject:@{@"title":[self label:@"Quản lý tiện ích" en:@"Manage add-ons"],@"detail":@"Userscript & Extension",@"icon":@"puzzlepiece.extension",@"iconColor":UIColor.systemBlueColor,@"packageRow":@YES,@"action":@"manage"}];
+    WKWebView *tab=self.web;NSUInteger epoch=self.documentEpoch;
+    BOOL failed=[self.pageFailures objectForKey:tab]!=nil;
+    BOOL canStart=!failed&&!self.running&&!self.paused&&!self.scriptInFlight&&!self.extensionLoading&&!tab.loading&&[self selectedRecipe]!=nil;
+    BOOL canPause=self.running&&self.waiting&&self.recipeWeb==tab;
+    BOOL canResume=!failed&&((self.paused&&self.recipeWeb==tab)||(!self.running&&!self.paused&&!self.scriptInFlight&&!tab.loading&&[self.pausedRecipes objectForKey:tab]!=nil));
+    BOOL canStop=(self.recipeWeb==tab&&(self.running||self.paused))||[self.pausedRecipes objectForKey:tab]!=nil;
+    BOOL canStopScript=self.scriptInFlight&&self.executingScriptWeb==tab;
+    NSUInteger before=rows.count;
+    if(canStart)[rows addObject:@{@"title":[self label:@"Chạy Auto" en:@"Run Auto"],@"icon":@"play.circle",@"iconColor":UIColor.systemGreenColor,@"packageRow":@YES,@"action":@"run"}];
+    if(canPause)[rows addObject:@{@"title":[self label:@"Tạm dừng" en:@"Pause"],@"icon":@"pause.circle",@"iconColor":UIColor.systemOrangeColor,@"packageRow":@YES,@"action":@"pause"}];
+    if(canResume)[rows addObject:@{@"title":[self label:@"Tiếp tục" en:@"Resume"],@"icon":@"play.circle",@"iconColor":UIColor.systemGreenColor,@"packageRow":@YES,@"action":@"resume"}];
+    if(canStop)[rows addObject:@{@"title":[self label:@"Dừng tác vụ" en:@"Stop task"],@"icon":@"stop.circle",@"iconColor":UIColor.systemRedColor,@"destructive":@YES,@"packageRow":@YES,@"action":@"stop"}];
+    if(canStopScript)[rows addObject:@{@"title":[self label:@"Dừng JavaScript" en:@"Stop JavaScript"],@"icon":@"stop.circle",@"iconColor":UIColor.systemRedColor,@"destructive":@YES,@"packageRow":@YES,@"action":@"stopScript"}];
+    if(rows.count>before){[titles addObject:[self label:@"Tác vụ" en:@"Tasks"]];[lengths addObject:@(rows.count-before)];}
+    NSString *failedAddress=[self.pageFailures objectForKey:tab][@"url"];
+    NSString *address=failedAddress.length?failedAddress:tab.URL.absoluteString;
+    if(address.length){
+        [titles addObject:[self label:@"Trang web" en:@"Web page"]];[lengths addObject:@1];
+        [rows addObject:@{@"title":[self label:@"Sao chép địa chỉ" en:@"Copy page address"],@"icon":@"doc.on.doc",@"packageRow":@YES,@"action":@"copy"}];
+    }
+    list.rows=rows;list.sectionLengths=lengths;list.sectionTitles=titles;
+    __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakList=list;__weak WKWebView *weakTab=tab;
+    list.onClose=^{[weakList.navigationController dismissViewControllerAnimated:YES completion:nil];};
+    list.onSelect=^(NSUInteger index){
+        TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;
+        if(!o||!page||o.closed||o.foregroundInactive||o.web!=weakTab||o.documentEpoch!=epoch||index>=page.rows.count)return;
+        NSString *action=page.rows[index][@"action"];
+        [page.navigationController dismissViewControllerAnimated:YES completion:^{
+            if(o.closed||o.foregroundInactive||!o.regionVisible||o.clearingBrowserData||o.web!=weakTab||o.documentEpoch!=epoch||[o activeBrowserModal])return;
+            if([action isEqual:@"manage"])[o showExtensionManager];
+            else if([action isEqual:@"run"])[o startRecipe];
+            else if([action isEqual:@"pause"]&&o.recipeWeb==weakTab)[o pauseRecipe];
+            else if([action isEqual:@"resume"])[o resumeTabRecipe];
+            else if([action isEqual:@"stop"])[o discardTabRecipe];
+            else if([action isEqual:@"stopScript"]&&o.scriptInFlight&&o.executingScriptWeb==weakTab)[o stopScriptExecution];
+            else if([action isEqual:@"copy"]&&address.length)UIPasteboard.generalPasteboard.string=address;
         }];
-        action.enabled=enabled;[menu addAction:action];
     };
-    BOOL canStart=!self.running&&!self.paused&&!self.scriptInFlight&&!self.web.loading&&[self selectedRecipe]!=nil;
-    add([self label:@"Chạy Auto" en:@"Run Auto"],UIAlertActionStyleDefault,canStart,^(TDPrivateBrowser *o){[o startRecipe];});
-    if(self.running)add([self label:@"Tạm dừng" en:@"Pause"],UIAlertActionStyleDefault,self.waiting,^(TDPrivateBrowser *o){[o pauseRecipe];});
-    if(self.paused||[self.pausedRecipes objectForKey:self.web])add([self label:@"Tiếp tục" en:@"Resume"],UIAlertActionStyleDefault,YES,^(TDPrivateBrowser *o){[o resumeTabRecipe];});
-    if(self.running||self.paused||[self.pausedRecipes objectForKey:self.web])add([self label:@"Dừng tác vụ" en:@"Stop task"],UIAlertActionStyleDestructive,YES,^(TDPrivateBrowser *o){[o discardTabRecipe];});
-    add([self label:@"Quản lý Extension & Userscript" en:@"Manage extensions & userscripts"],UIAlertActionStyleDefault,YES,^(TDPrivateBrowser *o){[o showExtensionManager];});
-    if(self.scriptInFlight)add([self label:@"Dừng JavaScript (tải lại tab)" en:@"Stop script (reload tab)"],UIAlertActionStyleDestructive,YES,^(TDPrivateBrowser *o){[o stopScriptExecution];});
-    add([self label:@"Sao chép địa chỉ" en:@"Copy page address"],UIAlertActionStyleDefault,self.web.URL!=nil,^(TDPrivateBrowser *o){
-        UIPasteboard.generalPasteboard.string=o.web.URL.absoluteString;
-    });
-    add([self label:@"Đóng" en:@"Close"],UIAlertActionStyleCancel,YES,nil);
-    UIPopoverPresentationController *popover=menu.popoverPresentationController;
-    if(popover){popover.sourceView=self.toolsButton;popover.sourceRect=self.toolsButton.bounds;}
-    [self presentBrowserModal:menu];
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
+    nav.modalPresentationStyle=UIModalPresentationPageSheet;
+    if(@available(iOS 15.0,*)){
+        UISheetPresentationController *sheet=nav.sheetPresentationController;
+        sheet.detents=@[UISheetPresentationControllerDetent.mediumDetent,UISheetPresentationControllerDetent.largeDetent];
+        sheet.prefersGrabberVisible=YES;
+        sheet.prefersScrollingExpandsWhenScrolledToEdge=YES;
+    }
+    [self presentBrowserModal:nav];
 }
 - (void)notice:(NSString *)message {
     if(self.closed||self.foregroundInactive||!self.regionVisible||!message.length)return;
@@ -3413,7 +3439,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     [self cancelURLImport];
     [self pauseTabSync];[self.tabSync reset];
     self.closed=YES;[self.noticeQueue removeAllObjects];[self stopPageProgress];self.autoScriptQueue=nil;[self cancelPageDialog];self.scriptInFlight=NO;self.scriptRunToken++;[self stopRecipe];
-    self.toolsPopup=nil;[self cancelFileImport];
+    [self cancelFileImport];
     [self removeExtension];self.scriptID=nil;self.scriptSource=nil;self.scriptOrigin=nil;self.scriptName=nil;[self.scriptLogs removeAllObjects];
     for(WKWebView *tab in self.tabs){[tab stopLoading];tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab removeFromSuperview];}
     [self hideTabOverview];[self.tabPreviews removeAllObjects];[self.previewRequests removeAllObjects];
