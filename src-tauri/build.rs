@@ -10,6 +10,7 @@ fn main() {
         println!("cargo:rerun-if-changed=src/browser_archive.h");
         println!("cargo:rerun-if-changed=src/browser_tab_sync.h");
         println!("cargo:rerun-if-changed=src/browser_secure_proxy.h");
+        println!("cargo:rerun-if-changed=src/browser_tls_first_flight.h");
         println!("cargo:rerun-if-changed=src/browser_gm_runtime.mjs");
         let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
         let js = std::fs::read_to_string("src/browser_gm_runtime.mjs").expect("browser GM runtime");
