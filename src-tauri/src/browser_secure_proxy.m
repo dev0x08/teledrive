@@ -15,6 +15,10 @@
 @property(nonatomic,assign) BOOL started;
 - (void)start;
 - (void)close;
+- (void)receiveHeader;
+- (void)reject:(NSString *)response;
+- (void)connectHost:(NSString *)host early:(NSData *)early;
+- (void)pump:(nw_connection_t)source to:(nw_connection_t)destination;
 @end
 
 static dispatch_data_t TDProxyData(NSData *data) {
@@ -143,6 +147,7 @@ static NSString *TDProxyHost(NSString *authority) {
 #endif
 @property(nonatomic,assign) NSUInteger generation;
 @property(nonatomic,copy) void (^completion)(NSArray *,NSString *);
+- (void)fail:(NSString *)reason;
 @end
 @implementation TDSecureBrowserProxy
 - (void)startWithCompletion:(void (^)(NSArray *,NSString *))completion {
