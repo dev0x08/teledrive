@@ -192,3 +192,16 @@ test('tab thumbnails are real snapshots with stale-request rejection',()=>{
   assert.ok(native.includes('if(placeholder)placeholder.text=tab.loading?'));
   assert.ok(native.includes('Chưa có ảnh xem trước'));
 });
+
+test('tab sync distinguishes selection, activation and unsupported page state',()=>{
+  const panel=part('- (void)refreshTabSync:(TDBrowserList *)list {','- (void)showRecipeEditor {');
+  assert.ok(panel.includes('@"toggle":@(active)'));
+  assert.ok(panel.includes('Đã chọn tab · chưa bật đồng bộ'));
+  assert.ok(panel.includes('Khác trang · không đồng bộ cuộn'));
+  assert.ok(panel.includes('URL có tham số · không sao chép'));
+  assert.ok(panel.includes('[o startTabSyncControlTimer]'));
+  assert.ok(panel.includes('[o refreshTabSync:page];return;'));
+  assert.ok(native.includes('toggle.enabled=![row[@"disabled"] boolValue]'));
+  assert.ok(sync.includes('!c.query&&!c.fragment'));
+  assert.ok(sync.includes('![target.URL isEqual:source.URL]'));
+});
