@@ -308,6 +308,7 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,weak) WKWebView *fileImportTab;
 @property(nonatomic,strong) NSURL *pendingImportURL;
 @property(nonatomic,assign) BOOL pendingImportScope;
+@property(nonatomic,assign) BOOL pendingImportReady;
 - (void)cancelFileImport;
 - (void)completeFileImport;
 - (void)showFileImportResult;
@@ -1992,7 +1993,7 @@ static NSDictionary *TDMetadata(NSString *source) {
 }
 - (void)cancelFileImport {
     if(self.pendingImportScope)[self.pendingImportURL stopAccessingSecurityScopedResource];
-    self.pendingImportScope=NO;self.pendingImportURL=nil;
+    self.pendingImportScope=NO;self.pendingImportReady=NO;self.pendingImportURL=nil;
     UIDocumentPickerViewController *picker=self.importPicker;
     picker.delegate=nil;self.importPicker=nil;self.importKind=nil;self.importOrigin=nil;self.fileImportTab=nil;
     if(picker.presentingViewController&&!picker.isBeingDismissed)[picker dismissViewControllerAnimated:NO completion:nil];
@@ -2017,18 +2018,22 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(!url.isFileURL){[self cancelFileImport];[self notice:[self label:@"Không nhận được tệp từ Files." en:@"No file received from Files."]];return;}
     // The Files provider may deliver its callback before UIApplication becomes active.
     // Keep the selection and security scope until the browser is active again.
-    self.pendingImportURL=url;self.pendingImportScope=[url startAccessingSecurityScopedResource];
+    self.pendingImportURL=url;self.pendingImportReady=NO;self.pendingImportScope=[url startAccessingSecurityScopedResource];
     self.importPicker.delegate=nil;self.importPicker=nil;
     __weak typeof(self) weakSelf=self;
+    void (^ready)(void)=^{TDPrivateBrowser *o=weakSelf;if(o.pendingImportURL!=url)return;o.pendingImportReady=YES;[o completeFileImport];};
     if(controller.presentingViewController&&!controller.isBeingDismissed){
-        [controller dismissViewControllerAnimated:YES completion:^{[weakSelf completeFileImport];}];
-    }else dispatch_async(dispatch_get_main_queue(),^{[weakSelf completeFileImport];});
+        [controller dismissViewControllerAnimated:YES completion:ready];
+    }else if(controller.isBeingDismissed&&controller.transitionCoordinator){
+        BOOL registered=[controller.transitionCoordinator animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> context){(void)context;ready();}];
+        if(!registered)dispatch_after(dispatch_time(DISPATCH_TIME_NOW,400*NSEC_PER_MSEC),dispatch_get_main_queue(),ready);
+    }else dispatch_async(dispatch_get_main_queue(),ready);
 }
 - (void)completeFileImport {
-    if(!self.pendingImportURL||self.foregroundInactive||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
+    if(!self.pendingImportURL||!self.pendingImportReady||self.foregroundInactive||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
     NSURL *url=self.pendingImportURL;NSString *kind=self.importKind,*origin=self.importOrigin;WKWebView *tab=self.fileImportTab;
     BOOL scoped=self.pendingImportScope;
-    self.pendingImportURL=nil;self.pendingImportScope=NO;self.importKind=nil;self.importOrigin=nil;self.fileImportTab=nil;
+    self.pendingImportURL=nil;self.pendingImportScope=NO;self.pendingImportReady=NO;self.importKind=nil;self.importOrigin=nil;self.fileImportTab=nil;
     if(self.closed||!self.regionVisible||self.clearingBrowserData||self.running||self.paused||self.scriptInFlight||self.extensionLoading||
        !tab||self.web!=tab||![origin isEqualToString:TDOrigin(tab.URL)]){
         if(scoped)[url stopAccessingSecurityScopedResource];
