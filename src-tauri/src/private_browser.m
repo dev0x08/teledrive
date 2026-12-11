@@ -16,7 +16,7 @@ static NSURL *TDHTTPS(NSString *raw) {
     return parts.URL;
 }
 // Explicit user-requested package download. Separate from the browsing profile:
- // no website cookies, credentials, cached authenticated responses or script execution.
+// no website cookies, credentials, cached authenticated responses or script execution.
 @interface TDPackageDownload : NSObject <NSURLSessionDataDelegate>
 @property(nonatomic,strong) NSURLSession *session;
 @property(nonatomic,strong) NSMutableData *bytes;
@@ -25,6 +25,7 @@ static NSURL *TDHTTPS(NSString *raw) {
 @property(nonatomic,copy) void (^completion)(NSData *,NSString *,NSString *);
 - (void)start:(NSURL *)url limit:(NSUInteger)limit completion:(void (^)(NSData *,NSString *,NSString *))completion;
 - (void)cancel;
+- (void)finish:(NSData *)data name:(NSString *)name reason:(NSString *)reason;
 @end
 @implementation TDPackageDownload
 - (void)start:(NSURL *)url limit:(NSUInteger)limit completion:(void (^)(NSData *,NSString *,NSString *))completion {
@@ -53,6 +54,12 @@ static NSURL *TDHTTPS(NSString *raw) {
     NSMutableURLRequest *clean=[request mutableCopy];clean.HTTPShouldHandleCookies=NO;
     [clean setValue:nil forHTTPHeaderField:@"Cookie"];[clean setValue:nil forHTTPHeaderField:@"Authorization"];[clean setValue:nil forHTTPHeaderField:@"Referer"];
     handler(clean);
+}
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition,NSURLCredential *))handler {
+    (void)session;(void)task;
+    // Respect system TLS trust evaluation; never send user credentials to package hosts.
+    if([challenge.protectionSpace.authenticationMethod isEqual:NSURLAuthenticationMethodServerTrust])handler(NSURLSessionAuthChallengePerformDefaultHandling,nil);
+    else handler(NSURLSessionAuthChallengeCancelAuthenticationChallenge,nil);
 }
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveResponse:(NSURLResponse *)response completionHandler:(void (^)(NSURLSessionResponseDisposition))handler {
     (void)session;(void)task;
@@ -877,6 +884,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     NSUInteger index=[self.tabs indexOfObjectIdenticalTo:tab];
     if(index==NSNotFound)return;
     BOOL wasActive=tab==self.web,overview=self.tabOverview!=nil;
+    if(wasActive)[self cancelURLImport];
     if(tab==self.preloadingTab){self.preloadingTab=nil;self.preloadingURL=nil;}
     [tab stopLoading];tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab removeFromSuperview];
     [self.tabPreviews removeObjectForKey:tab];
@@ -1996,7 +2004,8 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     NSString *source=data.length<=262144&&data.length?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:nil;
     NSString *trim=[source stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     // Reject HTML landing/error pages even if the server supplies a misleading MIME type.
-    if(!trim.length||[trim hasPrefix:@"<"]||[source rangeOfString:[NSString stringWithFormat:@"%C",(unichar)0]].location!=NSNotFound||
+    unichar zero=0;NSString *nul=[NSString stringWithCharacters:&zero length:1];
+    if(!trim.length||[trim hasPrefix:@"<"]||[source rangeOfString:nul].location!=NSNotFound||
        self.scriptLibrary.count>=12||![origin isEqual:TDOrigin(self.web.URL)]){
         [self notice:[self label:@"File JS không hợp lệ hoặc thư viện đầy (256 KB, 12 script)." en:@"Invalid JS or library full (256 KB, 12 scripts)."]];return;
     }
@@ -2251,16 +2260,16 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     id timing=row[@"run_at"];
     BOOL automaticEligible=!timing||[@[@"document_end",@"document_idle"] containsObject:timing];
     NSDictionary *record=@{@"id":NSUUID.UUID.UUIDString,@"name":name,@"source":[source copy],@"origin":origin,@"enabled":@NO,@"automaticEligible":@(automaticEligible),@"extensionManifest":@{@"name":name,@"manifest_version":manifest[@"manifest_version"],@"version":[manifest[@"version"] isKindOfClass:NSString.class]?manifest[@"version"]:@"0"}};
-    // File picker dismissal can still be in progress. Present review only after it ends.
-    __weak typeof(self) weakSelf=self;
+    // File picker or URL download dismissal can still be in progress.
+    __weak typeof(self) weakSelf=self;__weak WKWebView *importTab=self.web;NSUInteger importEpoch=self.documentEpoch;
     [self afterSheet:^{
         TDPrivateBrowser *o=weakSelf;
-        if(!o||o.closed||![origin isEqualToString:TDOrigin(o.web.URL)]||o.scriptLibrary.count>=12)return;
+        if(!o||o.closed||!importTab||o.web!=importTab||o.documentEpoch!=importEpoch||![origin isEqualToString:TDOrigin(o.web.URL)]||o.scriptLibrary.count>=12)return;
         UIAlertController *alert=[UIAlertController alertControllerWithTitle:[o label:@"Nhập dưới dạng Userscript?" en:@"Import as Userscript?"]
             message:[NSString stringWithFormat:@"%@\n%@\n%@",name,origin,[o label:@"Không phải Extension đầy đủ. Hỗ trợ chrome.storage.local và runtime.getManifest giới hạn. Có thể bật tự chạy sau khi tải trang với gói tương thích; không chạy nền." en:@"Not a full extension. Limited chrome.storage.local and runtime.getManifest. Compatible packages may opt in to run after page load; no background execution."]] preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:[o label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
         [alert addAction:[UIAlertAction actionWithTitle:[o label:@"Lưu để xem" en:@"Save for review"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
-            TDPrivateBrowser *owner=weakSelf;if(!owner||owner.closed||owner.scriptLibrary.count>=12||![origin isEqualToString:TDOrigin(owner.web.URL)])return;
+            TDPrivateBrowser *owner=weakSelf;if(!owner||owner.closed||!owner.regionVisible||owner.foregroundInactive||owner.clearingBrowserData||!importTab||owner.web!=importTab||owner.documentEpoch!=importEpoch||owner.scriptLibrary.count>=12||![origin isEqualToString:TDOrigin(owner.web.URL)])return;
             [owner.scriptLibrary addObject:record];
             if(![owner saveLibrary]){[owner.scriptLibrary removeLastObject];[owner notice:[owner label:@"Không lưu được script" en:@"Could not save script"]];}
             else [owner notice:[owner label:@"Đã lưu trong Userscript; mặc định tắt." en:@"Saved under Userscript; disabled by default."]];
@@ -2739,7 +2748,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
         NSURL *retry=self.preloadingURL;self.preloadingTab=nil;self.preloadingURL=nil;
         if(retry)[self.deferredURLs setObject:retry forKey:web];[self refreshTabs];
     }
-    if(web==self.web){[self cancelPageDialog];[self pauseTabSync];self.documentEpoch++;self.autoScriptQueue=nil;}
+    if(web==self.web){[self cancelURLImport];[self cancelPageDialog];[self pauseTabSync];self.documentEpoch++;self.autoScriptQueue=nil;}
     [self.suppressAutomaticOnce removeObject:web];[self.pendingGetURLs removeObjectForKey:web];[self.tabPreviews removeObjectForKey:web];
     [self.pausedRecipes removeObjectForKey:web];
     if(web==self.executingScriptWeb){self.scriptRunToken++;self.scriptInFlight=NO;self.executingScriptWeb=nil;self.autoScriptQueue=nil;}
