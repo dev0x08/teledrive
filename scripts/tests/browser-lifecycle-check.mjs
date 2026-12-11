@@ -279,7 +279,7 @@ test('secure DNS switch uses only the isolated browser store and restores direct
   assert.ok(settings.includes('self.dataStore.proxyConfigurations=@[]'));
   assert.ok(settings.includes('o.secureProxyGeneration!=token'));
   assert.ok(settings.includes('self.secureProxyEnabled||self.secureProxyStarting'));
-  assert.ok(settings.includes('list.sectionLengths=@[@4,@2,@1]'));
+  assert.ok(settings.includes('list.sectionLengths=@[@5,@2,@1]'));
   assert.ok(native.includes('[self stopSecureProxy];\n    [self.tabs removeAllObjects]'));
 });
 
@@ -297,4 +297,12 @@ test('secure DNS relay is loopback-only authenticated bounded and fail-closed',(
   assert.ok(!proxy.includes('sec_protocol_options_set_verify_block'));
   assert.ok(proxy.includes('nw_listener_cancel(self.listener)'));
   assert.ok(proxy.includes('for(TDSecureTunnel *t in [self.tunnels.allObjects copy])[t close]'));
+});
+
+
+test('encrypted DNS modes are mutually exclusive with legacy proxy',()=>{
+  assert.ok(native.includes('self.secureProxyStarting||self.encryptedDNSMode!=0'));
+  assert.ok(native.includes('@"action":@"encryptedDNS"'));
+  assert.ok(native.includes('td_browser_dns_stop();'));
+  assert.ok(native.includes('@"encryptedDNS":@(self.encryptedDNSMode)'));
 });

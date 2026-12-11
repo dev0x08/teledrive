@@ -40,6 +40,15 @@ ctr = "0.10"
 getrandom = "0.4"
 tokio = { version = "1", features = ["sync", "time", "net", "io-util"] }
 
+[target.'cfg(target_os = "ios")'.dependencies]
+reqwest = { version = "0.13.4", default-features = false, features = ["native-tls"] }
+odoh-rs = "=1.0.5"
+rand = "0.10"
+bytes = "1"
+base64 = "0.22"
+hickory-proto = "0.24.4"
+tokio = { version = "1", features = ["rt", "macros"] }
+
 [profile.release]
 opt-level = 3
 codegen-units = 1
