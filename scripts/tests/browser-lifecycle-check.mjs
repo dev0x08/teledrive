@@ -53,7 +53,7 @@ test('embedded control synchronization scripts parse as JavaScript', () => {
 });
 
 test('URL package downloads are isolated, bounded and HTTPS-only', () => {
-  assert.ok(native.includes('raw.length<=4096?TDHTTPS(raw):nil'));
+  assert.ok(native.includes('NSURL *url=TDPackageHTTPS(raw)'));
   assert.ok(native.includes('!TDHTTPS(request.URL.absoluteString)'));
   assert.ok(native.includes('++self.redirects>5'));
   assert.ok(native.includes('config.HTTPShouldSetCookies=NO;config.HTTPCookieStorage=nil;config.URLCredentialStorage=nil'));
@@ -93,10 +93,11 @@ test('Files callback retains selection until dismissal and foreground activation
 });
 
 test('import results and pending task scheduling are scoped', () => {
-  assert.ok(native.includes('owner.lastTaskStatus=nil;'));
-  assert.ok(native.includes('[owner notice:message];[owner showFileImportResult]'));
-  assert.ok(native.includes('if(owner.lastTaskStatus.length)[owner showFileImportResult]'));
-  assert.ok(native.includes('o.web!=tab||o.documentEpoch!=epoch||![o.lastTaskStatus isEqual:message]'));
+  assert.ok(native.includes('[owner notice:message];return;'));
+  assert.ok(!native.includes('showFileImportResult'));
+  assert.ok(native.includes('owner.web!=tab||owner.documentEpoch!=epoch'));
+  assert.ok(native.includes('self.noticeQueue.firstObject[@"epoch"]'));
+  assert.ok(native.includes('presenter.presentedViewController.isBeingDismissed'));
   assert.ok(native.includes('self.importPicker||self.pendingImportURL||self.fileReadInFlight||self.packageDownload||self.extensionLoading||self.scriptInFlight'));
 });
 test('extension activation and source editing revalidate state', () => {
@@ -373,4 +374,29 @@ test('error state is per tab, preserves failed address, retries GET only and cle
   assert.ok(reload.includes('else if([self.pageFailures objectForKey:self.web])[self goHome]'));
   assert.ok(native.includes('self.web&&![self.pageFailures objectForKey:self.web]&&self.tabSync.isActive'));
   assert.ok(native.includes('[self.pageFailures removeAllObjects]'));
+});
+
+test('pasted HTTP package URLs are upgraded before any network request, never downgraded',()=>{
+  const normalize=part('static NSURL *TDPackageHTTPS(NSString *raw) {','// Explicit user-requested package download.');
+  assert.ok(normalize.includes('parts.scheme=@"https";parts.port=nil'));
+  assert.ok(normalize.includes('parts.port.integerValue!=80'));
+  assert.ok(normalize.includes('parts.fragment!=nil'));
+  assert.ok(normalize.includes('TDHTTPS(parts.URL.absoluteString'));
+  assert.ok(native.includes('if(!TDHTTPS(url.absoluteString))'));
+  assert.ok(native.includes('!TDHTTPS(request.URL.absoluteString)'));
+  assert.ok(native.includes('NSURLSessionAuthChallengePerformDefaultHandling'));
+});
+test('browser notices use one queued native popup and never the URL status strip',()=>{
+  const notice=part('- (void)notice:(NSString *)message {','- (void)showSubmenu:');
+  const status=part('- (void)refreshStatus {','// Native error surface:');
+  assert.ok(notice.includes('UIAlertControllerStyleAlert'));
+  assert.ok(notice.includes('self.noticeQueue.lastObject'));
+  assert.ok(notice.includes('[presenter isKindOfClass:UIAlertController.class]'));
+  assert.ok(!notice.includes('lastTaskStatus'));
+  assert.ok(status.includes('BOOL progress=(self.running||self.paused)'));
+  assert.ok(status.includes('self.status.hidden=!progress'));
+  assert.ok(!native.includes('self.lastTaskStatus=message'));
+  assert.ok(!native.includes('showFileImportResult'));
+  assert.ok(native.includes('[self.noticeQueue removeAllObjects]'));
+  assert.ok(native.includes('[self recordPageFailure:error web:web retryURL:pendingGet]'));
 });
