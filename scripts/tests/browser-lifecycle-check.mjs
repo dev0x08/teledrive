@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs';
 const read = path => readFileSync(new URL('../../src-tauri/src/'+path, import.meta.url), 'utf8');
 const native = read('private_browser.m');
 const sync = read('browser_tab_sync.m');
+const proxy = read('browser_secure_proxy.m');
 const part = (start, end) => {
   const i = native.indexOf(start);
   assert.ok(i >= 0, start);
@@ -27,7 +28,7 @@ test('all mirror entry points check group activity', () => {
 });
 test('document replacement and termination clear stale execution', () => {
   assert.ok(part('- (void)webView:(WKWebView *)web didStartProvisionalNavigation:', '- (void)webView:(WKWebView *)web didFinishNavigation:').includes('if(web==self.executingScriptWeb){self.scriptRunToken++;self.scriptInFlight=NO'));
-  assert.ok(part('- (void)webViewWebContentProcessDidTerminate:').includes('[self pauseTabSync];self.documentEpoch++;self.autoScriptQueue=nil;'));
+  assert.ok(part('- (void)webViewWebContentProcessDidTerminate:').includes('[self.tabSync invalidateControlCapture];self.documentEpoch++;self.autoScriptQueue=nil;'));
 });
 test('stop script does not call reload on potentially submitted forms', () => {
   const stop = part('- (void)stopScriptExecution {','- (void)showExtensionManager {');
@@ -49,4 +50,251 @@ test('embedded control synchronization scripts parse as JavaScript', () => {
     assert.ok(line.endsWith(';'));
     assert.doesNotThrow(()=>new Function(JSON.parse(line.slice(0,-1))));
   }
+});
+
+test('URL package downloads are isolated, bounded and HTTPS-only', () => {
+  assert.ok(native.includes('raw.length<=4096?TDHTTPS(raw):nil'));
+  assert.ok(native.includes('!TDHTTPS(request.URL.absoluteString)'));
+  assert.ok(native.includes('++self.redirects>5'));
+  assert.ok(native.includes('config.HTTPShouldSetCookies=NO;config.HTTPCookieStorage=nil;config.URLCredentialStorage=nil'));
+  assert.ok(native.includes('NSURLSessionAuthChallengeCancelAuthenticationChallenge'));
+  assert.ok(native.includes('response.expectedContentLength>(int64_t)self.limit'));
+  assert.ok(native.includes('data.length>self.limit-self.bytes.length'));
+  assert.ok(native.includes('[mime isEqual:@"text/html"]'));
+});
+test('URL import uses shared validators and cancels stale downloads', () => {
+  assert.ok(native.includes('showURLImport:@"script"'));
+  assert.ok(native.includes('showURLImport:@"extension"'));
+  assert.ok(native.includes('[owner importExtensionData:data origin:origin]'));
+  assert.ok(native.includes('[owner saveImportedScript:scriptData name:url.lastPathComponent'));
+  assert.ok(native.includes('owner.web!=tab||owner.documentEpoch!=epoch'));
+  assert.ok(native.includes('if(web==self.web){[self cancelURLImport];[self cancelFileImport];self.documentEpoch++'));
+  assert.ok(native.includes('self.foregroundInactive=YES;[self stopPageProgress];\n    [self cancelURLImport]'));
+  assert.ok(native.includes('[trim hasPrefix:@"<"]'));
+});
+
+test('Files import uses one extension picker for archives and folders', () => {
+  assert.ok(native.includes('script?@[UTTypeData]:@[UTTypeData,UTTypeFolder]'));
+  assert.ok(native.includes('initForOpeningContentTypes:types asCopy:script'));
+  assert.ok(native.includes('coordinateReadingItemAtURL:url'));
+  assert.ok(native.includes('Hãy chọn tệp .js hoặc .user.js.'));
+  assert.ok(native.includes('Hãy chọn tệp .zip, .crx hoặc thư mục Extension.'));
+  assert.ok(native.includes('files=[snapshot copy];return;'));
+  assert.ok(!native.includes('Chọn thư mục Extension'));
+  assert.ok(!native.includes('openFilePicker:'));
+});
+test('Files callback retains selection until dismissal and foreground activation', () => {
+  assert.ok(native.includes('self.pendingImportURL=url;self.pendingImportReady=NO'));
+  assert.ok(native.includes('!self.pendingImportURL||!self.pendingImportReady||self.foregroundInactive'));
+  assert.ok(native.includes('o.pendingImportReady=YES;[o completeFileImport]'));
+  assert.ok(native.includes('[self completeFileImport];\n    // WebKit may suspend'));
+  assert.ok(native.includes('if(self.pendingImportScope)[self.pendingImportURL stopAccessingSecurityScopedResource]'));
+  assert.ok(native.includes('!tab||self.web!=tab||![origin isEqualToString:TDOrigin(tab.URL)]'));
+});
+
+test('import results and pending task scheduling are scoped', () => {
+  assert.ok(native.includes('owner.lastTaskStatus=nil;'));
+  assert.ok(native.includes('[owner notice:message];[owner showFileImportResult]'));
+  assert.ok(native.includes('if(owner.lastTaskStatus.length)[owner showFileImportResult]'));
+  assert.ok(native.includes('o.web!=tab||o.documentEpoch!=epoch||![o.lastTaskStatus isEqual:message]'));
+  assert.ok(native.includes('self.importPicker||self.pendingImportURL||self.fileReadInFlight||self.packageDownload||self.extensionLoading||self.scriptInFlight'));
+});
+test('extension activation and source editing revalidate state', () => {
+  assert.ok(native.includes('o.web!=activationTab||o.documentEpoch!=activationEpoch'));
+  assert.ok(native.includes('(!css&&[trim hasPrefix:@"<"])'));
+  assert.ok(native.includes('updated[@"automatic"]=@NO;[updated removeObjectForKey:@"automaticEligible"]'));
+});
+test('library rejects malformed or duplicate package records without overwriting', () => {
+  assert.ok(native.includes('[seenIDs containsObject:row[@"id"]]'));
+  assert.ok(native.includes('(!row[@"extensionManifest"]||[row[@"extensionManifest"] isKindOfClass:NSDictionary.class])'));
+  assert.ok(native.includes('if(!valid){self.libraryURL=nil;continue;}'));
+  assert.ok(native.includes('if(!self.libraryURL)return NO;'));
+});
+test('running script is identified and can be stopped from its record', () => {
+  assert.ok(native.includes('o.executingScriptID=record[@"id"]'));
+  assert.ok(native.includes('owner.executingScriptID=nil'));
+  assert.ok(native.includes('BOOL executing=self.scriptInFlight&&[record[@"id"] isEqual:self.executingScriptID]'));
+  assert.ok(native.includes('[o stopScriptExecution]'));
+});
+
+test('file provider work runs off main and stale results are discarded',()=>{
+  assert.ok(native.includes('dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0)'));
+  assert.ok(native.includes('[self.fileReadCoordinator cancel]'));
+  assert.ok(native.includes('owner.fileReadGeneration!=generation'));
+  assert.ok(native.includes('if(scoped)[url stopAccessingSecurityScopedResource]'));
+  assert.ok(native.includes('if(self.fileReadInFlight)[self cancelFileImport]'));
+});
+test('cooperative pause uses opt-in and the active script world',()=>{
+  assert.ok(native.includes('o.executingScriptCooperative=[meta[@"teledrive-pause"] isEqual:@"cooperative"]'));
+  assert.ok(native.includes('c.token===runToken&&c.control.setPaused(paused)'));
+  assert.ok(native.includes('!self.executingScriptCooperative||self.scriptPauseChanging'));
+  assert.ok(native.includes('Yêu cầu tạm dừng tại checkpoint tiếp theo'));
+});
+
+test('one script enable action controls both enabled and automatic consent',()=>{
+  const menu=part('- (void)showScriptRecord:(NSDictionary *)record {','- (void)showExtensionTools {');
+  const toggle=part('- (void)setScriptEnabled:(BOOL)enabled record:(NSDictionary *)record {','- (void)showScriptRecord:(NSDictionary *)record {');
+  assert.ok(!menu.includes('Bật tự chạy trên website này'));
+  assert.ok(!menu.includes('Tắt tự chạy'));
+  assert.ok(menu.includes('[o setScriptEnabled:YES record:record]'));
+  assert.ok(menu.includes('[o setScriptEnabled:NO record:record]'));
+  assert.ok(toggle.includes('updated[@"enabled"]=@(enabled)'));
+  assert.ok(toggle.includes('updated[@"automatic"]=@(enabled&&[self scriptSupportsAutomaticRun:record])'));
+  assert.ok(toggle.includes('[self autoScriptQueue removeObject:record[@"id"]]') || toggle.includes('[self.autoScriptQueue removeObject:record[@"id"]]'));
+  assert.ok(toggle.includes('[self stopScriptExecution]'));
+});
+
+test('pause action changes label and semantic color in place',()=>{
+  const panel=part('- (void)refreshRunningScriptPanel:(TDBrowserList *)list record:(NSDictionary *)record {','- (void)showScriptRecord:(NSDictionary *)record {');
+  assert.ok(panel.includes('resume?[self label:@"Tiếp tục" en:@"Resume"]:[self label:@"Tạm dừng" en:@"Pause"]'));
+  assert.ok(panel.includes('resume?UIColor.systemGreenColor:UIColor.systemOrangeColor'));
+  assert.ok(panel.includes('Đang chờ checkpoint'));
+  assert.ok(panel.includes('Đã tạm dừng'));
+  assert.ok(panel.includes('[list.tableView reloadData]'));
+  assert.ok(native.includes('o.scriptPauseRevision!=revision'));
+  assert.ok(native.includes('c.control.state()'));
+});
+
+test('package diagnostics runs in settings using isolated WebKit and shared execution body',()=>{
+  const diag=part('@interface TDPackageSelfTest','@interface TDPrivateBrowser');
+  assert.ok(native.includes('else if([action isEqual:@"diagnostics"]){TDPackageSelfTest'));
+  assert.ok(native.includes('NSString *body=TDUserscriptBody(source)'));
+  assert.ok(diag.includes('config.websiteDataStore=WKWebsiteDataStore.nonPersistentDataStore'));
+  assert.ok(diag.includes('callAsyncJavaScript:TDUserscriptBody(source)'));
+  assert.ok(diag.includes('TDUnpackBrowserArchive(zip)'));
+  assert.ok(diag.includes('TDUnpackBrowserArchive(crx)'));
+  assert.ok(diag.includes('loadExtensionContext:context'));
+  assert.ok(diag.includes('getComputedStyle(document.getElementById'));
+  assert.ok(diag.includes('o.generation!=token'));
+  assert.ok(diag.includes('30*NSEC_PER_SEC'));
+  assert.ok(diag.includes('UIPasteboard.generalPasteboard.string'));
+  assert.ok(!diag.includes('self.scriptLibrary'));
+  assert.ok(!diag.includes('self.extensionLibrary'));
+});
+
+test('page progress uses actual WebKit loading state without resizing web content',()=>{
+  const progress=part('- (void)refreshPageProgress {','- (void)capturePreview:');
+  assert.ok(progress.includes('active&&active.loading'));
+  assert.ok(progress.includes('active.estimatedProgress'));
+  assert.ok(progress.includes('tab.estimatedProgress'));
+  assert.ok(progress.includes('self.pageProgress.hidden=!loading'));
+  assert.ok(native.includes('[self.pageProgress.bottomAnchor constraintEqualToAnchor:self.webContainer.bottomAnchor]'));
+  assert.ok(native.includes('[self.pageProgress.heightAnchor constraintEqualToConstant:2]'));
+  assert.ok(native.includes('self.pageProgress.userInteractionEnabled=NO'));
+  assert.ok(native.includes('[self stopPageProgress]'));
+});
+test('tab thumbnails are real snapshots with stale-request rejection',()=>{
+  const capture=part('- (void)capturePreview:(WKWebView *)tab {','- (void)hideTabOverview {');
+  assert.ok(capture.includes('takeSnapshotWithConfiguration'));
+  assert.ok(capture.includes('[owner.previewRequests objectForKey:tab]!=request'));
+  assert.ok(native.includes('[self.previewRequests removeObjectForKey:web]'));
+  assert.ok(native.includes('thumb.contentMode=UIViewContentModeScaleAspectFill'));
+  assert.ok(native.includes('[card addArrangedSubview:footer];[card addArrangedSubview:preview]'));
+  assert.ok(native.includes('if(placeholder)placeholder.text=tab.loading?'));
+  assert.ok(native.includes('Chưa có ảnh xem trước'));
+});
+
+test('tab sync distinguishes selection, activation and unsupported page state',()=>{
+  const panel=part('- (void)refreshTabSync:(TDBrowserList *)list {','- (void)showRecipeEditor {');
+  assert.ok(panel.includes('@"toggle":@(active)'));
+  assert.ok(panel.includes('Đã chọn tab · chưa bật đồng bộ'));
+  assert.ok(panel.includes('Khác trang · không đồng bộ cuộn'));
+  assert.ok(panel.includes('URL có tham số · không sao chép'));
+  assert.ok(panel.includes('[o startTabSyncControlTimer]'));
+  assert.ok(panel.includes('[o refreshTabSync:page];'));
+  assert.ok(native.includes('toggle.enabled=![row[@"disabled"] boolValue]'));
+  assert.ok(sync.includes('!c.query&&!c.fragment'));
+  assert.ok(sync.includes('![target.URL isEqual:source.URL]'));
+});
+
+test('tab synchronization has independent controls, membership and clear sections',()=>{
+  const panel=part('- (void)refreshTabSync:(TDBrowserList *)list {','- (void)showRecipeEditor {');
+  assert.ok(panel.includes('list.sectionLengths=@[@3,@(selectedRows.count),@(availableRows.count),@1]'));
+  assert.ok(panel.includes('Tab được đồng bộ'));
+  assert.ok(panel.includes('Tab có thể thêm'));
+  assert.ok(panel.includes('@"action":@"clear"'));
+  assert.ok(panel.includes('NSString *action=row[@"action"]'));
+  assert.ok(native.includes('NSUInteger flat=[self flatIndex:index]'));
+});
+test('viewing a follower does not disable group and only leader can dispatch',()=>{
+  const show=part('- (void)showTab:(WKWebView *)tab {','- (WKWebViewConfiguration *)newTabConfiguration {');
+  assert.ok(!show.includes('if(self.tabSync.isActive&&tab!=self.tabSync.leader)[self pauseTabSync]'));
+  assert.ok(show.includes('[self.tabSync invalidateControlCapture]'));
+  assert.ok(show.includes('[self refreshTabSyncButton]'));
+  assert.ok(native.includes('self.tabSync.isActive&&self.web==self.tabSync.leader'));
+  assert.ok(sync.includes('source==self.leader&&!source.hidden'));
+  assert.ok(native.includes('[self.tabSync removeTab:tab];[self.tabSync invalidateControlCapture];\n    [self refreshTabSyncButton];'));
+});
+
+test('sync switch survives temporary interruptions without background dispatch',()=>{
+  const hide=part('- (void)hideRegion {','- (UIViewController *)activeBrowserModal {');
+  const resign=part('- (void)applicationResigned:(NSNotification *)notification {','- (void)applicationBecameActive:(NSNotification *)notification {');
+  const activate=part('- (void)applicationBecameActive:(NSNotification *)notification {','- (void)dealloc');
+  const timer=part('- (void)startTabSyncControlTimer {','- (void)refreshTabSyncButton {');
+  for(const lifecycle of [hide,resign]){
+    assert.ok(lifecycle.includes('[self suspendTabSyncTimer]'));
+    assert.ok(!lifecycle.includes('[self pauseTabSync]'));
+  }
+  assert.ok(activate.includes('[self startTabSyncControlTimer]'));
+  assert.ok(timer.includes('self.tabSyncControlTimer.isValid'));
+  assert.ok(timer.includes('if([owner canSyncTabs])'));
+  assert.ok(native.includes('!self.fileReadInFlight&&!self.packageDownload&&!self.extensionLoading&&!self.tabOverview'));
+  assert.ok(sync.includes('self.active&&self.targetCount>0&&source&&source==self.leader'));
+});
+test('membership changes preserve user activation without automatic leader promotion',()=>{
+  const methods=sync.slice(sync.indexOf('- (void)setLeaderTab:'),sync.indexOf('- (BOOL)start'));
+  assert.ok(!methods.includes('[self pause]'));
+  const removal=sync.slice(sync.indexOf('- (void)removeTab:'),sync.indexOf('- (void)recordGET:'));
+  assert.ok(removal.includes('if(tab==self.leader)self.leader=nil'));
+  assert.ok(!removal.includes('[self pause]'));
+  assert.ok(!removal.includes('[self reset]'));
+  assert.ok(native.includes('if(!self.tabSync.leader&&!self.tabSync.isActive)'));
+  assert.ok(native.includes('Đang bật · thêm tab phụ'));
+  assert.ok(native.includes('if(o.tabSync.isActive)[o pauseTabSync]'));
+  assert.ok(native.includes('else if([action isEqual:@"clear"]){[o pauseTabSync];[o.tabSync reset]'));
+});
+
+test('browser settings put homepage and search first and move history actions inside history',()=>{
+  const settings=part('- (void)refreshBrowserSettings:(TDBrowserList *)list {','- (NSURL *)configuredHomeURL {');
+  assert.ok(settings.indexOf('@"action":@"home"')<settings.indexOf('@"action":@"search"'));
+  assert.ok(settings.indexOf('@"action":@"search"')<settings.indexOf('@"action":@"restore"'));
+  assert.ok(!settings.includes('@"action":@"delete"'));
+  assert.ok(!settings.includes('Lưu lịch sử truy cập'));
+  const history=part('- (void)refreshHistory:(TDBrowserList *)history {','- (void)showDeleteDataFrom:(TDBrowserList *)list {');
+  assert.ok(history.includes('@"action":@"save"'));
+  assert.ok(history.includes('@"action":@"delete"'));
+  assert.ok(history.includes('[o refreshHistory:page];[o refreshBrowserSettings:weakSettings]'));
+  assert.ok(history.includes('NSArray *seconds=@[@900,@86400,@604800,@0]'));
+  assert.ok(!history.includes('clearWebsiteData:'));
+  const data=part('- (void)showDeleteDataFrom:(TDBrowserList *)list {','- (void)clearWebsiteData:(BOOL)all from:(TDBrowserList *)list {');
+  assert.ok(!data.includes('historyEntries'));
+  assert.ok(data.includes('clearWebsiteData:NO'));
+  assert.ok(data.includes('clearWebsiteData:YES'));
+});
+
+test('secure DNS switch uses only the isolated browser store and restores direct networking',()=>{
+  const settings=part('- (void)refreshBrowserSettings:(TDBrowserList *)list {','- (NSURL *)configuredHomeURL {');
+  assert.ok(settings.includes('@"action":@"secureProxy"'));
+  assert.ok(settings.includes('o.dataStore.proxyConfigurations=configs'));
+  assert.ok(settings.includes('self.dataStore.proxyConfigurations=@[]'));
+  assert.ok(settings.includes('o.secureProxyGeneration!=token'));
+  assert.ok(settings.includes('self.secureProxyEnabled||self.secureProxyStarting'));
+  assert.ok(settings.includes('list.sectionLengths=@[@4,@2,@1]'));
+  assert.ok(native.includes('[self stopSecureProxy];\n    [self.tabs removeAllObjects]'));
+});
+
+test('secure DNS relay is loopback-only authenticated bounded and fail-closed',()=>{
+  assert.ok(proxy.includes('nw_parameters_set_local_endpoint(params,nw_endpoint_create_host("127.0.0.1","0"))'));
+  assert.ok(proxy.includes('nw_proxy_config_set_failover_allowed(proxy,false)'));
+  assert.ok(proxy.includes('nw_privacy_context_require_encrypted_name_resolution(privacy,true,resolver)'));
+  assert.ok(proxy.includes('https://cloudflare-dns.com/dns-query'));
+  assert.ok(proxy.includes('authCount!=1||!validAuth'));
+  assert.ok(proxy.includes('o.tunnels.count>=48'));
+  assert.ok(proxy.includes('length>16384'));
+  assert.ok(proxy.includes('nw_connection_receive(source,1,65536'));
+  assert.ok(proxy.includes('![authority hasSuffix:@":443"]'));
+  assert.ok(!proxy.includes('0.0.0.0'));
+  assert.ok(!proxy.includes('sec_protocol_options_set_verify_block'));
+  assert.ok(proxy.includes('nw_listener_cancel(self.listener)'));
+  assert.ok(proxy.includes('for(TDSecureTunnel *t in [self.tunnels.allObjects copy])[t close]'));
 });
