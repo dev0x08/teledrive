@@ -184,6 +184,8 @@ static UIViewController *TDPresenter(void) {
     cell.detailTextLabel.text=row[@"detail"];cell.detailTextLabel.numberOfLines=2;
     cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;
     if([row[@"destructive"] boolValue])cell.textLabel.textColor=UIColor.systemRedColor;
+    if([row[@"titleColor"] isKindOfClass:UIColor.class])cell.textLabel.textColor=row[@"titleColor"];
+    if([row[@"detailColor"] isKindOfClass:UIColor.class])cell.detailTextLabel.textColor=row[@"detailColor"];
     if(row[@"toggle"]){
         UISwitch *toggle=[UISwitch new];toggle.on=[row[@"toggle"] boolValue];
         toggle.onTintColor=self.view.tintColor;
@@ -351,6 +353,11 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,assign) BOOL executingScriptCooperative;
 @property(nonatomic,assign) BOOL scriptPauseRequested;
 @property(nonatomic,assign) BOOL scriptPauseChanging;
+@property(nonatomic,assign) BOOL scriptCheckpointPaused;
+@property(nonatomic,weak) TDBrowserList *scriptRunPanel;
+- (void)showRunningScriptPanel:(NSDictionary *)record;
+- (void)refreshRunningScriptPanel:(TDBrowserList *)list record:(NSDictionary *)record;
+- (void)pollScriptCheckpoint;
 - (void)setCooperativeScriptPaused:(BOOL)paused;
 @property(nonatomic,weak) WKWebView *executingScriptWeb;
 @property(nonatomic,strong) NSHashTable<WKWebView *> *suppressAutomaticOnce;
@@ -1673,15 +1680,32 @@ static NSDictionary *TDMetadata(NSString *source) {
         TDPrivateBrowser *o=weakSelf;if(!o||o.scriptRunToken!=token||!o.scriptInFlight)return;
         o.scriptPauseChanging=NO;
         if(!error&&[value isKindOfClass:NSNumber.class]&&[value boolValue]){
-            o.scriptPauseRequested=paused;
+            o.scriptPauseRequested=paused;o.scriptCheckpointPaused=NO;
             [o notice:paused?[o label:@"Yêu cầu tạm dừng tại checkpoint tiếp theo" en:@"Pause requested at next checkpoint"]:[o label:@"Đã yêu cầu tiếp tục" en:@"Resume requested"]];
         }else [o notice:[o label:@"Không đổi được trạng thái script" en:@"Could not change script state"]];
+        [o pollScriptCheckpoint];
+    }];
+}
+- (void)pollScriptCheckpoint {
+    WKWebView *tab=self.executingScriptWeb;
+    if(!self.scriptInFlight||!self.executingScriptCooperative||!self.scriptPauseRequested||self.scriptPauseChanging||self.closed||self.foregroundInactive||tab!=self.web)return;
+    NSUInteger token=self.scriptRunToken;self.scriptPauseChanging=YES;
+    NSString *world=[@"TeleDriveScript-" stringByAppendingString:self.executingScriptID];
+    __weak typeof(self) weakSelf=self;
+    [tab callAsyncJavaScript:@"const c=globalThis.__tdExecutionControl;return c&&c.token===runToken?c.control.state():null;" arguments:@{@"runToken":[NSString stringWithFormat:@"%lu",(unsigned long)token]} inFrame:nil inContentWorld:[WKContentWorld worldWithName:world] completionHandler:^(id value,NSError *error){
+        TDPrivateBrowser *o=weakSelf;if(!o||o.scriptRunToken!=token||!o.scriptInFlight)return;
+        o.scriptPauseChanging=NO;
+        if(!error&&[value isKindOfClass:NSString.class]){
+            BOOL confirmed=[value isEqual:@"paused"];
+            if(confirmed&&!o.scriptCheckpointPaused)[o notice:[o label:@"Đã tạm dừng tại checkpoint" en:@"Paused at checkpoint"]];
+            o.scriptCheckpointPaused=confirmed;
+        }
     }];
 }
 - (void)stopScriptExecution {
     if(self.closed||!self.scriptInFlight)return;
     WKWebView *tab=self.executingScriptWeb;
-    self.autoScriptQueue=nil;self.scriptRunToken++;self.scriptInFlight=NO;self.executingScriptWeb=nil;self.executingScriptID=nil;self.executingScriptCooperative=NO;self.scriptPauseRequested=NO;self.scriptPauseChanging=NO;
+    self.autoScriptQueue=nil;self.scriptRunToken++;self.scriptInFlight=NO;self.executingScriptWeb=nil;self.executingScriptID=nil;self.executingScriptCooperative=NO;self.scriptPauseRequested=NO;self.scriptPauseChanging=NO;self.scriptCheckpointPaused=NO;
     if(tab&&[self.tabs containsObject:tab]){
         // Do not resubmit a form or repeat an unknown navigation when stopping JS.
         NSURL *safeURL=[self.restorableURLs objectForKey:tab];
@@ -1712,8 +1736,9 @@ static NSDictionary *TDMetadata(NSString *source) {
     for(NSDictionary *record in self.scriptLibrary){
         BOOL enabled=[record[@"enabled"] boolValue],automatic=[record[@"automatic"] boolValue];
         BOOL executing=self.scriptInFlight&&[record[@"id"] isEqual:self.executingScriptID];
-        NSString *status=executing?(self.scriptPauseRequested?[self label:@"Chờ checkpoint" en:@"Pause requested"]:[self label:@"Đang chạy" en:@"Running"]):enabled?(automatic?[self label:@"Đã bật · tự chạy" en:@"Enabled · auto"]:[self label:@"Đã bật · thủ công" en:@"Enabled · manual"]):[self label:@"Đã tắt" en:@"Disabled"];
-        [rows addObject:@{@"title":record[@"name"],@"detail":[NSString stringWithFormat:@"%@ · %@ · %@",record[@"extensionManifest"]?@"Extension JS":@"Userscript",status,record[@"origin"]]}];
+        NSString *status=executing?(self.scriptPauseRequested?(self.scriptCheckpointPaused?[self label:@"Đã tạm dừng" en:@"Paused"]:[self label:@"Chờ checkpoint" en:@"Pause requested"]):[self label:@"Đang chạy" en:@"Running"]):enabled?(automatic?[self label:@"Đã bật · tự chạy" en:@"Enabled · auto"]:[self label:@"Đã bật · thủ công" en:@"Enabled · manual"]):[self label:@"Đã tắt" en:@"Disabled"];
+        UIColor *stateColor=executing&&self.scriptPauseRequested?UIColor.systemOrangeColor:(enabled?UIColor.systemGreenColor:UIColor.secondaryLabelColor);
+        [rows addObject:@{@"title":record[@"name"],@"detail":[NSString stringWithFormat:@"%@ · %@ · %@",record[@"extensionManifest"]?@"Extension JS":@"Userscript",status,record[@"origin"]],@"detailColor":stateColor}];
         [entries addObject:@{@"kind":@"script",@"record":record}];
     }
     for(NSDictionary *record in self.extensionLibrary){
@@ -1833,20 +1858,57 @@ static NSDictionary *TDMetadata(NSString *source) {
         [self notice:[self label:@"Đã tắt" en:@"Disabled"]];
     }else [self notice:[updated[@"automatic"] boolValue]?[self label:@"Đã bật · tự chạy từ lần tải trang tiếp theo" en:@"Enabled · automatic on next page load"]:[self label:@"Đã bật · chạy thủ công" en:@"Enabled · manual execution"]];
 }
+- (void)refreshRunningScriptPanel:(TDBrowserList *)list record:(NSDictionary *)record {
+    BOOL active=self.scriptInFlight&&[record[@"id"] isEqual:self.executingScriptID];
+    NSMutableArray *rows=[NSMutableArray array];
+    if(!active){
+        [rows addObject:@{@"title":self.scriptInFlight?[self label:@"Một script khác đang chạy" en:@"Another script is running"]:[self label:@"Đã kết thúc lần chạy" en:@"Run ended"],@"titleColor":UIColor.secondaryLabelColor,@"disabled":@YES}];
+    }else{
+        NSString *status=self.scriptPauseRequested?(self.scriptCheckpointPaused?[self label:@"Đã tạm dừng" en:@"Paused"]:[self label:@"Đang chờ checkpoint" en:@"Waiting for checkpoint"]):[self label:@"Đang chạy" en:@"Running"];
+        [rows addObject:@{@"title":status,@"titleColor":self.scriptPauseRequested?UIColor.systemOrangeColor:UIColor.systemGreenColor,@"disabled":@YES}];
+        if(self.executingScriptCooperative&&self.executingScriptWeb==self.web){
+            BOOL resume=self.scriptPauseRequested;
+            [rows addObject:@{@"title":resume?[self label:@"Tiếp tục" en:@"Resume"]:[self label:@"Tạm dừng" en:@"Pause"],@"titleColor":resume?UIColor.systemGreenColor:UIColor.systemOrangeColor,@"action":@"pause",@"disabled":@NO}];
+        }
+        [rows addObject:@{@"title":[self label:@"Tắt" en:@"Disable"],@"destructive":@YES,@"action":@"disable"}];
+        [rows addObject:@{@"title":[self label:@"Dừng lần chạy này" en:@"Stop current run"],@"destructive":@YES,@"action":@"stop"}];
+    }
+    if(![list.rows isEqualToArray:rows]){list.rows=rows;[list.tableView reloadData];}
+}
+- (void)showRunningScriptPanel:(NSDictionary *)record {
+    if([self activeBrowserModal])return;
+    TDBrowserList *list=[[TDBrowserList alloc] initWithStyle:UITableViewStyleInsetGrouped];list.title=record[@"name"];
+    list.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:list action:@selector(done)];
+    __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakList=list;
+    list.onClose=^{[weakList.navigationController dismissViewControllerAnimated:YES completion:nil];};
+    list.onSelect=^(NSUInteger index){
+        TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;
+        if(!o||!page||index>=page.rows.count||!o.scriptInFlight||![record[@"id"] isEqual:o.executingScriptID])return;
+        NSString *action=page.rows[index][@"action"];
+        if([action isEqual:@"pause"]){[o setCooperativeScriptPaused:!o.scriptPauseRequested];[o refreshRunningScriptPanel:page record:record];return;}
+        if([action isEqual:@"disable"]||[action isEqual:@"stop"]){
+            [page.navigationController dismissViewControllerAnimated:YES completion:^{
+                if([action isEqual:@"disable"])[o setScriptEnabled:NO record:record];
+                else if([record[@"id"] isEqual:o.executingScriptID])[o stopScriptExecution];
+            }];
+        }
+    };
+    [self refreshRunningScriptPanel:list record:record];
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];nav.modalPresentationStyle=UIModalPresentationFormSheet;
+    [self presentBrowserModal:nav];if(self.browserModal!=nav)return;
+    self.scriptRunPanel=list;
+    // Refresh in place; the one action changes label/color without dismissing the panel.
+    [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *timer){
+        TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;
+        if(!o||!page||o.closed||o.scriptRunPanel!=page||[o activeBrowserModal]!=page.navigationController){[timer invalidate];return;}
+        [o refreshRunningScriptPanel:page record:record];
+        if(o.scriptPauseRequested&&!o.scriptCheckpointPaused)[o pollScriptCheckpoint];
+    }];
+}
 - (void)showScriptRecord:(NSDictionary *)record {
     if(![self.scriptLibrary containsObject:record])return;
     if(self.scriptInFlight){
-        UIAlertController *busy=[UIAlertController alertControllerWithTitle:record[@"name"] message:[self label:@"Một script đang chạy. Dừng trước khi chỉnh sửa." en:@"A script is running. Stop it before editing."] preferredStyle:UIAlertControllerStyleAlert];
-        __weak typeof(self) weakSelf=self;
-        if([record[@"id"] isEqual:self.executingScriptID]&&self.executingScriptCooperative&&self.executingScriptWeb==self.web&&!self.scriptPauseChanging){
-            BOOL pause=!self.scriptPauseRequested;
-            [busy addAction:[UIAlertAction actionWithTitle:pause?[self label:@"Tạm dừng tại checkpoint" en:@"Pause at checkpoint"]:[self label:@"Tiếp tục" en:@"Resume"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){(void)a;[weakSelf setCooperativeScriptPaused:pause];}]];
-        }
-        if([record[@"id"] isEqual:self.executingScriptID]){
-            [busy addAction:[UIAlertAction actionWithTitle:[self label:@"Tắt" en:@"Disable"] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){(void)a;[weakSelf setScriptEnabled:NO record:record];}]];
-            [busy addAction:[UIAlertAction actionWithTitle:[self label:@"Dừng lần chạy này" en:@"Stop current run"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){(void)a;[weakSelf stopScriptExecution];}]];
-        }
-        [busy addAction:[UIAlertAction actionWithTitle:[self label:@"Đóng" en:@"Close"] style:UIAlertActionStyleCancel handler:nil]];[self presentBrowserModal:busy];return;
+        [self showRunningScriptPanel:record];return;
     }
     NSDictionary *metadata=TDMetadata(record[@"source"]);
     NSString *detail=[NSString stringWithFormat:@"%@ · %@\n%@",
@@ -2282,7 +2344,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     __weak typeof(self) weakSelf=self;
         [o pauseTabSync];
         o.scriptInFlight=YES;o.executingScriptWeb=tab;o.executingScriptID=record[@"id"];NSUInteger token=++o.scriptRunToken;
-        o.executingScriptCooperative=[meta[@"teledrive-pause"] isEqual:@"cooperative"];o.scriptPauseRequested=NO;o.scriptPauseChanging=NO;
+        o.executingScriptCooperative=[meta[@"teledrive-pause"] isEqual:@"cooperative"];o.scriptPauseRequested=NO;o.scriptPauseChanging=NO;o.scriptCheckpointPaused=NO;
         NSDictionary *stored=[record[@"values"] isKindOfClass:NSDictionary.class]?record[@"values"]:@{};
         NSData *storedJSON=[NSJSONSerialization dataWithJSONObject:stored options:0 error:NULL];
         if(!storedJSON||storedJSON.length>32768)stored=@{};
@@ -2298,7 +2360,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
             inFrame:nil inContentWorld:[WKContentWorld worldWithName:world] completionHandler:^(id result,NSError *error){
                 TDPrivateBrowser *owner=weakSelf;
                 if(!owner||owner.closed||owner.scriptRunToken!=token)return;
-                owner.scriptInFlight=NO;owner.executingScriptWeb=nil;owner.executingScriptID=nil;owner.executingScriptCooperative=NO;owner.scriptPauseRequested=NO;owner.scriptPauseChanging=NO;
+                owner.scriptInFlight=NO;owner.executingScriptWeb=nil;owner.executingScriptID=nil;owner.executingScriptCooperative=NO;owner.scriptPauseRequested=NO;owner.scriptPauseChanging=NO;owner.scriptCheckpointPaused=NO;
                 if(!owner.regionVisible||owner.foregroundInactive||owner.web!=tab||owner.documentEpoch!=epoch||![origin isEqualToString:TDOrigin(tab.URL)]||![owner.scriptLibrary containsObject:record])return;
                 NSData *data=[result isKindOfClass:NSString.class]?[result dataUsingEncoding:NSUTF8StringEncoding]:nil;
                 id value=data.length<=65536&&data?[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]:nil;
