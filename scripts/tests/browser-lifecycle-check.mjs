@@ -63,8 +63,8 @@ test('URL package downloads are isolated, bounded and HTTPS-only', () => {
   assert.ok(native.includes('[mime isEqual:@"text/html"]'));
 });
 test('URL import uses shared validators and cancels stale downloads', () => {
-  assert.ok(native.includes('showURLImport:@"script"'));
-  assert.ok(native.includes('showURLImport:@"extension"'));
+  assert.ok(native.includes('showPackageImportChoices:scriptImport?@"script":@"extension"'));
+  assert.ok(native.includes('[o showURLImport:kind]'));
   assert.ok(native.includes('[owner importExtensionData:data origin:origin]'));
   assert.ok(native.includes('[owner saveImportedScript:scriptData name:url.lastPathComponent'));
   assert.ok(native.includes('owner.web!=tab||owner.documentEpoch!=epoch'));
