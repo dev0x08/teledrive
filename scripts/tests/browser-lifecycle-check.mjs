@@ -129,3 +129,16 @@ test('cooperative pause uses opt-in and the active script world',()=>{
   assert.ok(native.includes('!self.executingScriptCooperative||self.scriptPauseChanging'));
   assert.ok(native.includes('Yêu cầu tạm dừng tại checkpoint tiếp theo'));
 });
+
+test('one script enable action controls both enabled and automatic consent',()=>{
+  const menu=part('- (void)showScriptRecord:(NSDictionary *)record {','- (void)showExtensionTools {');
+  const toggle=part('- (void)setScriptEnabled:(BOOL)enabled record:(NSDictionary *)record {','- (void)showScriptRecord:(NSDictionary *)record {');
+  assert.ok(!menu.includes('Bật tự chạy trên website này'));
+  assert.ok(!menu.includes('Tắt tự chạy'));
+  assert.ok(menu.includes('[o setScriptEnabled:YES record:record]'));
+  assert.ok(menu.includes('[o setScriptEnabled:NO record:record]'));
+  assert.ok(toggle.includes('updated[@"enabled"]=@(enabled)'));
+  assert.ok(toggle.includes('updated[@"automatic"]=@(enabled&&[self scriptSupportsAutomaticRun:record])'));
+  assert.ok(toggle.includes('[self autoScriptQueue removeObject:record[@"id"]]') || toggle.includes('[self.autoScriptQueue removeObject:record[@"id"]]'));
+  assert.ok(toggle.includes('[self stopScriptExecution]'));
+});
