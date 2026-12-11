@@ -1011,7 +1011,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
         UILabel *placeholder=[self.cardPlaceholder objectForKey:tab];
         if(placeholder)placeholder.text=tab.loading?[self label:@"Đang tải…" en:@"Loading…"]:
           [self.deferredURLs objectForKey:tab]?[self label:@"Chưa mở" en:@"Not opened"]:
-          [self.failedPageURLs objectForKey:tab]?[self label:@"Không tải được trang" en:@"Page load failed"]:
+          [self.pageFailures objectForKey:tab]?[self label:@"Không tải được trang" en:@"Page load failed"]:
           [self label:@"Chưa có ảnh xem trước" en:@"No preview yet"];
     }
 }
@@ -1135,7 +1135,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 }
 - (void)refreshStatus {
     [self refreshPageError];
-    if([self.pageFailures objectForKey:self.web]&&!self.running&&!self.paused){self.status.hidden=YES;self.status.text=nil;return;}
+    if(self.web&&[self.pageFailures objectForKey:self.web]&&!self.running&&!self.paused){self.status.hidden=YES;self.status.text=nil;return;}
     if(self.running||self.paused){
         self.status.hidden=NO;
         self.status.text=self.lastTaskStatus?:[self label:@"Đang chạy" en:@"Running"];
@@ -1242,7 +1242,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     if(!web||![self.tabs containsObject:web]||self.closed||self.clearingBrowserData)return;
     NSURL *reported=error.userInfo[NSURLErrorFailingURLErrorKey];
     if(![reported isKindOfClass:NSURL.class])reported=nil;
-    NSURL *target=TDHTTPS(reported.absoluteString?:@"")?:retryURL;
+    NSURL *target=TDHTTPS(reported.absoluteString?:@"")?:retryURL?:TDHTTPS(web.URL.absoluteString?:@"");
     if(retryURL)[self.failedPageURLs setObject:retryURL forKey:web];
     else [self.failedPageURLs removeObjectForKey:web];
     [self.pageFailures setObject:@{@"host":target.host?:@"",@"url":target.absoluteString?:@"",@"domain":error.domain?:@"",@"code":@(error.code)} forKey:web];
@@ -1257,7 +1257,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self refreshPageProgress];
 }
 - (void)retryFailedPage {
-    if(self.closed||self.foregroundInactive||self.clearingBrowserData||!self.regionVisible||self.pageErrorTab!=self.web||![self.pageFailures objectForKey:self.web])return;
+    if(self.closed||self.foregroundInactive||self.clearingBrowserData||!self.regionVisible||!self.web||self.pageErrorTab!=self.web||![self.pageFailures objectForKey:self.web])return;
     if([self.failedPageURLs objectForKey:self.web])[self reload];
     else [self goHome];
 }
@@ -1446,7 +1446,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     list.rows=rows;list.sectionLengths=lengths;list.sectionTitles=titles;[list.tableView reloadData];
 }
 - (BOOL)canSyncTabs {
-    return ![self.pageFailures objectForKey:self.web]&&self.tabSync.isActive&&self.web==self.tabSync.leader&&self.tabSync.targetCount>0&&self.regionVisible&&!self.closed&&!self.foregroundInactive&&!self.clearingBrowserData&&
+    return self.web&&![self.pageFailures objectForKey:self.web]&&self.tabSync.isActive&&self.web==self.tabSync.leader&&self.tabSync.targetCount>0&&self.regionVisible&&!self.closed&&!self.foregroundInactive&&!self.clearingBrowserData&&
         !self.running&&!self.paused&&!self.scriptInFlight&&!self.importPicker&&!self.pendingImportURL&&!self.fileReadInFlight&&!self.packageDownload&&!self.extensionLoading&&!self.tabOverview&&!self.address.isFirstResponder&&![self activeBrowserModal]&&UIApplication.sharedApplication.applicationState==UIApplicationStateActive;
 }
 - (void)startTabSyncControlTimer {
@@ -3727,14 +3727,15 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)web {
     if(web==self.preloadingTab){
         NSURL *retry=self.preloadingURL;self.preloadingTab=nil;self.preloadingURL=nil;
-        if(retry)[self.deferredURLs setObject:retry forKey:web];[self refreshTabs];
+        if(retry)[self.deferredURLs setObject:retry forKey:web];[self.pendingGetURLs removeObjectForKey:web];[self.suppressAutomaticOnce removeObject:web];[self refreshTabs];return;
     }
     if(web==self.web){[self cancelURLImport];[self cancelFileImport];[self cancelPageDialog];[self.tabSync invalidateControlCapture];self.documentEpoch++;self.autoScriptQueue=nil;}
     [self.suppressAutomaticOnce removeObject:web];[self.pendingGetURLs removeObjectForKey:web];[self.tabPreviews removeObjectForKey:web];[self.previewRequests removeObjectForKey:web];
     [self.pausedRecipes removeObjectForKey:web];
     if(web==self.executingScriptWeb){self.scriptRunToken++;self.scriptInFlight=NO;self.executingScriptWeb=nil;self.autoScriptQueue=nil;}
     if(web==self.recipeWeb)[self finish:[self label:@"Trang đã dừng; hãy tải lại" en:@"Page stopped; reload to continue"]];
-    [self recordPageFailure:[NSError errorWithDomain:WKErrorDomain code:WKErrorWebContentProcessTerminated userInfo:nil] web:web retryURL:[self.restorableURLs objectForKey:web]];
+    NSURL *lastGET=[self.restorableURLs objectForKey:web];
+    [self recordPageFailure:[NSError errorWithDomain:WKErrorDomain code:WKErrorWebContentProcessTerminated userInfo:nil] web:web retryURL:[lastGET isEqual:web.URL]?lastGET:nil];
 }
 // Always resolve a WebKit JavaScript dialog exactly once, including on lifecycle changes.
 - (void)resolvePageDialog:(BOOL)accepted dismiss:(BOOL)dismiss {
