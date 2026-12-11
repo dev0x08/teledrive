@@ -72,12 +72,15 @@ test('URL import uses shared validators and cancels stale downloads', () => {
   assert.ok(native.includes('[trim hasPrefix:@"<"]'));
 });
 
-test('Files import uses copied files and separate folder picker', () => {
-  assert.ok(native.includes('folder?@[UTTypeFolder]:@[UTTypeData]'));
-  assert.ok(native.includes('initForOpeningContentTypes:types asCopy:!folder'));
+test('Files import uses one extension picker for archives and folders', () => {
+  assert.ok(native.includes('script?@[UTTypeData]:@[UTTypeData,UTTypeFolder]'));
+  assert.ok(native.includes('initForOpeningContentTypes:types asCopy:script'));
   assert.ok(native.includes('coordinateReadingItemAtURL:url'));
   assert.ok(native.includes('Hãy chọn tệp .js hoặc .user.js.'));
-  assert.ok(native.includes('Hãy chọn tệp .zip hoặc .crx.'));
+  assert.ok(native.includes('Hãy chọn tệp .zip, .crx hoặc thư mục Extension.'));
+  assert.ok(native.includes('if(directory.boolValue){[self importCSSFolder:readURL origin:origin];return;}'));
+  assert.ok(!native.includes('Chọn thư mục Extension'));
+  assert.ok(!native.includes('openFilePicker:'));
 });
 test('Files callback retains selection until dismissal and foreground activation', () => {
   assert.ok(native.includes('self.pendingImportURL=url;self.pendingImportReady=NO'));
