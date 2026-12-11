@@ -400,3 +400,19 @@ test('browser notices use one queued native popup and never the URL status strip
   assert.ok(native.includes('[self.noticeQueue removeAllObjects]'));
   assert.ok(native.includes('[self recordPageFailure:error web:web retryURL:pendingGet]'));
 });
+
+test('browser tools use grouped native bottom sheet and only available task actions',()=>{
+  const tools=part('- (void)showTools {','- (void)notice:');
+  assert.ok(tools.includes('UITableViewStyleInsetGrouped'));
+  assert.ok(tools.includes('UIModalPresentationPageSheet'));
+  assert.ok(tools.includes('mediumDetent')&&tools.includes('largeDetent'));
+  assert.ok(tools.includes('prefersGrabberVisible=YES'));
+  assert.ok(tools.includes('list.sectionLengths=lengths;list.sectionTitles=titles'));
+  assert.ok(!tools.includes('UIAlertControllerStyleActionSheet'));
+  assert.ok(tools.includes('if(canStart)')&&tools.includes('if(canPause)')&&tools.includes('if(canResume)')&&tools.includes('if(canStop)')&&tools.includes('if(canStopScript)'));
+  assert.ok(tools.includes('o.documentEpoch!=epoch')&&tools.includes('o.web!=weakTab'));
+  assert.ok(tools.includes('dismissViewControllerAnimated:YES completion:'));
+  assert.ok(tools.includes('[o showExtensionManager]'));
+  assert.ok(tools.includes('failedAddress.length?failedAddress:tab.URL.absoluteString'));
+  assert.ok(!native.includes('toolsPopup'));
+});
