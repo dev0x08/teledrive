@@ -308,11 +308,12 @@ test('encrypted DNS modes are mutually exclusive with legacy proxy',()=>{
 });
 
 
-test('package manager separates imports and installed package types with stable actions',()=>{
-  const manager=part('- (void)showExtensionManager {','- (void)showImportedFiles:');
+test('package manager opens dedicated source selection modals',()=>{
+  const manager=part('- (void)showExtensionManager {','- (void)showPackageImportChoices:(NSString *)kind {');
+  const choice=part('- (void)showPackageImportChoices:(NSString *)kind {','- (void)showImportedFiles:');
   for(const heading of ['Nhập Userscript','Nhập Extension','Userscript đã nhập','Extension đã nhập'])
     assert.ok(manager.includes(heading));
-  for(const action of ['scriptFile','scriptURL','extensionFile','extensionURL','scriptRecord','extensionRecord'])
+  for(const action of ['importScript','importExtension','scriptRecord','extensionRecord'])
     assert.ok(manager.includes('@"action":@"'+action+'"'));
   assert.ok(manager.includes('list.sectionLengths=lengths;list.sectionTitles=titles'));
   assert.ok(manager.includes('if(self.scriptInFlight){'));
@@ -321,5 +322,28 @@ test('package manager separates imports and installed package types with stable 
   assert.ok(manager.includes('[o.scriptLibrary containsObject:record]'));
   assert.ok(manager.includes('[o.extensionLibrary containsObject:record]'));
   assert.ok(!manager.includes('index-5'));
+  assert.ok(!manager.includes('@"action":@"file"'));
+  assert.ok(manager.includes('showPackageImportChoices:'));
+  assert.ok(choice.includes('UIModalPresentationFormSheet'));
+  assert.ok(choice.includes('o.documentEpoch!=epoch'));
+  assert.ok(choice.includes('[o pickImport:kind]')&&choice.includes('[o showURLImport:kind]'));
   assert.ok(manager.includes('Chưa có Userscript')&&manager.includes('Chưa có Extension'));
+});
+test('recipe manager groups actions and hides unavailable task controls',()=>{
+  const rows=part('- (void)refreshRecipeLibrary:(TDBrowserList *)list {','- (BOOL)canSyncTabs {');
+  const actions=part('- (void)showRecipeEditor {','- (void)showRecipeRecord:');
+  assert.ok(rows.includes('if(stoppable){')&&rows.includes('if(resumable)'));
+  assert.ok(rows.includes('if(selected)')&&rows.includes('if(selected&&!stoppable)'));
+  assert.ok(rows.includes('list.sectionLengths=lengths;list.sectionTitles=titles'));
+  assert.ok(actions.includes('page.rows[index]')&&!actions.includes('index-6'));
+});
+test('CSS manifests include Safari description and retain real validation',()=>{
+  const diagnostics=part('- (void)runNativeCSS:(NSDictionary *)files {','- (void)checkCSS:');
+  const activation=part('- (void)activateExtension:(NSDictionary *)record {','- (void)applicationResigned:');
+  assert.ok(diagnostics.includes('manifest[@"description"]'));
+  assert.ok(diagnostics.includes('for(NSError *issue in extension.errors)'));
+  assert.ok(diagnostics.includes('extension.requestedPermissions.count'));
+  assert.ok(activation.includes('@"description":@"TeleDrive imported CSS extension"'));
+  assert.ok(activation.includes('extension.errors.count||extension.requestedPermissions.count'));
+  assert.ok(native.includes('getComputedStyle(document.getElementById'));
 });
