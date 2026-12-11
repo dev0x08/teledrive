@@ -20,7 +20,8 @@ export function createBrowserRuntime(initial, metadata, requested, extensionMani
       pauseRequested = Boolean(value);
       if (!pauseRequested) release();
       return true;
-    }
+    },
+    state() { return sealed ? "ended" : pauseRequested ? (waiters.size ? "paused" : "pending") : "running"; }
   });
   const TD = Object.freeze({checkpoint});
   const clone = v => {
