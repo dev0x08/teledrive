@@ -69,7 +69,7 @@ test('URL import uses shared validators and cancels stale downloads', () => {
   assert.ok(native.includes('[owner saveImportedScript:scriptData name:url.lastPathComponent'));
   assert.ok(native.includes('owner.web!=tab||owner.documentEpoch!=epoch'));
   assert.ok(native.includes('if(web==self.web){[self cancelURLImport];[self cancelFileImport];self.documentEpoch++'));
-  assert.ok(native.includes('self.foregroundInactive=YES;[self stopPageProgress];\n    [self cancelURLImport]'));
+  assert.ok(native.includes('self.foregroundInactive=YES;[self stopPageProgress];[self.noticeQueue removeAllObjects];\n    [self cancelURLImport]'));
   assert.ok(native.includes('[trim hasPrefix:@"<"]'));
 });
 
