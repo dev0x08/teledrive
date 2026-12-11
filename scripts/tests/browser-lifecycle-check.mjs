@@ -347,3 +347,30 @@ test('CSS manifests include Safari description and retain real validation',()=>{
   assert.ok(activation.includes('extension.errors.count||extension.requestedPermissions.count'));
   assert.ok(native.includes('getComputedStyle(document.getElementById'));
 });
+
+
+test('navigation failure uses a native full browser content surface, not a status strip or HTML injection',()=>{
+  const panel=part('- (void)refreshPageError {','- (void)clearPageFailure:');
+  const failed=part('- (void)webView:(WKWebView *)web didFailProvisionalNavigation:(WKNavigation *)nav withError:(NSError *)error {\n    if(web==self.preloadingTab)', '- (void)webView:(WKWebView *)web didFailNavigation:');
+  assert.ok(panel.includes('UIScrollView *scroll=[UIScrollView new]'));
+  assert.ok(panel.includes('scroll.backgroundColor=UIColor.systemBackgroundColor'));
+  assert.ok(panel.includes('scroll.bottomAnchor constraintEqualToAnchor:self.webContainer.bottomAnchor'));
+  assert.ok(panel.includes('self.web.accessibilityElementsHidden=YES'));
+  assert.ok(panel.includes('Không thể truy cập trang web'));
+  assert.ok(panel.includes('NSURLErrorCannotFindHost')&&panel.includes('NSURLErrorNotConnectedToInternet'));
+  assert.ok(panel.includes('NSURLErrorSecureConnectionFailed'));
+  assert.ok(!panel.includes('loadHTMLString'));
+  assert.ok(failed.includes('NSURLErrorCancelled')&&failed.includes('[self recordPageFailure:error web:web retryURL:pendingGet]'));
+});
+test('error state is per tab, preserves failed address, retries GET only and clears on navigation',()=>{
+  const record=part('- (void)recordPageFailure:(NSError *)error web:(WKWebView *)web retryURL:(NSURL *)retryURL {','- (void)retryFailedPage {');
+  const reload=part('- (void)reload {','// Local omnibox suggestions.');
+  assert.ok(native.includes('self.pageFailures=[NSMapTable weakToStrongObjectsMapTable]'));
+  assert.ok(record.includes('forKey:web')&&record.includes('self.address.text=target.absoluteString'));
+  assert.ok(native.includes('NSString *failedAddress=[self.pageFailures objectForKey:tab]'));
+  assert.ok(native.includes('[self clearPageFailure:web];'));
+  assert.ok(reload.includes('requestWithURL:failedURL'));
+  assert.ok(reload.includes('else if([self.pageFailures objectForKey:self.web])[self goHome]'));
+  assert.ok(native.includes('self.web&&![self.pageFailures objectForKey:self.web]&&self.tabSync.isActive'));
+  assert.ok(native.includes('[self.pageFailures removeAllObjects]'));
+});
