@@ -65,7 +65,7 @@ test('URL import uses shared validators and cancels stale downloads', () => {
   assert.ok(native.includes('showURLImport:@"script"'));
   assert.ok(native.includes('showURLImport:@"extension"'));
   assert.ok(native.includes('[owner importExtensionData:data origin:origin]'));
-  assert.ok(native.includes('[self saveImportedScript:TDReadSmallFile(readURL,262144) name:url.lastPathComponent'));
+  assert.ok(native.includes('[owner saveImportedScript:scriptData name:url.lastPathComponent'));
   assert.ok(native.includes('owner.web!=tab||owner.documentEpoch!=epoch'));
   assert.ok(native.includes('if(web==self.web){[self cancelURLImport];[self cancelFileImport];self.documentEpoch++'));
   assert.ok(native.includes('self.foregroundInactive=YES;\n    [self cancelURLImport]'));
@@ -78,7 +78,7 @@ test('Files import uses one extension picker for archives and folders', () => {
   assert.ok(native.includes('coordinateReadingItemAtURL:url'));
   assert.ok(native.includes('Hãy chọn tệp .js hoặc .user.js.'));
   assert.ok(native.includes('Hãy chọn tệp .zip, .crx hoặc thư mục Extension.'));
-  assert.ok(native.includes('if(directory.boolValue){[self importCSSFolder:readURL origin:origin];return;}'));
+  assert.ok(native.includes('files=[snapshot copy];return;'));
   assert.ok(!native.includes('Chọn thư mục Extension'));
   assert.ok(!native.includes('openFilePicker:'));
 });
@@ -96,7 +96,7 @@ test('import results and pending task scheduling are scoped', () => {
   assert.ok(native.includes('[owner notice:message];[owner showFileImportResult]'));
   assert.ok(native.includes('if(owner.lastTaskStatus.length)[owner showFileImportResult]'));
   assert.ok(native.includes('o.web!=tab||o.documentEpoch!=epoch||![o.lastTaskStatus isEqual:message]'));
-  assert.ok(native.includes('self.importPicker||self.pendingImportURL||self.packageDownload||self.extensionLoading||self.scriptInFlight'));
+  assert.ok(native.includes('self.importPicker||self.pendingImportURL||self.fileReadInFlight||self.packageDownload||self.extensionLoading||self.scriptInFlight'));
 });
 test('extension activation and source editing revalidate state', () => {
   assert.ok(native.includes('o.web!=activationTab||o.documentEpoch!=activationEpoch'));
@@ -114,4 +114,18 @@ test('running script is identified and can be stopped from its record', () => {
   assert.ok(native.includes('owner.executingScriptID=nil'));
   assert.ok(native.includes('BOOL executing=self.scriptInFlight&&[record[@"id"] isEqual:self.executingScriptID]'));
   assert.ok(native.includes('[weakSelf stopScriptExecution]'));
+});
+
+test('file provider work runs off main and stale results are discarded',()=>{
+  assert.ok(native.includes('dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0)'));
+  assert.ok(native.includes('[self.fileReadCoordinator cancel]'));
+  assert.ok(native.includes('owner.fileReadGeneration!=generation'));
+  assert.ok(native.includes('if(scoped)[url stopAccessingSecurityScopedResource]'));
+  assert.ok(native.includes('if(self.fileReadInFlight)[self cancelFileImport]'));
+});
+test('cooperative pause uses opt-in and the active script world',()=>{
+  assert.ok(native.includes('o.executingScriptCooperative=[meta[@"teledrive-pause"] isEqual:@"cooperative"]'));
+  assert.ok(native.includes('c.token===runToken&&c.control.setPaused(paused)'));
+  assert.ok(native.includes('!self.executingScriptCooperative||self.scriptPauseChanging'));
+  assert.ok(native.includes('Yêu cầu tạm dừng tại checkpoint tiếp theo'));
 });
