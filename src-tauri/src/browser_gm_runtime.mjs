@@ -5,6 +5,24 @@ export function createBrowserRuntime(initial, metadata, requested, extensionMani
   const data = Object.assign(Object.create(null), initial || {});
   const logs = [];
   let sealed = false;
+  // Cooperative execution only: arbitrary synchronous JS cannot be suspended.
+  let pauseRequested = false;
+  const waiters = new Set();
+  const checkpoint = async () => {
+    if (sealed) throw new Error("Execution ended");
+    while (pauseRequested && !sealed) await new Promise(resolve => waiters.add(resolve));
+    if (sealed) throw new Error("Execution ended");
+  };
+  const release = () => { for (const resolve of waiters) resolve(); waiters.clear(); };
+  const control = Object.freeze({
+    setPaused(value) {
+      if (sealed) return false;
+      pauseRequested = Boolean(value);
+      if (!pauseRequested) release();
+      return true;
+    }
+  });
+  const TD = Object.freeze({checkpoint});
   const clone = v => {
     const json = JSON.stringify(v);
     if (json === undefined) throw new TypeError("JSON-compatible values required");
@@ -82,6 +100,19 @@ export function createBrowserRuntime(initial, metadata, requested, extensionMani
       return result;
     };
     const local = Object.freeze({
+      getKeys(cb) {
+        const p=Promise.resolve().then(keys);
+        if(typeof cb==="function"){p.then(cb);return;} return p;
+      },
+      getBytesInUse(query, cb) {
+        if(typeof query==="function"){cb=query;query=null;}
+        const p=get(query).then(result => {
+          // Defaults are not storage entries; count only requested existing keys.
+          if(query && typeof query==="object" && !Array.isArray(query)) throw new TypeError("Expected keys, not defaults");
+          return Object.entries(result).reduce((n,[k,v])=>n+new TextEncoder().encode(k).length+new TextEncoder().encode(JSON.stringify(v)).length,0);
+        });
+        if(typeof cb==="function"){p.then(cb);return;} return p;
+      },
       get(query, cb) { const p=get(query); if(typeof cb==="function"){p.then(cb);return;} return p; },
       set(items, cb) {
         const p=Promise.resolve().then(()=> {
@@ -105,5 +136,6 @@ export function createBrowserRuntime(initial, metadata, requested, extensionMani
     chrome=Object.freeze({storage:Object.freeze({local}),runtime:Object.freeze({getManifest:()=>clone(extensionManifest)})});
   }
   return Object.freeze({legacy:Object.freeze(legacy), GM:Object.freeze(GM), chrome,
-    finish() { sealed=true; return JSON.stringify({values:data,logs}); }});
+    TD, control,
+    finish() { sealed=true; release(); return JSON.stringify({values:data,logs}); }});
 }
