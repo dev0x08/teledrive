@@ -156,7 +156,7 @@ test('pause action changes label and semantic color in place',()=>{
 
 test('package diagnostics runs in settings using isolated WebKit and shared execution body',()=>{
   const diag=part('@interface TDPackageSelfTest','@interface TDPrivateBrowser');
-  assert.ok(native.includes('else if(i==6){TDPackageSelfTest'));
+  assert.ok(native.includes('else if([action isEqual:@"diagnostics"]){TDPackageSelfTest'));
   assert.ok(native.includes('NSString *body=TDUserscriptBody(source)'));
   assert.ok(diag.includes('config.websiteDataStore=WKWebsiteDataStore.nonPersistentDataStore'));
   assert.ok(diag.includes('callAsyncJavaScript:TDUserscriptBody(source)'));
@@ -251,4 +251,22 @@ test('membership changes preserve user activation without automatic leader promo
   assert.ok(native.includes('Đang bật · thêm tab phụ'));
   assert.ok(native.includes('if(o.tabSync.isActive)[o pauseTabSync]'));
   assert.ok(native.includes('else if([action isEqual:@"clear"]){[o pauseTabSync];[o.tabSync reset]'));
+});
+
+test('browser settings put homepage and search first and move history actions inside history',()=>{
+  const settings=part('- (void)refreshBrowserSettings:(TDBrowserList *)list {','- (NSURL *)configuredHomeURL {');
+  assert.ok(settings.indexOf('@"action":@"home"')<settings.indexOf('@"action":@"search"'));
+  assert.ok(settings.indexOf('@"action":@"search"')<settings.indexOf('@"action":@"restore"'));
+  assert.ok(!settings.includes('@"action":@"delete"'));
+  assert.ok(!settings.includes('Lưu lịch sử truy cập'));
+  const history=part('- (void)refreshHistory:(TDBrowserList *)history {','- (void)showDeleteDataFrom:(TDBrowserList *)list {');
+  assert.ok(history.includes('@"action":@"save"'));
+  assert.ok(history.includes('@"action":@"delete"'));
+  assert.ok(history.includes('[o refreshHistory:page];[o refreshBrowserSettings:weakSettings]'));
+  assert.ok(history.includes('NSArray *seconds=@[@900,@86400,@604800,@0]'));
+  assert.ok(!history.includes('clearWebsiteData:'));
+  const data=part('- (void)showDeleteDataFrom:(TDBrowserList *)list {','- (void)clearWebsiteData:(BOOL)all from:(TDBrowserList *)list {');
+  assert.ok(!data.includes('historyEntries'));
+  assert.ok(data.includes('clearWebsiteData:NO'));
+  assert.ok(data.includes('clearWebsiteData:YES'));
 });
