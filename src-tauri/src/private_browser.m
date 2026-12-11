@@ -2515,6 +2515,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     [self saveTabSession];
     self.foregroundInactive=YES;
     [self cancelURLImport];
+    if(self.fileReadInFlight)[self cancelFileImport];
     [self cancelSavedHomePreload];
     [self pauseTabSync];
     [self.pausedRecipes removeAllObjects];
