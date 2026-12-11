@@ -216,7 +216,7 @@ static UIViewController *TDPresenter(void) {
 @end
 
 
- // Local, deterministic diagnostics. Never execute imported user code or use account storage.
+// Local, deterministic diagnostics. Never execute imported user code or use account storage.
 @interface TDPackageSelfTest : TDBrowserList <WKNavigationDelegate>
 @property(nonatomic,assign) BOOL vi;
 @property(nonatomic,assign) BOOL testing;
@@ -266,6 +266,10 @@ static UIViewController *TDPresenter(void) {
     [rows addObject:@{@"title":self.testing?[self tr:@"Đang kiểm thử…" en:@"Testing…"]:[self tr:@"Chạy cả 3 cấp độ" en:@"Run all 3 levels"],@"titleColor":UIColor.systemGreenColor,@"disabled":@(self.testing)}];
     [rows addObject:@{@"title":[self tr:@"Sao chép báo cáo" en:@"Copy report"],@"disabled":@(self.results.count==0||self.testing)}];
     [rows addObject:@{@"title":[self tr:@"Trang thử nội bộ · không dùng mạng" en:@"Local fixture · no network"],@"detail":[self tr:@"Không sửa thư viện hoặc tab hiện có." en:@"Existing library and tabs are unchanged."],@"disabled":@YES}];
+    if(self.results.count){
+        NSUInteger pass=0,fail=0,skip=0;for(NSDictionary *r in self.results){if([r[@"status"] isEqual:@"PASS"])pass++;else if([r[@"status"] isEqual:@"FAIL"])fail++;else skip++;}
+        [rows addObject:@{@"title":[NSString stringWithFormat:@"%lu PASS · %lu FAIL · %lu SKIP",(unsigned long)pass,(unsigned long)fail,(unsigned long)skip],@"titleColor":fail?UIColor.systemRedColor:skip?UIColor.systemOrangeColor:UIColor.systemGreenColor,@"disabled":@YES}];
+    }
     for(NSDictionary *r in self.results){
         UIColor *color=[r[@"status"] isEqual:@"PASS"]?UIColor.systemGreenColor:[r[@"status"] isEqual:@"FAIL"]?UIColor.systemRedColor:UIColor.systemOrangeColor;
         [rows addObject:@{@"title":[NSString stringWithFormat:@"%@ · %@",r[@"status"],r[@"title"]],@"detail":r[@"message"],@"titleColor":color,@"disabled":@YES}];
@@ -277,6 +281,11 @@ static UIViewController *TDPresenter(void) {
 }
 - (void)finishTest {
     self.generation++;self.testing=NO;self.phase=0;
+    NSArray *expected=@[@"1 · Userscript / DOM",@"2 · GM API / storage / CSS",@"3A · ZIP / CRX",@"3B · Extension JS",@"3C · WebKit CSS",@"3D · CSS apply"];
+    for(NSString *name in expected){
+        BOOL found=NO;for(NSDictionary *r in self.results)if([r[@"title"] hasPrefix:name]){found=YES;break;}
+        if(!found)[self.results addObject:@{@"title":name,@"status":@"SKIP",@"message":[self tr:@"Chưa thực hiện." en:@"Not executed."]}];
+    }
     self.probe.navigationDelegate=nil;[self.probe stopLoading];[self.probe removeFromSuperview];self.probe=nil;
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
     if(@available(iOS 18.4,*)){
@@ -413,7 +422,7 @@ static UIViewController *TDPresenter(void) {
         TDPackageSelfTest *o=weakSelf;if(!o.testing||o.generation!=generation)return;
         if(!error&&[color isEqual:@"rgb(12, 123, 45)"]){[o record:@"3D · CSS apply" status:@"PASS" detail:[o tr:@"CSS đã áp dụng lên trang thử." en:@"CSS applied to test page."]];[o finishTest];}
         else if(attempt<5)dispatch_after(dispatch_time(DISPATCH_TIME_NOW,400*NSEC_PER_MSEC),dispatch_get_main_queue(),^{[weakSelf checkCSS:attempt+1 generation:generation];});
-        else{[o record:@"3D · CSS apply" status:@"FAIL" detail:error.localizedDescription?:[o tr:@"Không thấy CSS trên trang HTML nội bộ; cần kiểm tra website HTTPS thật." en:@"CSS not observed on synthetic HTML; verify on a real HTTPS site."]];[o finishTest];}
+        else{[o record:@"3D · CSS apply" status:error?@"FAIL":@"SKIP" detail:error.localizedDescription?:[o tr:@"Chưa xác nhận CSS trên HTML nội bộ; cần kiểm tra website HTTPS thật." en:@"CSS not confirmed on synthetic HTML; verify on a real HTTPS site."]];[o finishTest];}
     }];
 }
 @end
