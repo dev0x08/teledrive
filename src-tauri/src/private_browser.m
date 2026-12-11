@@ -5,6 +5,8 @@
 #import <math.h>
 #import "browser_archive.h"
 #import "browser_tab_sync.h"
+#import "browser_secure_proxy.h"
+#import <Network/Network.h>
 #import "browser_gm_generated.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <Availability.h>
@@ -532,6 +534,12 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,strong) UIButton *addTabButton;
 @property(nonatomic,strong) NSMutableArray<WKWebView *> *tabs;
 @property(nonatomic,strong) WKWebsiteDataStore *dataStore;
+@property(nonatomic,strong) TDSecureBrowserProxy *secureProxy;
+@property(nonatomic,assign) BOOL secureProxyStarting;
+@property(nonatomic,assign) BOOL secureProxyEnabled;
+@property(nonatomic,assign) NSUInteger secureProxyGeneration;
+- (void)toggleSecureProxyFrom:(TDBrowserList *)list;
+- (void)stopSecureProxy;
 @property(nonatomic,strong) NSURL *tabSessionURL;
 @property(nonatomic,strong) NSMapTable<WKWebView *,NSURL *> *restorableURLs;
 @property(nonatomic,strong) NSMapTable<WKWebView *,NSURL *> *deferredURLs;
@@ -1629,6 +1637,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
         NSString *action=page.rows[i][@"action"];
         if([action isEqual:@"home"])[o showHomepageFrom:page];
         else if([action isEqual:@"search"])[o showSearchEnginesFrom:page];
+        else if([action isEqual:@"secureProxy"])[o toggleSecureProxyFrom:page];
         else if([action isEqual:@"restore"]){
             BOOL old=o.restoreTabsEnabled;o.restoreTabsEnabled=!old;
             if(![o saveBrowserPreferences]){o.restoreTabsEnabled=old;[o notice:[o label:@"Không lưu được cài đặt" en:@"Could not save settings"]];}
@@ -1645,17 +1654,61 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self presentBrowserModal:nav];
 }
 - (void)refreshBrowserSettings:(TDBrowserList *)list {
+    BOOL supported=NO;
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 170000
+    if(@available(iOS 17.0,*))supported=YES;
+#endif
+    NSString *proxyStatus=!supported?[self label:@"Cần iOS 17 trở lên" en:@"Requires iOS 17 or later"]:
+      self.secureProxyStarting?[self label:@"Đang khởi tạo…" en:@"Starting…"]:
+      self.secureProxyEnabled?(self.secureProxy.ready?[self label:@"DNS mã hóa · chỉ trình duyệt" en:@"Encrypted DNS · browser only"]:[self label:@"Mất kết nối · tắt để dùng mạng thường" en:@"Unavailable · turn off for normal network"]):
+      [self label:@"DNS mã hóa · không cần VPN" en:@"Encrypted DNS · no VPN"];
     list.rows=@[
       @{@"title":[self label:@"Trang chủ" en:@"Homepage"],@"detail":[self configuredHomeURL].absoluteString,@"action":@"home"},
       @{@"title":[self label:@"Công cụ tìm kiếm" en:@"Search engine"],@"detail":TDSearchEngine(self.searchEngineID)[@"name"],@"action":@"search"},
       @{@"title":[self label:@"Khôi phục tab trước đó" en:@"Restore previous tabs"],@"toggle":@(self.restoreTabsEnabled),@"action":@"restore"},
+      @{@"title":[self label:@"Hỗ trợ truy cập website" en:@"Website access assistance"],@"detail":proxyStatus,@"toggle":@(self.secureProxyEnabled||self.secureProxyStarting),@"disabled":@(!supported||self.secureProxyStarting),@"action":@"secureProxy"},
       @{@"title":[self label:@"Lịch sử truy cập" en:@"Browsing history"],@"detail":[NSString stringWithFormat:@"%lu %@",(unsigned long)self.historyEntries.count,[self label:@"lượt truy cập" en:@"visits"]],@"action":@"history"},
       @{@"title":[self label:@"Dữ liệu website" en:@"Website data"],@"detail":[self label:@"Cache và cookie" en:@"Cache and cookies"],@"action":@"data"},
       @{@"title":[self label:@"Kiểm thử tiện ích" en:@"Package diagnostics"],@"detail":[self label:@"Userscript · GM API · Extension" en:@"Userscript · GM API · Extension"],@"action":@"diagnostics"}
     ];
-    list.sectionLengths=@[@3,@2,@1];
+    list.sectionLengths=@[@4,@2,@1];
     list.sectionTitles=@[[self label:@"Chung" en:@"General"],[self label:@"Dữ liệu" en:@"Data"],[self label:@"Tiện ích" en:@"Tools"]];
     [list.tableView reloadData];
+}
+- (void)stopSecureProxy {
+    self.secureProxyGeneration++;self.secureProxyStarting=NO;self.secureProxyEnabled=NO;
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 170000
+    if(@available(iOS 17.0,*))self.dataStore.proxyConfigurations=@[];
+#endif
+    [self.secureProxy stop];self.secureProxy=nil;
+}
+- (void)toggleSecureProxyFrom:(TDBrowserList *)list {
+    if(self.closed||self.foregroundInactive||self.clearingBrowserData||self.secureProxyStarting)return;
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 170000
+    if(@available(iOS 17.0,*)){
+        if(self.secureProxyEnabled){[self stopSecureProxy];[self refreshBrowserSettings:list];return;}
+        if(self.running||self.paused||self.scriptInFlight||self.fileReadInFlight||self.packageDownload||self.extensionLoading){
+            [self notice:[self label:@"Dừng tác vụ trước khi đổi kết nối" en:@"Stop active tasks before changing connection"]];[self refreshBrowserSettings:list];return;
+        }
+        // Scope to the account-specific browser data store; Tauri/Telegram are untouched.
+        [self cancelSavedHomePreload];[self.tabSync invalidateControlCapture];
+        self.secureProxyStarting=YES;NSUInteger token=++self.secureProxyGeneration;
+        TDSecureBrowserProxy *proxy=[TDSecureBrowserProxy new];self.secureProxy=proxy;
+        [self refreshBrowserSettings:list];
+        __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakList=list;
+        [proxy startWithCompletion:^(NSArray *configs,NSString *error){
+            TDPrivateBrowser *o=weakSelf;if(!o||o.closed||o.secureProxyGeneration!=token)return;
+            o.secureProxyStarting=NO;
+            if(!configs.count||error||o.foregroundInactive){
+                [o stopSecureProxy];[o refreshBrowserSettings:weakList];
+                [o notice:[o label:@"Không khởi tạo được DNS mã hóa" en:@"Could not start encrypted DNS"]];return;
+            }
+            o.dataStore.proxyConfigurations=configs;
+            o.secureProxyEnabled=YES;[o refreshBrowserSettings:weakList];
+            [o notice:[o label:@"Đã bật · tải lại trang để thử kết nối" en:@"Enabled · reload page to try connection"]];
+        }];
+    }
+#endif
 }
 - (NSURL *)configuredHomeURL {
     return self.homepageURL?:TDHTTPS(@"https://www.google.com/");
@@ -3004,6 +3057,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     [self removeExtension];self.scriptID=nil;self.scriptSource=nil;self.scriptOrigin=nil;self.scriptName=nil;[self.scriptLogs removeAllObjects];
     for(WKWebView *tab in self.tabs){[tab stopLoading];tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab removeFromSuperview];}
     [self hideTabOverview];[self.tabPreviews removeAllObjects];[self.previewRequests removeAllObjects];
+    [self stopSecureProxy];
     [self.tabs removeAllObjects];self.web=nil;self.dataStore=nil;self.processPool=nil;self.extensionController=nil;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     if(currentBrowser==self)currentBrowser=nil;
