@@ -83,6 +83,14 @@ static NSURL *TDHTTPS(NSString *raw) {
 }
 @end
 
+static NSString *TDUserscriptBody(NSString *source) {
+    return [NSString stringWithFormat:@"%@\nconst __td=createBrowserRuntime(initial,meta,grants,isExtension?manifest:null);\n"
+            @"const {GM_getValue,GM_setValue,GM_deleteValue,GM_listValues,GM_log,GM_info,GM_getValues,GM_setValues,GM_deleteValues,GM_addStyle}=__td.legacy;\n"
+            @"const GM=__td.GM, chrome=__td.chrome, browser=__td.chrome, TD=__td.TD;\n"
+            @"if(cooperative)globalThis.__tdExecutionControl={token:runToken,control:__td.control};\n"
+            @"try { await (async function(){\n%@\n})(); return __td.finish(); } finally { if(globalThis.__tdExecutionControl?.token===runToken)delete globalThis.__tdExecutionControl; }",TD_BROWSER_GM_RUNTIME,source];
+}
+
 static const NSUInteger TDMaxTabs=8;
 // Recipes are data, never arbitrary executable JavaScript.
 static BOOL TDValidRecipe(id steps) {
@@ -205,6 +213,209 @@ static UIViewController *TDPresenter(void) {
     if(index.row<self.rows.count&&![self.rows[index.row][@"disabled"] boolValue]&&self.onSelect)self.onSelect(index.row);
 }
 - (void)done {if(self.onClose)self.onClose();}
+@end
+
+
+ // Local, deterministic diagnostics. Never execute imported user code or use account storage.
+@interface TDPackageSelfTest : TDBrowserList <WKNavigationDelegate>
+@property(nonatomic,assign) BOOL vi;
+@property(nonatomic,assign) BOOL testing;
+@property(nonatomic,assign) NSUInteger generation;
+@property(nonatomic,assign) NSUInteger phase;
+@property(nonatomic,strong) WKWebView *probe;
+@property(nonatomic,strong) NSMutableArray<NSDictionary *> *results;
+@property(nonatomic,strong) NSURL *fixtureDirectory;
+@property(nonatomic,strong) id testController;
+@property(nonatomic,strong) id testContext;
+- (void)beginTest;
+- (void)finishTest;
+- (void)refreshReport;
+- (void)record:(NSString *)name status:(NSString *)status detail:(NSString *)detail;
+- (void)runScriptTests;
+- (void)runExtensionTests;
+- (void)runNativeCSS:(NSDictionary *)files;
+- (void)checkCSS:(NSUInteger)attempt generation:(NSUInteger)generation;
+@end
+@implementation TDPackageSelfTest
+- (NSString *)tr:(NSString *)vi en:(NSString *)en {return self.vi?vi:en;}
+- (void)viewDidLoad {
+    [super viewDidLoad];self.title=[self tr:@"Kiểm thử tiện ích" en:@"Package diagnostics"];
+    self.results=[NSMutableArray array];
+    __weak typeof(self) weakSelf=self;
+    self.onSelect=^(NSUInteger i){
+        TDPackageSelfTest *o=weakSelf;if(!o)return;
+        if(i==0){if(!o.testing)[o beginTest];}
+        else if(i==1&&o.results.count){
+            NSMutableArray *lines=[NSMutableArray arrayWithObject:@"TeleDrive · Package diagnostics"];
+            [lines addObject:[NSString stringWithFormat:@"iOS %@",UIDevice.currentDevice.systemVersion]];
+            for(NSDictionary *r in o.results)[lines addObject:[NSString stringWithFormat:@"%@ · %@ · %@",r[@"title"],r[@"status"],r[@"message"]]];
+            UIPasteboard.generalPasteboard.string=[lines componentsJoinedByString:@"\n"];
+        }
+    };
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(interrupted:) name:UIApplicationDidEnterBackgroundNotification object:nil];
+    [self refreshReport];
+}
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    if(self.testing)[self finishTest];
+}
+- (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
+- (void)interrupted:(NSNotification *)note {(void)note;if(self.testing){[self record:@"Session" status:@"SKIP" detail:[self tr:@"Ứng dụng đã xuống nền." en:@"App entered background."]];[self finishTest];}}
+- (void)refreshReport {
+    NSMutableArray *rows=[NSMutableArray array];
+    [rows addObject:@{@"title":self.testing?[self tr:@"Đang kiểm thử…" en:@"Testing…"]:[self tr:@"Chạy cả 3 cấp độ" en:@"Run all 3 levels"],@"titleColor":UIColor.systemGreenColor,@"disabled":@(self.testing)}];
+    [rows addObject:@{@"title":[self tr:@"Sao chép báo cáo" en:@"Copy report"],@"disabled":@(self.results.count==0||self.testing)}];
+    [rows addObject:@{@"title":[self tr:@"Trang thử nội bộ · không dùng mạng" en:@"Local fixture · no network"],@"detail":[self tr:@"Không sửa thư viện hoặc tab hiện có." en:@"Existing library and tabs are unchanged."],@"disabled":@YES}];
+    for(NSDictionary *r in self.results){
+        UIColor *color=[r[@"status"] isEqual:@"PASS"]?UIColor.systemGreenColor:[r[@"status"] isEqual:@"FAIL"]?UIColor.systemRedColor:UIColor.systemOrangeColor;
+        [rows addObject:@{@"title":[NSString stringWithFormat:@"%@ · %@",r[@"status"],r[@"title"]],@"detail":r[@"message"],@"titleColor":color,@"disabled":@YES}];
+    }
+    self.rows=rows;[self.tableView reloadData];
+}
+- (void)record:(NSString *)name status:(NSString *)status detail:(NSString *)detail {
+    [self.results addObject:@{@"title":name,@"status":status,@"message":detail?:@""}];[self refreshReport];
+}
+- (void)finishTest {
+    self.generation++;self.testing=NO;self.phase=0;
+    self.probe.navigationDelegate=nil;[self.probe stopLoading];[self.probe removeFromSuperview];self.probe=nil;
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
+    if(@available(iOS 18.4,*)){
+        if(self.testController&&self.testContext)[(WKWebExtensionController *)self.testController unloadExtensionContext:self.testContext error:NULL];
+    }
+#endif
+    self.testContext=nil;self.testController=nil;
+    if(self.fixtureDirectory)[NSFileManager.defaultManager removeItemAtURL:self.fixtureDirectory error:NULL];
+    self.fixtureDirectory=nil;[self refreshReport];
+}
+- (void)beginTest {
+    if(self.testing||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
+    [self.results removeAllObjects];self.testing=YES;NSUInteger token=++self.generation;self.phase=1;
+    WKWebViewConfiguration *config=[WKWebViewConfiguration new];config.websiteDataStore=WKWebsiteDataStore.nonPersistentDataStore;
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
+    if(@available(iOS 18.4,*)){
+        WKWebExtensionControllerConfiguration *extensionConfig=[WKWebExtensionControllerConfiguration nonPersistentConfiguration];
+        extensionConfig.defaultWebsiteDataStore=config.websiteDataStore;
+        self.testController=[[WKWebExtensionController alloc] initWithConfiguration:extensionConfig];
+        config.webExtensionController=self.testController;
+    }
+#endif
+    self.probe=[[WKWebView alloc] initWithFrame:CGRectMake(0,0,1,1) configuration:config];
+    self.probe.navigationDelegate=self;self.probe.userInteractionEnabled=NO;self.probe.alpha=0.01;
+    [self.view addSubview:self.probe];[self refreshReport];
+    // No remote URL request: load constant HTML with a synthetic base, disallow subresources.
+    [self.probe loadHTMLString:@"<!doctype html><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'\"><div id='td-probe'>fixture</div>" baseURL:[NSURL URLWithString:@"https://teledrive-selftest.invalid/"]];
+    __weak typeof(self) weakSelf=self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,30*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+        TDPackageSelfTest *o=weakSelf;if(o.testing&&o.generation==token){[o record:@"Session" status:@"FAIL" detail:[o tr:@"Hết thời gian chờ (30 giây)." en:@"Timed out (30 seconds)."]];[o finishTest];}
+    });
+}
+- (void)webView:(WKWebView *)web decidePolicyForNavigationAction:(WKNavigationAction *)action decisionHandler:(void (^)(WKNavigationActionPolicy))handler {
+    NSURL *url=action.request.URL;
+    BOOL local=[url.absoluteString isEqual:@"about:blank"]||[url.absoluteString isEqual:@"https://teledrive-selftest.invalid/"];
+    handler(web==self.probe&&local?WKNavigationActionPolicyAllow:WKNavigationActionPolicyCancel);
+}
+- (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)nav {
+    (void)nav;if(!self.testing||web!=self.probe)return;
+    if(self.phase==1){self.phase=2;[self runScriptTests];}
+    else if(self.phase==3){self.phase=4;[self checkCSS:0 generation:self.generation];}
+}
+- (void)webView:(WKWebView *)web didFailNavigation:(WKNavigation *)nav withError:(NSError *)error {
+    (void)nav;if(web!=self.probe||!self.testing)return;
+    [self record:@"WebKit" status:@"FAIL" detail:error.localizedDescription];[self finishTest];
+}
+- (void)webView:(WKWebView *)web didFailProvisionalNavigation:(WKNavigation *)nav withError:(NSError *)error {[self webView:web didFailNavigation:nav withError:error];}
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)web {if(web==self.probe&&self.testing){[self record:@"WebKit" status:@"FAIL" detail:[self tr:@"Tiến trình WebKit kết thúc." en:@"WebKit process terminated."]];[self finishTest];}}
+- (void)runScriptTests {
+    NSUInteger token=self.generation;__weak typeof(self) weakSelf=self;
+    NSString *source=@"document.getElementById('td-probe').textContent='Userscript PASS';";
+    NSDictionary *args=@{@"initial":@{},@"meta":@{},@"grants":@[],@"isExtension":@NO,@"manifest":@{},@"cooperative":@NO,@"runToken":@"selftest-1"};
+    WKContentWorld *world=[WKContentWorld worldWithName:@"TeleDriveSelfTest"];
+    [self.probe callAsyncJavaScript:TDUserscriptBody(source) arguments:args inFrame:nil inContentWorld:world completionHandler:^(id value,NSError *error){
+        TDPackageSelfTest *o=weakSelf;if(!o.testing||o.generation!=token)return;
+        [o.probe evaluateJavaScript:@"document.getElementById('td-probe').textContent" completionHandler:^(id text,NSError *domError){
+            TDPackageSelfTest *p=weakSelf;if(!p.testing||p.generation!=token)return;
+            BOOL pass=!error&&!domError&&[value isKindOfClass:NSString.class]&&[text isEqual:@"Userscript PASS"];
+            [p record:@"1 · Userscript / DOM" status:pass?@"PASS":@"FAIL" detail:pass?[p tr:@"Mã chạy trong WKContentWorld, DOM đổi đúng." en:@"Isolated script executed and DOM changed."]:(error.localizedDescription?:domError.localizedDescription?:@"DOM mismatch")];
+            NSDictionary *args2=@{@"initial":@{},@"meta":@{@"name":@"Self test"},@"grants":@[@"GM_setValue",@"GM_getValue",@"GM_log",@"GM.addStyle",@"GM.setValue"],@"isExtension":@NO,@"manifest":@{},@"cooperative":@NO,@"runToken":@"selftest-2"};
+            NSString *source2=@"GM_setValue('count',7); if(GM_getValue('count')!==7)throw Error('GM read'); await GM.setValue('async',9); await GM.addStyle('#td-probe{font-weight:700}'); GM_log('ok');";
+            [p.probe callAsyncJavaScript:TDUserscriptBody(source2) arguments:args2 inFrame:nil inContentWorld:world completionHandler:^(id result,NSError *gmError){
+                TDPackageSelfTest *q=weakSelf;if(!q.testing||q.generation!=token)return;
+                NSData *data=[result isKindOfClass:NSString.class]?[result dataUsingEncoding:NSUTF8StringEncoding]:nil;
+                id obj=data?[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]:nil;
+                BOOL stored=!gmError&&[obj isKindOfClass:NSDictionary.class]&&[obj[@"values"] isEqual:@{@"count":@7,@"async":@9}]&&[obj[@"logs"] isEqual:@[@"ok"]];
+                [q.probe evaluateJavaScript:@"getComputedStyle(document.getElementById('td-probe')).fontWeight" completionHandler:^(id weight,NSError *styleError){
+                    TDPackageSelfTest *r=weakSelf;if(!r.testing||r.generation!=token)return;
+                    BOOL ok=stored&&!styleError&&[weight isEqual:@"700"];
+                    [r record:@"2 · GM API / storage / CSS" status:ok?@"PASS":@"FAIL" detail:ok?[r tr:@"Đọc/ghi GM, Promise, log và CSS đúng." en:@"GM storage, promise, log and CSS verified."]:(gmError.localizedDescription?:styleError.localizedDescription?:@"GM result mismatch")];
+                    [r runExtensionTests];
+                }];
+            }];
+        }];
+    }];
+}
+- (void)runExtensionTests {
+    NSUInteger token=self.generation;__weak typeof(self) weakSelf=self;
+    NSData *zip=[[NSData alloc] initWithBase64EncodedString:@"UEsDBBQAAAAAAAAAAACBeCllnwAAAJ8AAAANAAAAbWFuaWZlc3QuanNvbnsibWFuaWZlc3RfdmVyc2lvbiI6MywibmFtZSI6IlRlbGVEcml2ZSBTZWxmIFRlc3QiLCJ2ZXJzaW9uIjoiMS4wIiwiY29udGVudF9zY3JpcHRzIjpbeyJtYXRjaGVzIjpbImh0dHBzOi8vdGVsZWRyaXZlLXNlbGZ0ZXN0LmludmFsaWQvKiJdLCJjc3MiOlsidGVzdC5jc3MiXX1dfVBLAwQUAAAAAAAAAAAA/Zn/fDEAAAAxAAAACAAAAHRlc3QuY3NzI3RkLXByb2JlIHsgY29sb3I6IHJnYigxMiwgMTIzLCA0NSkgIWltcG9ydGFudDsgfVBLAQIUABQAAAAAAAAAAACBeCllnwAAAJ8AAAANAAAAAAAAAAAAAAAAAAAAAABtYW5pZmVzdC5qc29uUEsBAhQAFAAAAAAAAAAAAP2Z/3wxAAAAMQAAAAgAAAAAAAAAAAAAAAAAygAAAHRlc3QuY3NzUEsFBgAAAAACAAIAcQAAACEBAAAAAA==" options:0];
+    NSData *crx=[[NSData alloc] initWithBase64EncodedString:@"Q3IyNAMAAAAAAAAAUEsDBBQAAAAAAAAAAAA3tQTXugAAALoAAAANAAAAbWFuaWZlc3QuanNvbnsibWFuaWZlc3RfdmVyc2lvbiI6MywibmFtZSI6IlRlbGVEcml2ZSBKUyBTZWxmIFRlc3QiLCJ2ZXJzaW9uIjoiMS4wIiwicGVybWlzc2lvbnMiOlsic3RvcmFnZSJdLCJjb250ZW50X3NjcmlwdHMiOlt7Im1hdGNoZXMiOlsiaHR0cHM6Ly90ZWxlZHJpdmUtc2VsZnRlc3QuaW52YWxpZC8qIl0sImpzIjpbInRlc3QuanMiXX1dfVBLAwQUAAAAAAAAAAAANTgH7AoBAAAKAQAABwAAAHRlc3QuanNhd2FpdCBjaHJvbWUuc3RvcmFnZS5sb2NhbC5zZXQoe3Byb2JlOjMzfSk7IGNvbnN0IHN0b3JlZD1hd2FpdCBjaHJvbWUuc3RvcmFnZS5sb2NhbC5nZXQoJ3Byb2JlJyk7IGlmKHN0b3JlZC5wcm9iZSE9PTMzfHxjaHJvbWUucnVudGltZS5nZXRNYW5pZmVzdCgpLm5hbWUhPT0nVGVsZURyaXZlIEpTIFNlbGYgVGVzdCcpdGhyb3cgRXJyb3IoJ3N0b3JhZ2UnKTsgZG9jdW1lbnQuZ2V0RWxlbWVudEJ5SWQoJ3RkLXByb2JlJykuZGF0YXNldC5leHRlbnNpb249J3Bhc3MnO1BLAQIUABQAAAAAAAAAAAA3tQTXugAAALoAAAANAAAAAAAAAAAAAAAAAAAAAABtYW5pZmVzdC5qc29uUEsBAhQAFAAAAAAAAAAAADU4B+wKAQAACgEAAAcAAAAAAAAAAAAAAAAA5QAAAHRlc3QuanNQSwUGAAAAAAIAAgBwAAAAFAIAAAAA" options:0];
+    NSDictionary *css=TDUnpackBrowserArchive(zip),*js=TDUnpackBrowserArchive(crx);
+    BOOL zipOK=css[@"manifest.json"]&&css[@"test.css"],crxOK=js[@"manifest.json"]&&js[@"test.js"];
+    [self record:@"3A · ZIP / CRX" status:zipOK&&crxOK?@"PASS":@"FAIL" detail:[NSString stringWithFormat:@"ZIP %@ · CRX %@",zipOK?@"PASS":@"FAIL",crxOK?@"PASS":@"FAIL"]];
+    if(!crxOK){[self record:@"3B · Extension JS" status:@"SKIP" detail:@"CRX fixture failed"];[self runNativeCSS:css];return;}
+    id manifest=[NSJSONSerialization JSONObjectWithData:js[@"manifest.json"] options:0 error:NULL];
+    NSString *source=[[NSString alloc] initWithData:js[@"test.js"] encoding:NSUTF8StringEncoding];
+    if(![manifest isKindOfClass:NSDictionary.class]||!source.length){[self record:@"3B · Extension JS" status:@"FAIL" detail:@"Invalid fixture"];[self runNativeCSS:css];return;}
+    [self.probe callAsyncJavaScript:TDUserscriptBody(source) arguments:@{@"initial":@{},@"meta":@{},@"grants":@[],@"isExtension":@YES,@"manifest":manifest,@"cooperative":@NO,@"runToken":@"selftest-3"} inFrame:nil inContentWorld:[WKContentWorld worldWithName:@"TeleDriveSelfTestExtension"] completionHandler:^(id value,NSError *error){
+        TDPackageSelfTest *o=weakSelf;if(!o.testing||o.generation!=token)return;
+        NSData *data=[value isKindOfClass:NSString.class]?[value dataUsingEncoding:NSUTF8StringEncoding]:nil;
+        id obj=data?[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]:nil;
+        BOOL stored=!error&&[obj isKindOfClass:NSDictionary.class]&&[obj[@"values"] isEqual:@{@"probe":@33}];
+        [o.probe evaluateJavaScript:@"document.getElementById('td-probe').dataset.extension" completionHandler:^(id marker,NSError *domError){
+            TDPackageSelfTest *p=weakSelf;if(!p.testing||p.generation!=token)return;
+            BOOL pass=stored&&!domError&&[marker isEqual:@"pass"];
+            [p record:@"3B · Extension JS" status:pass?@"PASS":@"FAIL" detail:pass?[p tr:@"chrome.storage, manifest và DOM đúng." en:@"Chrome storage, manifest and DOM verified."]:(error.localizedDescription?:domError.localizedDescription?:@"Extension JS mismatch")];
+            [p runNativeCSS:css];
+        }];
+    }];
+}
+- (void)runNativeCSS:(NSDictionary *)files {
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
+    if(@available(iOS 18.4,*)){
+        if(!self.testController||!files[@"manifest.json"]||!files[@"test.css"]){[self record:@"3C · WebKit CSS" status:@"SKIP" detail:@"CSS fixture/controller unavailable"];[self finishTest];return;}
+        NSUInteger token=self.generation;
+        NSURL *dir=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[@"td-selftest-" stringByAppendingString:NSUUID.UUID.UUIDString]] isDirectory:YES];
+        self.fixtureDirectory=dir;
+        BOOL ok=[NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:NO attributes:nil error:NULL];
+        if(ok)for(NSString *name in @[@"manifest.json",@"test.css"])if(![files[name] writeToURL:[dir URLByAppendingPathComponent:name] options:NSDataWritingAtomic error:NULL]){ok=NO;break;}
+        if(!ok){[self record:@"3C · WebKit CSS" status:@"FAIL" detail:@"Fixture write failed"];[self finishTest];return;}
+        __weak typeof(self) weakSelf=self;
+        [WKWebExtension extensionWithResourceBaseURL:dir completionHandler:^(WKWebExtension *extension,NSError *error){
+            dispatch_async(dispatch_get_main_queue(),^{
+                TDPackageSelfTest *o=weakSelf;if(!o.testing||o.generation!=token)return;
+                if(error||!extension||extension.errors.count||extension.requestedPermissions.count){[o record:@"3C · WebKit CSS" status:@"FAIL" detail:error.localizedDescription?:@"WebExtension validation failed"];[o finishTest];return;}
+                WKWebExtensionContext *context=[[WKWebExtensionContext alloc] initForExtension:extension];
+                context.hasAccessToPrivateData=YES;
+                for(WKWebExtensionMatchPattern *pattern in extension.allRequestedMatchPatterns)[context setPermissionStatus:WKWebExtensionContextPermissionStatusGrantedExplicitly forMatchPattern:pattern];
+                NSError *loadError=nil;
+                if(![(WKWebExtensionController *)o.testController loadExtensionContext:context error:&loadError]){[o record:@"3C · WebKit CSS" status:@"FAIL" detail:loadError.localizedDescription?:@"Context load failed"];[o finishTest];return;}
+                o.testContext=context;[o record:@"3C · WebKit CSS load" status:@"PASS" detail:[o tr:@"WebKit đã tải context thử nghiệm." en:@"WebKit loaded test extension context."]];
+                o.phase=3;[o.probe loadHTMLString:@"<!doctype html><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'\"><div id='td-probe'>fixture</div>" baseURL:[NSURL URLWithString:@"https://teledrive-selftest.invalid/"]];
+            });
+        }];
+        return;
+    }
+#endif
+    [self record:@"3C · WebKit CSS" status:@"SKIP" detail:@"Requires iOS / SDK 18.4+"];[self finishTest];
+}
+- (void)checkCSS:(NSUInteger)attempt generation:(NSUInteger)generation {
+    if(!self.testing||self.generation!=generation)return;
+    __weak typeof(self) weakSelf=self;
+    [self.probe evaluateJavaScript:@"getComputedStyle(document.getElementById('td-probe')).color" completionHandler:^(id color,NSError *error){
+        TDPackageSelfTest *o=weakSelf;if(!o.testing||o.generation!=generation)return;
+        if(!error&&[color isEqual:@"rgb(12, 123, 45)"]){[o record:@"3D · CSS apply" status:@"PASS" detail:[o tr:@"CSS đã áp dụng lên trang thử." en:@"CSS applied to test page."]];[o finishTest];}
+        else if(attempt<5)dispatch_after(dispatch_time(DISPATCH_TIME_NOW,400*NSEC_PER_MSEC),dispatch_get_main_queue(),^{[weakSelf checkCSS:attempt+1 generation:generation];});
+        else{[o record:@"3D · CSS apply" status:@"FAIL" detail:error.localizedDescription?:[o tr:@"Không thấy CSS trên trang HTML nội bộ; cần kiểm tra website HTTPS thật." en:@"CSS not observed on synthetic HTML; verify on a real HTTPS site."]];[o finishTest];}
+    }];
+}
 @end
 
 @interface TDPrivateBrowser : UIViewController <WKNavigationDelegate,UITextFieldDelegate,WKUIDelegate,UIDocumentPickerDelegate>
@@ -1299,6 +1510,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
         else if(i==3)[o showDeleteDataFrom:page];
         else if(i==4)[o showSearchEnginesFrom:page];
         else if(i==5)[o showHomepageFrom:page];
+        else if(i==6){TDPackageSelfTest *diagnostics=[[TDPackageSelfTest alloc] initWithStyle:UITableViewStyleInsetGrouped];diagnostics.vi=o.vi;[page.navigationController pushViewController:diagnostics animated:YES];}
     };
     [self refreshBrowserSettings:list];
     UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
@@ -1312,7 +1524,8 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
       @{@"title":[self label:@"Lịch sử truy cập" en:@"Browsing history"],@"detail":[NSString stringWithFormat:@"%lu %@",(unsigned long)self.historyEntries.count,[self label:@"lượt truy cập" en:@"visits"]]},
       @{@"title":[self label:@"Xóa dữ liệu duyệt web" en:@"Delete browsing data"],@"destructive":@YES},
       @{@"title":[self label:@"Công cụ tìm kiếm" en:@"Search engine"],@"detail":TDSearchEngine(self.searchEngineID)[@"name"]},
-      @{@"title":[self label:@"Trang chủ" en:@"Homepage"],@"detail":[self configuredHomeURL].absoluteString}
+      @{@"title":[self label:@"Trang chủ" en:@"Homepage"],@"detail":[self configuredHomeURL].absoluteString},
+      @{@"title":[self label:@"Kiểm thử tiện ích" en:@"Package diagnostics"],@"detail":[self label:@"Userscript · GM API · Extension" en:@"Userscript · GM API · Extension"]}
     ];
     [list.tableView reloadData];
 }
@@ -2355,11 +2568,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
         if(!storedJSON||storedJSON.length>32768)stored=@{};
         NSDictionary *manifest=[record[@"extensionManifest"] isKindOfClass:NSDictionary.class]?record[@"extensionManifest"]:@{};
         // The script executes only on this foreground document. No host message handlers.
-        NSString *body=[NSString stringWithFormat:@"%@\nconst __td=createBrowserRuntime(initial,meta,grants,isExtension?manifest:null);\n"
-            @"const {GM_getValue,GM_setValue,GM_deleteValue,GM_listValues,GM_log,GM_info,GM_getValues,GM_setValues,GM_deleteValues,GM_addStyle}=__td.legacy;\n"
-            @"const GM=__td.GM, chrome=__td.chrome, browser=__td.chrome, TD=__td.TD;\n"
-            @"if(cooperative)globalThis.__tdExecutionControl={token:runToken,control:__td.control};\n"
-            @"try { await (async function(){\n%@\n})(); return __td.finish(); } finally { if(globalThis.__tdExecutionControl?.token===runToken)delete globalThis.__tdExecutionControl; }",TD_BROWSER_GM_RUNTIME,source];
+        NSString *body=TDUserscriptBody(source);
         NSString *world=[@"TeleDriveScript-" stringByAppendingString:record[@"id"]];
         [tab callAsyncJavaScript:body arguments:@{@"initial":stored,@"meta":meta,@"grants":grants,@"isExtension":@(manifest.count>0),@"manifest":manifest,@"cooperative":@(o.executingScriptCooperative),@"runToken":[NSString stringWithFormat:@"%lu",(unsigned long)token]}
             inFrame:nil inContentWorld:[WKContentWorld worldWithName:world] completionHandler:^(id result,NSError *error){
