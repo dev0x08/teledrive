@@ -192,3 +192,20 @@ test('tab thumbnails are real snapshots with stale-request rejection',()=>{
   assert.ok(native.includes('if(placeholder)placeholder.text=tab.loading?'));
   assert.ok(native.includes('Chưa có ảnh xem trước'));
 });
+
+test('Auto document OCR is a terminal isolated review step',()=>{
+  const validate=part('static BOOL TDValidRecipe','static NSArray<NSDictionary<NSString *,NSString *> *> *TDSearchEngines');
+  const review=part('@interface TDAutoOCRReview','@interface TDPrivateBrowser');
+  assert.ok(validate.includes('step!=[steps lastObject]'));
+  assert.ok(validate.includes('step[@"source"] isEqual:@"document"'));
+  assert.ok(native.includes('@"kind":@"ocr",@"source":@"document"'));
+  assert.ok(native.includes('self.stepIndex!=self.steps.count'));
+  assert.ok(native.includes('[self finish:[self label:@"OCR ảnh tài liệu'));
+  assert.ok(review.includes('initForOpeningContentTypes:@[UTTypeImage] asCopy:YES'));
+  assert.ok(review.includes('teledrive_recognize_image_text(encoded.UTF8String)'));
+  assert.ok(review.includes('teledrive_free_ocr_text(recognized)'));
+  assert.ok(review.includes('o.revision!=token'));
+  assert.ok(!review.includes('WKWebView'));
+  assert.ok(!review.includes('advance:'));
+  assert.ok(!review.includes('UIPasteboard'));
+});
