@@ -23,6 +23,7 @@ static BOOL TDValidRecipe(id steps) {
     for(id step in steps){
         if(![step isKindOfClass:NSDictionary.class]||[step count]!=2)return NO;
         NSString *kind=step[@"kind"];
+        if(![kind isKindOfClass:NSString.class])return NO;
         if([kind isEqual:@"wait"]||[kind isEqual:@"scroll"]){
             BOOL wait=[kind isEqual:@"wait"];id value=step[wait?@"seconds":@"pixels"];
             if(![value isKindOfClass:NSNumber.class]||CFGetTypeID((__bridge CFTypeRef)value)==CFBooleanGetTypeID())return NO;
@@ -568,8 +569,9 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self.tabOverview removeFromSuperview];self.tabOverview=nil;
 }
 - (void)showTabOverview {
-    if(self.closed||self.foregroundInactive)return;
+    if(self.closed||self.foregroundInactive||self.clearingBrowserData)return;
     if(self.tabOverview){[self hideTabOverview];return;}
+    [self.tabSync invalidateControlCapture];
     [self.address resignFirstResponder];
     [self capturePreview:self.web];
     self.tabOverview=[UIView new];self.tabOverview.backgroundColor=UIColor.systemBackgroundColor;
@@ -776,7 +778,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 }
 - (BOOL)canSyncTabs {
     return self.tabSync.isActive&&self.web==self.tabSync.leader&&self.regionVisible&&!self.closed&&!self.foregroundInactive&&!self.clearingBrowserData&&
-        !self.running&&!self.paused&&!self.scriptInFlight&&![self activeBrowserModal]&&UIApplication.sharedApplication.applicationState==UIApplicationStateActive;
+        !self.running&&!self.paused&&!self.scriptInFlight&&!self.tabOverview&&!self.address.isFirstResponder&&![self activeBrowserModal]&&UIApplication.sharedApplication.applicationState==UIApplicationStateActive;
 }
 - (void)startTabSyncControlTimer {
     [self.tabSyncControlTimer invalidate];self.tabSyncControlTimer=nil;
@@ -1277,11 +1279,11 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     if(!TDClearingProfiles)TDClearingProfiles=[NSMutableSet set];
     NSString *scope=[self.accountScope copy];[TDClearingProfiles addObject:scope];
     list.navigationItem.rightBarButtonItem.enabled=NO;
-    self.address.enabled=NO;self.homeButton.enabled=NO;self.toolsButton.enabled=NO;self.recipeButton.enabled=NO;self.settingsButton.enabled=NO;self.tabPicker.enabled=NO;
+    self.address.enabled=NO;self.homeButton.enabled=NO;self.toolsButton.enabled=NO;self.recipeButton.enabled=NO;self.settingsButton.enabled=NO;self.tabPicker.enabled=NO;self.syncButton.enabled=NO;self.backButton.enabled=NO;self.forwardButton.enabled=NO;self.reloadButton.enabled=NO;
     WKWebsiteDataStore *store=self.dataStore;
     NSSet *types=all?[WKWebsiteDataStore allWebsiteDataTypes]:[NSSet setWithObjects:WKWebsiteDataTypeDiskCache,WKWebsiteDataTypeMemoryCache,nil];
     if(all){
-        [self stopRecipe];[self cancelPageDialog];self.documentEpoch++;self.scriptRunToken++;self.scriptInFlight=NO;
+        [self stopRecipe];[self cancelPageDialog];self.documentEpoch++;self.scriptRunToken++;self.scriptInFlight=NO;self.autoScriptQueue=nil;
         [self hideTabOverview];
         for(WKWebView *tab in self.tabs){tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab stopLoading];[tab removeFromSuperview];}
         [self.tabs removeAllObjects];[self.tabRecipes removeAllObjects];[self.pausedRecipes removeAllObjects];self.executingScriptWeb=nil;self.web=nil;self.address.text=@"";
@@ -1295,7 +1297,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
             TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;if(!o||o.closed)return;
             o.clearingBrowserData=NO;
             page.navigationController.modalInPresentation=NO;
-            o.address.enabled=YES;o.homeButton.enabled=YES;o.toolsButton.enabled=YES;o.recipeButton.enabled=YES;o.settingsButton.enabled=YES;o.tabPicker.enabled=YES;
+            o.address.enabled=YES;o.homeButton.enabled=YES;o.toolsButton.enabled=YES;o.recipeButton.enabled=YES;o.settingsButton.enabled=YES;o.tabPicker.enabled=YES;o.syncButton.enabled=YES;o.backButton.enabled=YES;o.forwardButton.enabled=YES;o.reloadButton.enabled=YES;
             page.tableView.userInteractionEnabled=YES;page.navigationItem.rightBarButtonItem.enabled=YES;
             if(all&&!o.tabs.count){
                 // Create a blank tab without opening the keyboard or a network page.
@@ -1436,6 +1438,7 @@ static NSDictionary *TDMetadata(NSString *source) {
     if(!root||self.accountScope.length!=64)return;
     NSURL *dir=[root URLByAppendingPathComponent:@"TeleDriveBrowserLibrary" isDirectory:YES];
     if(![NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:@{NSFileProtectionKey:NSFileProtectionComplete} error:NULL])return;
+    [dir setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:NULL];
     self.libraryURL=[dir URLByAppendingPathComponent:[self.accountScope stringByAppendingString:@".json"]];
     if(![NSFileManager.defaultManager fileExistsAtPath:self.libraryURL.path])return;
     NSNumber *size=nil;
@@ -1480,11 +1483,19 @@ static NSDictionary *TDMetadata(NSString *source) {
     WKWebView *tab=self.executingScriptWeb;
     self.autoScriptQueue=nil;self.scriptRunToken++;self.scriptInFlight=NO;self.executingScriptWeb=nil;
     if(tab&&[self.tabs containsObject:tab]){
-        // WebKit has no cancellable evaluate-JS token. Replace the document to
-        // end its script context; suppress auto-injection on this reload.
-        [self.suppressAutomaticOnce addObject:tab];[tab stopLoading];[tab reload];
+        // Do not resubmit a form or repeat an unknown navigation when stopping JS.
+        NSURL *safeURL=[self.restorableURLs objectForKey:tab];
+        if(safeURL&&[safeURL isEqual:tab.URL]&&![self.pendingGetURLs objectForKey:tab]&&!tab.loading){
+            [self.suppressAutomaticOnce addObject:tab];[tab stopLoading];[tab loadRequest:[NSURLRequest requestWithURL:safeURL]];
+            [self notice:[self label:@"Đã yêu cầu dừng script và tải lại tab" en:@"Script stop requested; tab reloading"]];return;
+        }
+        if(self.tabs.count>1){[self closeSpecificTab:tab];[self notice:[self label:@"Đã đóng tab chạy script" en:@"Script tab closed"]];return;}
+        // Keep one tab available, but never replay a potentially state-changing request.
+        WKWebView *replacement=[self attachTabWithConfiguration:[self newTabConfiguration]];
+        if(replacement){[self closeSpecificTab:tab];[self notice:[self label:@"Đã thay tab chạy script bằng tab trống" en:@"Script tab replaced with a blank tab"]];return;}
+        [tab stopLoading];
     }
-    [self notice:[self label:@"Đã yêu cầu dừng script và tải lại tab" en:@"Script stop requested; tab reloading"]];
+    [self notice:[self label:@"Đã hủy theo dõi script; nếu trang còn chạy hãy đóng tab." en:@"Script tracking canceled; close the tab if execution continues."]];
 }
 - (void)showExtensionManager {
     if(self.closed||self.foregroundInactive||!self.regionVisible||[self activeBrowserModal])return;
@@ -1542,7 +1553,7 @@ static NSDictionary *TDMetadata(NSString *source) {
 - (void)editImportedRecord:(NSDictionary *)record file:(NSString *)file {
     BOOL css=file!=nil;
     NSMutableArray *library=css?self.extensionLibrary:self.scriptLibrary;
-    if(self.closed||self.foregroundInactive||self.scriptInFlight||self.extensionLoading||![library containsObject:record])return;
+    if(self.closed||self.foregroundInactive||self.clearingBrowserData||self.running||self.paused||self.scriptInFlight||self.extensionLoading||![library containsObject:record])return;
     NSString *original=css?[[NSString alloc] initWithData:[[NSData alloc] initWithBase64EncodedString:record[@"styles"][file] options:0] encoding:NSUTF8StringEncoding]:record[@"source"];
     if(!original)return;
     UIViewController *editor=[UIViewController new];editor.title=css?file:record[@"name"];editor.view.backgroundColor=UIColor.systemBackgroundColor;
@@ -1553,7 +1564,7 @@ static NSDictionary *TDMetadata(NSString *source) {
     editor.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemCancel primaryAction:[UIAction actionWithHandler:^(UIAction *a){(void)a;[weakEditor.navigationController dismissViewControllerAnimated:YES completion:nil];}] menu:nil];
     editor.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithPrimaryAction:[UIAction actionWithTitle:[self label:@"Lưu" en:@"Save"] image:nil identifier:nil handler:^(UIAction *a){
         (void)a;TDPrivateBrowser *o=weakSelf;UIViewController *page=weakEditor;
-        if(!o||!page||o.closed||o.foregroundInactive||o.scriptInFlight||o.extensionLoading)return;
+        if(!o||!page||o.closed||o.foregroundInactive||o.clearingBrowserData||o.running||o.paused||o.scriptInFlight||o.extensionLoading)return;
         NSMutableArray *target=css?o.extensionLibrary:o.scriptLibrary;NSUInteger index=[target indexOfObject:record];
         if(index==NSNotFound)return;
         NSString *source=weakCode.text;NSData *bytes=[source dataUsingEncoding:NSUTF8StringEncoding];
@@ -1796,7 +1807,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 }
 - (void)queueAutomaticScriptsForWeb:(WKWebView *)web {
     self.autoScriptQueue=nil;
-    if(web!=self.web||self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.tabSync.isActive||
+    if(web!=self.web||self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.tabSync.isActive||self.tabOverview||
        self.scriptInFlight||self.running||self.paused||self.address.isFirstResponder||[self activeBrowserModal]||
        UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
     self.autoScriptEpoch=self.documentEpoch;
@@ -1809,7 +1820,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     [self runNextAutomaticScript];
 }
 - (void)runNextAutomaticScript {
-    if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||
+    if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.tabSync.isActive||self.tabOverview||
        self.scriptInFlight||self.running||self.paused||self.web.loading||self.address.isFirstResponder||
        self.documentEpoch!=self.autoScriptEpoch||[self activeBrowserModal]||
        UIApplication.sharedApplication.applicationState!=UIApplicationStateActive){self.autoScriptQueue=nil;return;}
@@ -2040,7 +2051,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 - (void)activateExtension:(NSDictionary *)record {
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
     if(@available(iOS 18.4,*)){
-        if(self.closed||self.running||self.paused||!self.extensionController||self.extensionContext||self.extensionLoading||
+        if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.running||self.paused||self.scriptInFlight||!self.extensionController||self.extensionContext||self.extensionLoading||
             ![self.extensionLibrary containsObject:record]||![record[@"origin"] isEqualToString:TDOrigin(self.web.URL)])return;
         NSString *origin=record[@"origin"],*name=record[@"name"];
         NSString *match=[NSString stringWithFormat:@"https://%@/*",self.web.URL.host.lowercaseString];
@@ -2074,7 +2085,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
         [WKWebExtension extensionWithResourceBaseURL:target completionHandler:^(WKWebExtension *extension,NSError *error){
             dispatch_async(dispatch_get_main_queue(),^{
                 TDPrivateBrowser *o=weakSelf;
-                if(!o||o.closed||!o.regionVisible||o.foregroundInactive||error||!extension||extension.errors.count||extension.requestedPermissions.count||
+                if(!o||o.closed||!o.regionVisible||o.foregroundInactive||o.clearingBrowserData||o.running||o.paused||o.scriptInFlight||![o.extensionLibrary containsObject:record]||error||!extension||extension.errors.count||extension.requestedPermissions.count||
                     ![origin isEqualToString:TDOrigin(o.web.URL)]){
                     if(o){o.extensionLoading=NO;if(!o.closed)[o notice:[o label:@"Extension không hợp lệ hoặc trang đã thay đổi." en:@"Invalid extension or page changed."]];}[NSFileManager.defaultManager removeItemAtURL:target error:NULL];return;
                 }
@@ -2450,6 +2461,8 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 - (void)webView:(WKWebView *)web didStartProvisionalNavigation:(WKNavigation *)nav {
     [self.tabPreviews removeObjectForKey:web];
     if(web==self.web){self.documentEpoch++;self.autoScriptQueue=nil;[self.tabSync invalidateControlCapture];}
+    // A replaced document cannot own a live script result. Invalidate only that tab.
+    if(web==self.executingScriptWeb){self.scriptRunToken++;self.scriptInFlight=NO;self.executingScriptWeb=nil;self.autoScriptQueue=nil;}
     [self.pausedRecipes removeObjectForKey:web];
     if(web==self.recipeWeb)[self stopRecipe];
     if(web==self.web&&!self.running&&!self.paused){self.lastTaskStatus=nil;[self refreshStatus];}
@@ -2485,7 +2498,8 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     [self webView:web didFailProvisionalNavigation:nav withError:error];
 }
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)web {
-    if(web==self.web)[self cancelPageDialog];
+    if(web==self.web){[self cancelPageDialog];[self pauseTabSync];self.documentEpoch++;self.autoScriptQueue=nil;}
+    [self.suppressAutomaticOnce removeObject:web];[self.pendingGetURLs removeObjectForKey:web];[self.tabPreviews removeObjectForKey:web];
     [self.pausedRecipes removeObjectForKey:web];
     if(web==self.executingScriptWeb){self.scriptRunToken++;self.scriptInFlight=NO;self.executingScriptWeb=nil;self.autoScriptQueue=nil;}
     if(web==self.recipeWeb)[self finish:[self label:@"Trang đã dừng; hãy tải lại" en:@"Page stopped; reload to continue"]];
