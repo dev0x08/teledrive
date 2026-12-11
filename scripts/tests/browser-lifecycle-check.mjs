@@ -200,8 +200,27 @@ test('tab sync distinguishes selection, activation and unsupported page state',(
   assert.ok(panel.includes('Khác trang · không đồng bộ cuộn'));
   assert.ok(panel.includes('URL có tham số · không sao chép'));
   assert.ok(panel.includes('[o startTabSyncControlTimer]'));
-  assert.ok(panel.includes('[o refreshTabSync:page];return;'));
+  assert.ok(panel.includes('[o refreshTabSync:page];'));
   assert.ok(native.includes('toggle.enabled=![row[@"disabled"] boolValue]'));
   assert.ok(sync.includes('!c.query&&!c.fragment'));
   assert.ok(sync.includes('![target.URL isEqual:source.URL]'));
+});
+
+test('tab synchronization has independent controls, membership and clear sections',()=>{
+  const panel=part('- (void)refreshTabSync:(TDBrowserList *)list {','- (void)showRecipeEditor {');
+  assert.ok(panel.includes('list.sectionLengths=@[@3,@(selectedRows.count),@(availableRows.count),@1]'));
+  assert.ok(panel.includes('Tab được đồng bộ'));
+  assert.ok(panel.includes('Tab có thể thêm'));
+  assert.ok(panel.includes('@"action":@"clear"'));
+  assert.ok(panel.includes('NSString *action=row[@"action"]'));
+  assert.ok(native.includes('NSUInteger flat=[self flatIndex:index]'));
+});
+test('viewing a follower does not disable group and only leader can dispatch',()=>{
+  const show=part('- (void)showTab:(WKWebView *)tab {','- (WKWebViewConfiguration *)newTabConfiguration {');
+  assert.ok(!show.includes('if(self.tabSync.isActive&&tab!=self.tabSync.leader)[self pauseTabSync]'));
+  assert.ok(show.includes('[self.tabSync invalidateControlCapture]'));
+  assert.ok(show.includes('[self refreshTabSyncButton]'));
+  assert.ok(native.includes('self.tabSync.isActive&&self.web==self.tabSync.leader'));
+  assert.ok(sync.includes('source==self.leader&&!source.hidden'));
+  assert.ok(native.includes('if(!self.tabSync.isActive)[self pauseTabSync];else [self refreshTabSyncButton]'));
 });
