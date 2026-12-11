@@ -8,6 +8,9 @@
 #import "browser_gm_generated.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <Availability.h>
+#import <Network/Network.h>
+extern uint16_t td_browser_dns_start(uint32_t mode, uint8_t *password, size_t capacity);
+extern void td_browser_dns_stop(void);
 
 static NSURL *TDHTTPS(NSString *raw) {
     NSURLComponents *parts=[NSURLComponents componentsWithString:raw];
@@ -171,6 +174,12 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,strong) NSURL *historyURL;
 @property(nonatomic,strong) NSMutableArray<NSDictionary *> *historyEntries;
 @property(nonatomic,assign) BOOL historyEnabled;
+@property(nonatomic,assign) NSUInteger encryptedDNSMode;
+@property(nonatomic,assign) BOOL encryptedDNSFailed;
+- (BOOL)applyEncryptedDNS;
+- (BOOL)encryptedDNSSupported;
+- (NSString *)encryptedDNSLabel;
+- (void)showEncryptedDNSFrom:(TDBrowserList *)list;
 @property(nonatomic,assign) BOOL restoreTabsEnabled;
 @property(nonatomic,assign) BOOL clearingBrowserData;
 - (void)showRecipeEditor;
@@ -383,6 +392,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 #endif
     // Older iOS cannot isolate multiple persistent profiles; do not share default cookies.
     if(!self.dataStore)self.dataStore=WKWebsiteDataStore.nonPersistentDataStore;
+    [self applyEncryptedDNS];
     self.processPool=[WKProcessPool new];
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
     if(@available(iOS 18.4,*)){
@@ -1120,6 +1130,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 }
 - (void)loadBrowserPreferences {
     self.historyEntries=[NSMutableArray array];self.historyEnabled=YES;self.restoreTabsEnabled=YES;
+    self.encryptedDNSMode=0;
     self.searchEngineID=@"google";
     self.homepageURL=TDHTTPS(@"https://www.google.com/");
     NSURL *root=[NSFileManager.defaultManager URLForDirectory:NSApplicationSupportDirectory inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:NULL];
@@ -1133,6 +1144,8 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     NSData *data=[NSData dataWithContentsOfURL:self.historyURL options:0 error:NULL];
     id state=data?[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]:nil;
     if(![state isKindOfClass:NSDictionary.class]||![state[@"entries"] isKindOfClass:NSArray.class]){self.historyURL=nil;return;}
+    if([state[@"encryptedDNS"] isKindOfClass:NSNumber.class]&&[state[@"encryptedDNS"] unsignedIntegerValue]<=2)
+        self.encryptedDNSMode=[state[@"encryptedDNS"] unsignedIntegerValue];
     if([state[@"enabled"] isKindOfClass:NSNumber.class])self.historyEnabled=[state[@"enabled"] boolValue];
     if([state[@"restore"] isKindOfClass:NSNumber.class])self.restoreTabsEnabled=[state[@"restore"] boolValue];
     if([state[@"searchEngine"] isKindOfClass:NSString.class])self.searchEngineID=TDSearchEngine(state[@"searchEngine"])[@"id"];
@@ -1149,7 +1162,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 }
 - (BOOL)saveBrowserPreferences {
     if(!self.historyURL)return NO;
-    NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"enabled":@(self.historyEnabled),@"restore":@(self.restoreTabsEnabled),@"searchEngine":TDSearchEngine(self.searchEngineID)[@"id"],@"homepage":[self configuredHomeURL].absoluteString,@"entries":self.historyEntries} options:0 error:NULL];
+    NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"encryptedDNS":@(self.encryptedDNSMode),@"enabled":@(self.historyEnabled),@"restore":@(self.restoreTabsEnabled),@"searchEngine":TDSearchEngine(self.searchEngineID)[@"id"],@"homepage":[self configuredHomeURL].absoluteString,@"entries":self.historyEntries} options:0 error:NULL];
     return data&&data.length<=4194304&&[data writeToURL:self.historyURL options:NSDataWritingAtomic|NSDataWritingFileProtectionComplete error:NULL];
 }
 - (void)recordVisit:(WKWebView *)web {
@@ -1194,6 +1207,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
         else if(i==3)[o showDeleteDataFrom:page];
         else if(i==4)[o showSearchEnginesFrom:page];
         else if(i==5)[o showHomepageFrom:page];
+        else if(i==6)[o showEncryptedDNSFrom:page];
     };
     [self refreshBrowserSettings:list];
     UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
@@ -1207,9 +1221,86 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
       @{@"title":[self label:@"Lịch sử truy cập" en:@"Browsing history"],@"detail":[NSString stringWithFormat:@"%lu %@",(unsigned long)self.historyEntries.count,[self label:@"lượt truy cập" en:@"visits"]]},
       @{@"title":[self label:@"Xóa dữ liệu duyệt web" en:@"Delete browsing data"],@"destructive":@YES},
       @{@"title":[self label:@"Công cụ tìm kiếm" en:@"Search engine"],@"detail":TDSearchEngine(self.searchEngineID)[@"name"]},
-      @{@"title":[self label:@"Trang chủ" en:@"Homepage"],@"detail":[self configuredHomeURL].absoluteString}
+      @{@"title":[self label:@"Trang chủ" en:@"Homepage"],@"detail":[self configuredHomeURL].absoluteString},
+      @{@"title":[self label:@"DNS bảo mật" en:@"Secure DNS"],@"detail":[self encryptedDNSLabel],@"disabled":@(![self encryptedDNSSupported])}
     ];
     [list.tableView reloadData];
+}
+- (BOOL)encryptedDNSSupported {
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 170000
+    if(@available(iOS 17.0,*))return YES;
+#endif
+    return NO;
+}
+- (NSString *)encryptedDNSLabel {
+    if(![self encryptedDNSSupported])return [self label:@"Yêu cầu iOS 17 trở lên" en:@"Requires iOS 17 or newer"];
+    if(self.encryptedDNSFailed)return [self label:@"Không khởi động được DNS; đã chặn kết nối" en:@"DNS startup failed; connection blocked"];
+    if(self.encryptedDNSMode==1)return @"Cloudflare 1.1.1.1 (DoH)";
+    if(self.encryptedDNSMode==2)return @"Cloudflare ODoH";
+    return [self label:@"Tắt" en:@"Off"];
+}
+- (BOOL)applyEncryptedDNS {
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 170000
+    if(@available(iOS 17.0,*)){
+        if(!self.encryptedDNSMode){
+            self.dataStore.proxyConfigurations=@[];
+            td_browser_dns_stop();self.encryptedDNSFailed=NO;return YES;
+        }
+        uint8_t secret[49]={0};
+        uint16_t port=td_browser_dns_start((uint32_t)self.encryptedDNSMode,secret,sizeof(secret));
+        if(!port)td_browser_dns_stop();
+        NSString *service=[NSString stringWithFormat:@"%u",port?port:1];
+        nw_endpoint_t endpoint=nw_endpoint_create_host("127.0.0.1",service.UTF8String);
+        nw_proxy_config_t proxy=nw_proxy_config_create_http_connect(endpoint,NULL);
+        nw_proxy_config_set_failover_allowed(proxy,false);
+        if(port)nw_proxy_config_set_username_and_password(proxy,"teledrive",(const char *)secret);
+        self.dataStore.proxyConfigurations=@[proxy];
+        self.encryptedDNSFailed=(port==0);
+        return port!=0;
+    }
+#endif
+    return self.encryptedDNSMode==0;
+}
+- (void)showEncryptedDNSFrom:(TDBrowserList *)list {
+    if(![self encryptedDNSSupported])return;
+    TDBrowserList *picker=[[TDBrowserList alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    picker.title=[self label:@"DNS bảo mật" en:@"Secure DNS"];
+    NSArray *names=@[[self label:@"Tắt" en:@"Off"],@"Cloudflare 1.1.1.1 (DoH)",@"Cloudflare ODoH"];
+    NSArray *details=@[
+       [self label:@"Kết nối mặc định của iPhone." en:@"Default iPhone connection."],
+       [self label:@"Cloudflare có thể biết IP và tên miền." en:@"Cloudflare may see your IP and domain."],
+       [self label:@"Qua relay Numa độc lập; không tự hạ cấp DoH." en:@"Independent Numa relay; no DoH downgrade."]
+    ];
+    NSMutableArray *rows=[NSMutableArray array];
+    for(NSUInteger i=0;i<names.count;i++)[rows addObject:@{@"title":names[i],@"detail":details[i],@"checked":@(i==self.encryptedDNSMode)}];
+    picker.rows=rows;
+    __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakPicker=picker;__weak TDBrowserList *weakList=list;
+    picker.onSelect=^(NSUInteger index){
+        TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakPicker;
+        if(!o||!page||o.closed||o.foregroundInactive||o.clearingBrowserData||index>2)return;
+        if(index==o.encryptedDNSMode&&!o.encryptedDNSFailed){[page.navigationController popViewControllerAnimated:YES];return;}
+        UIAlertController *confirm=[UIAlertController alertControllerWithTitle:names[index]
+           message:[o label:@"Dừng trang đang tải để đổi DNS. Cookie không bị xóa; hãy tải lại trang khi phù hợp. Đây không phải VPN." en:@"Stop current loads to change DNS. Cookies remain; reload pages when appropriate. This is not a VPN."]
+           preferredStyle:UIAlertControllerStyleAlert];
+        [confirm addAction:[UIAlertAction actionWithTitle:[o label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
+        [confirm addAction:[UIAlertAction actionWithTitle:[o label:@"Áp dụng" en:@"Apply"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+            (void)action;TDPrivateBrowser *owner=weakSelf;TDBrowserList *p=weakPicker;
+            if(!owner||!p||owner.closed||owner.foregroundInactive||owner.clearingBrowserData)return;
+            NSUInteger old=owner.encryptedDNSMode;owner.encryptedDNSMode=index;
+            if(![owner saveBrowserPreferences]){
+                owner.encryptedDNSMode=old;[owner notice:[owner label:@"Không lưu được cài đặt" en:@"Could not save settings"]];return;
+            }
+            [owner cancelSavedHomePreload];[owner stopRecipe];[owner cancelPageDialog];
+            owner.documentEpoch++;owner.scriptRunToken++;owner.scriptInFlight=NO;owner.autoScriptQueue=nil;
+            for(WKWebView *tab in owner.tabs)[tab stopLoading];
+            BOOL ok=[owner applyEncryptedDNS];
+            [owner refreshBrowserSettings:weakList];
+            [p.navigationController popViewControllerAnimated:YES];
+            if(!ok)[owner notice:[owner label:@"DNS không khởi động được. Không tự chuyển DNS thường." en:@"DNS startup failed. No automatic fallback."]];
+        }]];
+        [page presentViewController:confirm animated:YES completion:nil];
+    };
+    [list.navigationController pushViewController:picker animated:YES];
 }
 - (NSURL *)configuredHomeURL {
     return self.homepageURL?:TDHTTPS(@"https://www.google.com/");
@@ -2235,6 +2326,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     [self removeExtension];self.scriptID=nil;self.scriptSource=nil;self.scriptOrigin=nil;self.scriptName=nil;[self.scriptLogs removeAllObjects];
     for(WKWebView *tab in self.tabs){[tab stopLoading];tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab removeFromSuperview];}
     [self hideTabOverview];[self.tabPreviews removeAllObjects];
+    td_browser_dns_stop();
     [self.tabs removeAllObjects];self.web=nil;self.dataStore=nil;self.processPool=nil;self.extensionController=nil;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     if(currentBrowser==self)currentBrowser=nil;
