@@ -342,6 +342,7 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,copy) NSString *scriptID;
 @property(nonatomic,strong) NSMutableDictionary<NSString *,NSArray *> *scriptLogs;
 @property(nonatomic,assign) BOOL scriptInFlight;
+@property(nonatomic,copy) NSString *executingScriptID;
 @property(nonatomic,weak) WKWebView *executingScriptWeb;
 @property(nonatomic,strong) NSHashTable<WKWebView *> *suppressAutomaticOnce;
 - (void)showExtensionManager;
@@ -1620,18 +1621,31 @@ static NSDictionary *TDMetadata(NSString *source) {
            ![row[@"origin"] isKindOfClass:NSString.class]||![TDOrigin(TDHTTPS(row[@"origin"])) isEqual:row[@"origin"]]||!TDValidRecipe(row[@"steps"]))continue;
         [self.recipeLibrary addObject:row];
     }
+    NSMutableSet *seenIDs=[NSMutableSet set];
     for(NSString *key in @[@"scripts",@"extensions"]){
         id rows=object[key];if(![rows isKindOfClass:NSArray.class])continue;
         NSMutableArray *out=[key isEqualToString:@"scripts"]?self.scriptLibrary:self.extensionLibrary;
         for(id row in rows){
-            if(out.count>=12)break;
+            if(out.count>=12){self.libraryURL=nil;break;}
             if(![row isKindOfClass:NSDictionary.class]||![row[@"id"] isKindOfClass:NSString.class]||
-                ![row[@"name"] isKindOfClass:NSString.class]||![row[@"origin"] isKindOfClass:NSString.class]||
-                ![row[@"enabled"] isKindOfClass:NSNumber.class])continue;
+                ![[NSUUID alloc] initWithUUIDString:row[@"id"]]||[seenIDs containsObject:row[@"id"]]||
+                ![row[@"name"] isKindOfClass:NSString.class]||![row[@"name"] length]||[row[@"name"] length]>80||
+                ![row[@"origin"] isKindOfClass:NSString.class]||![TDOrigin(TDHTTPS(row[@"origin"])) isEqual:row[@"origin"]]||
+                ![row[@"enabled"] isKindOfClass:NSNumber.class]){self.libraryURL=nil;continue;}
+            BOOL valid=YES;
             if([key isEqualToString:@"scripts"]){
-                if(![row[@"source"] isKindOfClass:NSString.class]||[row[@"source"] lengthOfBytesUsingEncoding:NSUTF8StringEncoding]>262144)continue;
-            }else if(![row[@"manifest"] isKindOfClass:NSDictionary.class]||![row[@"styles"] isKindOfClass:NSDictionary.class])continue;
-            [out addObject:row];
+                valid=[row[@"source"] isKindOfClass:NSString.class]&&[row[@"source"] length]>0&&[row[@"source"] lengthOfBytesUsingEncoding:NSUTF8StringEncoding]<=262144&&
+                      (!row[@"automatic"]||[row[@"automatic"] isKindOfClass:NSNumber.class])&&
+                      (!row[@"automaticEligible"]||[row[@"automaticEligible"] isKindOfClass:NSNumber.class])&&
+                      (!row[@"extensionManifest"]||[row[@"extensionManifest"] isKindOfClass:NSDictionary.class]);
+            }else{
+                id styles=row[@"styles"];
+                valid=[row[@"manifest"] isKindOfClass:NSDictionary.class]&&[styles isKindOfClass:NSDictionary.class]&&[styles count]>=1&&[styles count]<=5;
+                if(valid)for(id file in styles)if(![file isKindOfClass:NSString.class]||![styles[file] isKindOfClass:NSString.class]||[styles[file] length]>90000){valid=NO;break;}
+            }
+            // Never overwrite an existing library after rejecting a damaged entry.
+            if(!valid){self.libraryURL=nil;continue;}
+            [seenIDs addObject:row[@"id"]];[out addObject:row];
         }
     }
 }
@@ -1673,7 +1687,8 @@ static NSDictionary *TDMetadata(NSString *source) {
     [rows addObject:@{@"title":[self label:@"Dừng JavaScript đang chạy" en:@"Stop running JavaScript"],@"detail":[self label:@"Tải lại tab để dừng ngữ cảnh script." en:@"Reload the tab to end the script context."],@"destructive":@YES,@"disabled":@(!self.scriptInFlight)}];
     for(NSDictionary *record in self.scriptLibrary){
         BOOL enabled=[record[@"enabled"] boolValue],automatic=[record[@"automatic"] boolValue];
-        NSString *status=enabled?(automatic?[self label:@"Tự chạy" en:@"Auto"]:[self label:@"Đã bật" en:@"Enabled"]):[self label:@"Đã tắt" en:@"Disabled"];
+        BOOL executing=self.scriptInFlight&&[record[@"id"] isEqual:self.executingScriptID];
+        NSString *status=executing?[self label:@"Đang chạy" en:@"Running"]:enabled?(automatic?[self label:@"Tự chạy" en:@"Auto"]:[self label:@"Đã bật" en:@"Enabled"]):[self label:@"Đã tắt" en:@"Disabled"];
         [rows addObject:@{@"title":record[@"name"],@"detail":[NSString stringWithFormat:@"%@ · %@ · %@",record[@"extensionManifest"]?@"Extension JS":@"Userscript",status,record[@"origin"]]}];
         [entries addObject:@{@"kind":@"script",@"record":record}];
     }
@@ -1778,7 +1793,12 @@ static NSDictionary *TDMetadata(NSString *source) {
 }
 - (void)showScriptRecord:(NSDictionary *)record {
     if(![self.scriptLibrary containsObject:record])return;
-    if(self.scriptInFlight){[self notice:[self label:@"Hãy dừng script đang chạy trước khi sửa." en:@"Stop the running script before editing."]];return;}
+    if(self.scriptInFlight){
+        UIAlertController *busy=[UIAlertController alertControllerWithTitle:record[@"name"] message:[self label:@"Một script đang chạy. Dừng trước khi chỉnh sửa." en:@"A script is running. Stop it before editing."] preferredStyle:UIAlertControllerStyleAlert];
+        __weak typeof(self) weakSelf=self;
+        if([record[@"id"] isEqual:self.executingScriptID])[busy addAction:[UIAlertAction actionWithTitle:[self label:@"Dừng script" en:@"Stop script"] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){(void)a;[weakSelf stopScriptExecution];}]];
+        [busy addAction:[UIAlertAction actionWithTitle:[self label:@"Đóng" en:@"Close"] style:UIAlertActionStyleCancel handler:nil]];[self presentBrowserModal:busy];return;
+    }
     NSDictionary *metadata=TDMetadata(record[@"source"]);
     NSString *detail=[NSString stringWithFormat:@"%@ · %@\n%@",
         metadata[@"version"]?:@"—",record[@"origin"],[record[@"automatic"] boolValue]?[self label:@"Tự chạy sau khi tải trang." en:@"Automatic run after page load."]:[self label:@"Chạy thủ công, không tự cấp quyền từ metadata." en:@"Manual execution; metadata does not grant access."]];
@@ -2172,7 +2192,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     }
     __weak typeof(self) weakSelf=self;
         [o pauseTabSync];
-        o.scriptInFlight=YES;o.executingScriptWeb=tab;NSUInteger token=++o.scriptRunToken;
+        o.scriptInFlight=YES;o.executingScriptWeb=tab;o.executingScriptID=record[@"id"];NSUInteger token=++o.scriptRunToken;
         NSDictionary *stored=[record[@"values"] isKindOfClass:NSDictionary.class]?record[@"values"]:@{};
         NSData *storedJSON=[NSJSONSerialization dataWithJSONObject:stored options:0 error:NULL];
         if(!storedJSON||storedJSON.length>32768)stored=@{};
@@ -2187,7 +2207,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
             inFrame:nil inContentWorld:[WKContentWorld worldWithName:world] completionHandler:^(id result,NSError *error){
                 TDPrivateBrowser *owner=weakSelf;
                 if(!owner||owner.closed||owner.scriptRunToken!=token)return;
-                owner.scriptInFlight=NO;owner.executingScriptWeb=nil;
+                owner.scriptInFlight=NO;owner.executingScriptWeb=nil;owner.executingScriptID=nil;
                 if(!owner.regionVisible||owner.foregroundInactive||owner.web!=tab||owner.documentEpoch!=epoch||![origin isEqualToString:TDOrigin(tab.URL)]||![owner.scriptLibrary containsObject:record])return;
                 NSData *data=[result isKindOfClass:NSString.class]?[result dataUsingEncoding:NSUTF8StringEncoding]:nil;
                 id value=data.length<=65536&&data?[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]:nil;
@@ -2255,9 +2275,9 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
     if(@available(iOS 18.4,*)){
         if(!self.extensionController||self.extensionLoading||self.extensionLibrary.count>=12||
-           ![origin isEqualToString:TDOrigin(self.web.URL)])return;
+           ![origin isEqualToString:TDOrigin(self.web.URL)]){[self notice:[self label:@"Không thể nhập Extension lúc này hoặc thư viện đã đầy." en:@"Cannot import extension now or library is full."]];return;}
         NSURL *page=self.web.URL;
-        if(!page.host.length||(page.port&&page.port.integerValue!=443))return;
+        if(!page.host.length||(page.port&&page.port.integerValue!=443)){[self notice:[self label:@"Extension cần website HTTPS dùng cổng mặc định." en:@"Extension requires an HTTPS site on the default port."]];return;}
         NSString *match=[NSString stringWithFormat:@"https://%@/*",page.host.lowercaseString];
         id manifest=manifestData?[NSJSONSerialization JSONObjectWithData:manifestData options:0 error:NULL]:nil;
         // A plain content-JS package can be imported as an explicitly reviewed manual userscript.
