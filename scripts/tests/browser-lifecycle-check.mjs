@@ -209,3 +209,18 @@ test('Auto document OCR is a terminal isolated review step',()=>{
   assert.ok(!review.includes('advance:'));
   assert.ok(!review.includes('UIPasteboard'));
 });
+
+test('manual WebView OCR is read-only and detached from Auto execution',()=>{
+  const panel=part('@interface TDAutoOCRReview','@interface TDPrivateBrowser');
+  const capture=part('- (void)showPageTextReview {','- (void)showTools {');
+  const auto=part('- (void)advance:(NSUInteger)token {','- (void)webView:(WKWebView *)web decidePolicyForNavigationAction:');
+  assert.ok(capture.includes('takeSnapshotWithConfiguration'));
+  assert.ok(capture.includes('o.documentEpoch!=epoch'));
+  assert.ok(capture.includes('o.running||o.paused||o.scriptInFlight'));
+  assert.ok(panel.includes('@selector(recognizePageImage)'));
+  assert.ok(panel.includes('self.output.editable=NO'));
+  assert.ok(panel.includes('self.output.selectable=NO'));
+  assert.ok(!auto.includes('showPageTextReview'));
+  assert.ok(!panel.includes('UIPasteboard'));
+  assert.ok(!panel.includes('callAsyncJavaScript'));
+});
