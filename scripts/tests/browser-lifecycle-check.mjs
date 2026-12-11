@@ -170,3 +170,25 @@ test('package diagnostics runs in settings using isolated WebKit and shared exec
   assert.ok(!diag.includes('self.scriptLibrary'));
   assert.ok(!diag.includes('self.extensionLibrary'));
 });
+
+test('page progress uses actual WebKit loading state without resizing web content',()=>{
+  const progress=part('- (void)refreshPageProgress {','- (void)capturePreview:');
+  assert.ok(progress.includes('active&&active.loading'));
+  assert.ok(progress.includes('active.estimatedProgress'));
+  assert.ok(progress.includes('tab.estimatedProgress'));
+  assert.ok(progress.includes('self.pageProgress.hidden=!loading'));
+  assert.ok(native.includes('[self.pageProgress.bottomAnchor constraintEqualToAnchor:self.webContainer.bottomAnchor]'));
+  assert.ok(native.includes('[self.pageProgress.heightAnchor constraintEqualToConstant:2]'));
+  assert.ok(native.includes('self.pageProgress.userInteractionEnabled=NO'));
+  assert.ok(native.includes('[self stopPageProgress]'));
+});
+test('tab thumbnails are real snapshots with stale-request rejection',()=>{
+  const capture=part('- (void)capturePreview:(WKWebView *)tab {','- (void)hideTabOverview {');
+  assert.ok(capture.includes('takeSnapshotWithConfiguration'));
+  assert.ok(capture.includes('[owner.previewRequests objectForKey:tab]!=request'));
+  assert.ok(native.includes('[self.previewRequests removeObjectForKey:web]'));
+  assert.ok(native.includes('thumb.contentMode=UIViewContentModeScaleAspectFill'));
+  assert.ok(native.includes('[card addArrangedSubview:footer];[card addArrangedSubview:preview]'));
+  assert.ok(native.includes('if(placeholder)placeholder.text=tab.loading?'));
+  assert.ok(native.includes('Chưa có ảnh xem trước'));
+});
