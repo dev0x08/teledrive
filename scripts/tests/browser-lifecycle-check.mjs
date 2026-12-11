@@ -50,3 +50,24 @@ test('embedded control synchronization scripts parse as JavaScript', () => {
     assert.doesNotThrow(()=>new Function(JSON.parse(line.slice(0,-1))));
   }
 });
+
+test('URL package downloads are isolated, bounded and HTTPS-only', () => {
+  assert.ok(native.includes('raw.length<=4096?TDHTTPS(raw):nil'));
+  assert.ok(native.includes('!TDHTTPS(request.URL.absoluteString)'));
+  assert.ok(native.includes('++self.redirects>5'));
+  assert.ok(native.includes('config.HTTPShouldSetCookies=NO;config.HTTPCookieStorage=nil;config.URLCredentialStorage=nil'));
+  assert.ok(native.includes('NSURLSessionAuthChallengeCancelAuthenticationChallenge'));
+  assert.ok(native.includes('response.expectedContentLength>(int64_t)self.limit'));
+  assert.ok(native.includes('data.length>self.limit-self.bytes.length'));
+  assert.ok(native.includes('[mime isEqual:@"text/html"]'));
+});
+test('URL import uses shared validators and cancels stale downloads', () => {
+  assert.ok(native.includes('showURLImport:@"script"'));
+  assert.ok(native.includes('showURLImport:@"extension"'));
+  assert.ok(native.includes('[owner importExtensionData:data origin:origin]'));
+  assert.ok(native.includes('[self saveImportedScript:data name:url.lastPathComponent'));
+  assert.ok(native.includes('owner.web!=tab||owner.documentEpoch!=epoch'));
+  assert.ok(native.includes('if(web==self.web){[self cancelURLImport];self.documentEpoch++'));
+  assert.ok(native.includes('self.foregroundInactive=YES;\n    [self cancelURLImport]'));
+  assert.ok(native.includes('[trim hasPrefix:@"<"]'));
+});
