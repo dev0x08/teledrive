@@ -20,6 +20,18 @@ static NSURL *TDHTTPS(NSString *raw) {
        parts.user.length || parts.password.length) return nil;
     return parts.URL;
 }
+// Accept pasted HTTP links only by upgrading to HTTPS before any network request.
+// Never fetch executable packages over plaintext or downgrade a redirect.
+static NSURL *TDPackageHTTPS(NSString *raw) {
+    if(!raw.length||raw.length>4096)return nil;
+    NSURLComponents *parts=[NSURLComponents componentsWithString:raw];
+    if(!parts.host.length||parts.user.length||parts.password.length||parts.fragment!=nil)return nil;
+    if([parts.scheme.lowercaseString isEqualToString:@"http"]){
+        if(parts.port&&parts.port.integerValue!=80)return nil;
+        parts.scheme=@"https";parts.port=nil;
+    }
+    return TDHTTPS(parts.URL.absoluteString?:@"");
+}
 // Explicit user-requested package download. Separate from the browsing profile:
 // no website cookies, credentials, cached authenticated responses or script execution.
 @interface TDPackageDownload : NSObject <NSURLSessionDataDelegate>
@@ -35,6 +47,7 @@ static NSURL *TDHTTPS(NSString *raw) {
 @implementation TDPackageDownload
 - (void)start:(NSURL *)url limit:(NSUInteger)limit completion:(void (^)(NSData *,NSString *,NSString *))completion {
     self.limit=limit;self.bytes=[NSMutableData data];self.completion=completion;
+    if(!TDHTTPS(url.absoluteString)){[self finish:nil name:nil reason:@"redirect"];return;}
     NSURLSessionConfiguration *config=NSURLSessionConfiguration.ephemeralSessionConfiguration;
     config.HTTPShouldSetCookies=NO;config.HTTPCookieStorage=nil;config.URLCredentialStorage=nil;config.URLCache=nil;
     config.requestCachePolicy=NSURLRequestReloadIgnoringLocalCacheData;
@@ -84,7 +97,14 @@ static NSURL *TDHTTPS(NSString *raw) {
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
     (void)session;if(!self.completion)return;
     NSData *data=(!error&&self.bytes.length)?[self.bytes copy]:nil;
-    [self finish:data name:task.response.suggestedFilename reason:data?nil:@"network"];
+    NSString *reason=@"network";
+    if([error.domain isEqual:NSURLErrorDomain]){
+        if(error.code==NSURLErrorSecureConnectionFailed||error.code==NSURLErrorServerCertificateUntrusted||error.code==NSURLErrorServerCertificateHasBadDate||error.code==NSURLErrorServerCertificateHasUnknownRoot||error.code==NSURLErrorServerCertificateNotYetValid)reason=@"tls";
+        else if(error.code==NSURLErrorTimedOut)reason=@"timeout";
+        else if(error.code==NSURLErrorCannotFindHost||error.code==NSURLErrorDNSLookupFailed)reason=@"dns";
+        else if(error.code==NSURLErrorCannotConnectToHost)reason=@"connect";
+    }
+    [self finish:data name:task.response.suggestedFilename reason:data?nil:reason];
 }
 @end
 
@@ -616,7 +636,12 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,weak) UIAlertController *fileReadProgress;
 - (void)cancelFileImport;
 - (void)completeFileImport;
-- (void)showFileImportResult;
+@property(nonatomic,strong) NSMutableArray<NSDictionary *> *noticeQueue;
+@property(nonatomic,assign) BOOL noticeScheduled;
+@property(nonatomic,weak) UIAlertController *noticeAlert;
+- (void)notice:(NSString *)message;
+- (void)drainNotices;
+- (void)scheduleNotices;
 @property(nonatomic,strong) TDPackageDownload *packageDownload;
 @property(nonatomic,weak) UIAlertController *packageProgress;
 - (void)showURLImport:(NSString *)kind;
@@ -825,7 +850,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self.address.heightAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;
     self.status=[UILabel new];self.status.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     self.status.textColor=UIColor.secondaryLabelColor;self.status.numberOfLines=2;
-    self.status.text=[self label:@"Trình duyệt riêng tư" en:@"Private browser"];
+    self.status.hidden=YES;self.status.text=nil;
     self.homeButton=[self toolbarIcon:@"house" fallback:@"house" action:@selector(goHome) filled:YES];
     self.toolsButton=[self toolbarIcon:@"puzzlepiece.extension" fallback:@"puzzlepiece" action:@selector(showTools) filled:YES];
     self.recipeButton=[self toolbarIcon:@"list.bullet.rectangle" fallback:@"list.bullet" action:@selector(showRecipeEditor) filled:YES];
@@ -1135,14 +1160,10 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 }
 - (void)refreshStatus {
     [self refreshPageError];
-    if(self.web&&[self.pageFailures objectForKey:self.web]&&!self.running&&!self.paused){self.status.hidden=YES;self.status.text=nil;return;}
-    if(self.running||self.paused){
-        self.status.hidden=NO;
-        self.status.text=self.lastTaskStatus?:[self label:@"Đang chạy" en:@"Running"];
-    }else{
-        self.status.hidden=!self.lastTaskStatus.length;
-        self.status.text=self.lastTaskStatus;
-    }
+    // The strip is exclusively for live recipe progress, never notices or errors.
+    BOOL progress=(self.running||self.paused)&&(!self.web||![self.pageFailures objectForKey:self.web]);
+    self.status.hidden=!progress;
+    self.status.text=progress?(self.lastTaskStatus?:[self label:@"Đang chạy" en:@"Running"]):nil;
 }
 // Native error surface: never inject error HTML into the website's document or history.
 - (void)refreshPageError {
@@ -2202,8 +2223,38 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self presentBrowserModal:menu];
 }
 - (void)notice:(NSString *)message {
-    if(self.closed)return;
-    self.lastTaskStatus=message;[self refreshStatus];
+    if(self.closed||self.foregroundInactive||!self.regionVisible||!message.length)return;
+    if(!self.noticeQueue)self.noticeQueue=[NSMutableArray array];
+    NSDictionary *entry=@{@"message":[message copy],@"epoch":@(self.documentEpoch)};
+    if([self.noticeQueue.lastObject isEqual:entry]||[self.noticeAlert.message isEqual:message])return;
+    if(self.noticeQueue.count>=12)[self.noticeQueue removeObjectAtIndex:0];
+    [self.noticeQueue addObject:entry];[self scheduleNotices];
+}
+- (void)scheduleNotices {
+    if(self.noticeScheduled||!self.noticeQueue.count||self.closed)return;
+    self.noticeScheduled=YES;__weak typeof(self) weakSelf=self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,300*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+        TDPrivateBrowser *o=weakSelf;if(!o)return;o.noticeScheduled=NO;[o drainNotices];
+    });
+}
+- (void)drainNotices {
+    if(self.closed||self.foregroundInactive||!self.regionVisible||!self.embeddedHost){[self.noticeQueue removeAllObjects];return;}
+    while(self.noticeQueue.count&&[self.noticeQueue.firstObject[@"epoch"] unsignedIntegerValue]!=self.documentEpoch)[self.noticeQueue removeObjectAtIndex:0];
+    if(!self.noticeQueue.count)return;
+    // Do not stack alerts or interrupt system pickers/progress. Present over a stable
+    // app-owned settings/editor navigation controller if one is already open.
+    UIViewController *presenter=self.embeddedHost;
+    while(presenter.presentedViewController&&!presenter.presentedViewController.isBeingDismissed)presenter=presenter.presentedViewController;
+    if(presenter.isBeingPresented||presenter.isBeingDismissed||presenter.presentedViewController||
+       [presenter isKindOfClass:UIAlertController.class]||[presenter isKindOfClass:UIDocumentPickerViewController.class]||
+       self.importPicker||self.packageProgress||self.fileReadProgress||!presenter.view.window||
+       UIApplication.sharedApplication.applicationState!=UIApplicationStateActive){[self scheduleNotices];return;}
+    NSDictionary *entry=self.noticeQueue.firstObject;[self.noticeQueue removeObjectAtIndex:0];
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:[self label:@"Thông báo" en:@"Notice"] message:entry[@"message"] preferredStyle:UIAlertControllerStyleAlert];
+    self.noticeAlert=alert;__weak typeof(self) weakSelf=self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){(void)action;TDPrivateBrowser *o=weakSelf;o.noticeAlert=nil;[o scheduleNotices];}]];
+    if(presenter==self.embeddedHost)[self presentBrowserModal:alert];
+    else [presenter presentViewController:alert animated:YES completion:nil];
 }
 - (void)showSubmenu:(UIAlertController *)menu {
     if(self.closed||[self activeBrowserModal])return;
@@ -2483,7 +2534,7 @@ static NSDictionary *TDMetadata(NSString *source) {
     list.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemCancel target:list action:@selector(done)];
     list.rows=@[
         @{@"title":[self label:@"Từ tệp" en:@"From file"],@"detail":script?@".js / .user.js · 256 KB":[self label:@"ZIP / CRX / thư mục" en:@"ZIP / CRX / folder"],@"icon":@"folder",@"packageRow":@YES,@"action":@"file"},
-        @{@"title":[self label:@"Từ URL" en:@"From URL"],@"detail":script?@"HTTPS · 256 KB":@"HTTPS · ZIP / CRX · 8 MB",@"icon":@"link",@"packageRow":@YES,@"action":@"url"}
+        @{@"title":[self label:@"Từ URL" en:@"From URL"],@"detail":script?@"HTTP → HTTPS · 256 KB":@"HTTP → HTTPS · ZIP / CRX · 8 MB",@"icon":@"link",@"packageRow":@YES,@"action":@"url"}
     ];
     __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakList=list;__weak WKWebView *tab=self.web;
     NSUInteger epoch=self.documentEpoch;
@@ -2544,7 +2595,7 @@ static NSDictionary *TDMetadata(NSString *source) {
             else{
                 [o.scriptLogs removeObjectForKey:record[@"id"]];
                 [page.navigationController dismissViewControllerAnimated:YES completion:nil];
-                [o notice:[o label:@"Đã lưu; tiện ích đã tắt. Tải lại trang và bật lại sau khi kiểm tra." en:@"Saved and disabled. Reload and review before enabling again."]];[o showFileImportResult];
+                [o notice:[o label:@"Đã lưu; tiện ích đã tắt. Tải lại trang và bật lại sau khi kiểm tra." en:@"Saved and disabled. Reload and review before enabling again."]];
                 return;
             }
         }
@@ -2773,7 +2824,7 @@ static NSDictionary *TDMetadata(NSString *source) {
     if(![self canImportPackage:kind]||[self activeBrowserModal])return;
     BOOL script=[kind isEqual:@"script"];WKWebView *tab=self.web;NSUInteger epoch=self.documentEpoch;NSString *origin=TDOrigin(tab.URL);
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:script?[self label:@"Nhập Userscript từ URL" en:@"Import userscript from URL"]:[self label:@"Nhập Extension từ URL" en:@"Import extension from URL"]
-        message:[NSString stringWithFormat:@"%@\n%@",[self label:@"Dán liên kết HTTPS tải file trực tiếp. Tiện ích được lưu ở trạng thái tắt." en:@"Paste a direct HTTPS download URL. Imported code stays disabled."],origin] preferredStyle:UIAlertControllerStyleAlert];
+        message:[NSString stringWithFormat:@"%@\n%@",[self label:@"Dán liên kết tải tệp trực tiếp. HTTP sẽ được chuyển sang HTTPS. Tiện ích mặc định tắt." en:@"Paste a direct download URL. HTTP is upgraded to HTTPS. Imported code stays disabled."],origin] preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field){
         field.placeholder=script?@"https://example.com/script.user.js":@"https://example.com/extension.zip";
         field.keyboardType=UIKeyboardTypeURL;field.autocorrectionType=UITextAutocorrectionTypeNo;field.autocapitalizationType=UITextAutocapitalizationTypeNone;field.clearButtonMode=UITextFieldViewModeWhileEditing;
@@ -2783,8 +2834,8 @@ static NSDictionary *TDMetadata(NSString *source) {
     [alert addAction:[UIAlertAction actionWithTitle:[self label:@"Tải và nhập" en:@"Download and import"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
         (void)a;TDPrivateBrowser *o=weakSelf;
         NSString *raw=[weakAlert.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        NSURL *url=raw.length<=4096?TDHTTPS(raw):nil;
-        if(!url||url.fragment.length){[o notice:[o label:@"URL HTTPS không hợp lệ." en:@"Invalid HTTPS URL."]];[o showFileImportResult];return;}
+        NSURL *url=TDPackageHTTPS(raw);
+        if(!url){[o notice:[o label:@"Liên kết tải tệp không hợp lệ. Hãy dùng URL HTTP hoặc HTTPS trực tiếp, không kèm thông tin đăng nhập hoặc fragment." en:@"Invalid download link. Use a direct HTTP or HTTPS URL without credentials or a fragment."]];return;}
         [o afterSheet:^{[weakSelf beginURLImport:url kind:kind tab:tab epoch:epoch origin:origin];}];
     }]];
     [self presentBrowserModal:alert];
@@ -2808,14 +2859,21 @@ static NSDictionary *TDMetadata(NSString *source) {
         void (^finish)(void)=^{
             TDPrivateBrowser *owner=weakSelf;
             if(!owner||![owner canImportPackage:kind]||owner.web!=tab||owner.documentEpoch!=epoch||![origin isEqual:TDOrigin(tab.URL)])return;
-            owner.lastTaskStatus=nil;
+
             if(!data){
-                NSString *message=[reason isEqual:@"size"]?[owner label:@"File vượt dung lượng cho phép." en:@"Package exceeds size limit."]:[owner label:@"Không tải được file trực tiếp. Kiểm tra URL hoặc kết nối." en:@"Direct file download failed. Check URL or connection."];
-                [owner notice:message];[owner showFileImportResult];return;
+                NSString *message=[reason isEqual:@"size"]?[owner label:@"Tệp vượt dung lượng cho phép." en:@"Package exceeds size limit."]:
+                    [reason isEqual:@"redirect"]?[owner label:@"Máy chủ chuyển hướng không an toàn hoặc quá nhiều lần. Chỉ cho phép HTTPS." en:@"Unsafe or excessive redirects. Only HTTPS is allowed."]:
+                    [reason isEqual:@"response"]?[owner label:@"Liên kết không trả về tệp tải trực tiếp (HTTP lỗi hoặc trang HTML)." en:@"The URL did not return a direct file (HTTP error or HTML page)."]:
+                    [reason isEqual:@"tls"]?[owner label:@"Không xác minh được chứng chỉ HTTPS của máy chủ." en:@"Could not verify the server HTTPS certificate."]:
+                    [reason isEqual:@"dns"]?[owner label:@"Không tìm thấy tên miền máy chủ tải tệp." en:@"Could not resolve the download host."]:
+                    [reason isEqual:@"timeout"]?[owner label:@"Tải tệp quá thời gian chờ." en:@"File download timed out."]:
+                    [reason isEqual:@"connect"]?[owner label:@"Không kết nối được máy chủ qua HTTPS. Nếu máy chủ chỉ hỗ trợ HTTP, hãy lấy tệp từ nguồn tin cậy và nhập từ Tệp." en:@"Could not connect over HTTPS. If the host only supports HTTP, obtain the file from a trusted source and import from Files."]:
+                    [owner label:@"Không tải được tệp qua HTTPS. Kiểm tra URL hoặc kết nối." en:@"HTTPS download failed. Check the URL or connection."];
+                [owner notice:message];return;
             }
             if(script)[owner saveImportedScript:data name:name.length?name:url.lastPathComponent origin:origin];
             else [owner importExtensionData:data origin:origin];
-            if(owner.lastTaskStatus.length)[owner showFileImportResult];
+
         };
         if(modal.presentingViewController||modal.isBeingPresented)[modal dismissViewControllerAnimated:YES completion:finish];else finish();
     }];
@@ -2868,7 +2926,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     if(controller!=self.importPicker||self.closed)return;
     NSURL *url=urls.firstObject;
-    if(!url.isFileURL){[self cancelFileImport];[self notice:[self label:@"Không nhận được tệp từ Files." en:@"No file received from Files."]];[self showFileImportResult];return;}
+    if(!url.isFileURL){[self cancelFileImport];[self notice:[self label:@"Không nhận được tệp từ Files." en:@"No file received from Files."]];return;}
     // The Files provider may deliver its callback before UIApplication becomes active.
     // Keep the selection and security scope until the browser is active again.
     self.pendingImportURL=url;self.pendingImportReady=NO;self.pendingImportScope=[url startAccessingSecurityScopedResource];
@@ -2890,9 +2948,8 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(self.closed||!self.regionVisible||self.clearingBrowserData||self.running||self.paused||self.scriptInFlight||self.extensionLoading||
        !tab||self.web!=tab||![origin isEqualToString:TDOrigin(tab.URL)]){
         if(scoped)[url stopAccessingSecurityScopedResource];
-        [self notice:[self label:@"Đã đổi trang hoặc trình duyệt đang bận. Hãy nhập lại tệp." en:@"Page changed or browser busy. Import the file again."]];[self showFileImportResult];return;
+        [self notice:[self label:@"Đã đổi trang hoặc trình duyệt đang bận. Hãy nhập lại tệp." en:@"Page changed or browser busy. Import the file again."]];return;
     }
-    self.lastTaskStatus=nil;
     [self.tabSync invalidateControlCapture];[self cancelSavedHomePreload];
     self.fileReadInFlight=YES;NSUInteger generation=++self.fileReadGeneration,epoch=self.documentEpoch;
     NSFileCoordinator *coordinator=[[NSFileCoordinator alloc] initWithFilePresenter:nil];self.fileReadCoordinator=coordinator;
@@ -2950,7 +3007,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
                     if(!owner||owner.fileReadGeneration!=generation||owner.closed||!owner.regionVisible||owner.foregroundInactive||
                        owner.clearingBrowserData||owner.running||owner.paused||owner.scriptInFlight||owner.extensionLoading||
                        owner.web!=tab||owner.documentEpoch!=epoch||![origin isEqual:TDOrigin(tab.URL)])return;
-                    owner.lastTaskStatus=nil;
+
                     if(failure){
                         NSString *message=[failure isEqual:@"js"]?[owner label:@"Hãy chọn tệp .js hoặc .user.js." en:@"Select a .js or .user.js file."]:
                             [failure isEqual:@"extension"]?[owner label:@"Hãy chọn tệp .zip, .crx hoặc thư mục Extension." en:@"Select a .zip, .crx or extension folder."]:
@@ -2959,22 +3016,12 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
                         [owner notice:message];
                     }else if([kind isEqual:@"script"])[owner saveImportedScript:scriptData name:url.lastPathComponent origin:origin];
                     else if(files)[owner importExtensionManifest:files[@"manifest.json"] readFile:^NSData *(NSString *file){return files[file];} origin:origin];
-                    if(owner.lastTaskStatus.length)[owner showFileImportResult];
+
                 };
                 if(modal.presentingViewController&&!modal.isBeingDismissed)[modal dismissViewControllerAnimated:YES completion:finish];else finish();
             });
         }
     });
-}
-- (void)showFileImportResult {
-    NSString *message=[self.lastTaskStatus copy];if(!message.length)return;
-    __weak typeof(self) weakSelf=self;__weak WKWebView *tab=self.web;NSUInteger epoch=self.documentEpoch;
-    [self afterSheet:^{
-        TDPrivateBrowser *o=weakSelf;if(!o||o.web!=tab||o.documentEpoch!=epoch||![o.lastTaskStatus isEqual:message])return;
-        UIAlertController *alert=[UIAlertController alertControllerWithTitle:[o label:@"Nhập tệp" en:@"Import file"] message:message preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
-        [o presentBrowserModal:alert];
-    }];
 }
 - (void)saveImportedScript:(NSData *)data name:(NSString *)name origin:(NSString *)origin {
     NSString *source=data.length<=262144&&data.length?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:nil;
@@ -3104,9 +3151,9 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
                 NSUInteger index=[owner.scriptLibrary indexOfObject:record];if(index==NSNotFound)return;
                 NSMutableDictionary *updated=[record mutableCopy];updated[@"values"]=value[@"values"];owner.scriptLibrary[index]=updated;
                 if(![owner saveLibrary]){owner.scriptLibrary[index]=record;[owner notice:[owner label:@"Script chạy xong, nhưng không lưu được dữ liệu." en:@"Script finished, but storage write failed."]];}
-                else { [owner notice:[owner label:@"Script hoàn tất" en:@"Script finished"]];if(automatic)[owner runNextAutomaticScript]; }
+                else { if(automatic)[owner runNextAutomaticScript];else [owner notice:[owner label:@"Script hoàn tất" en:@"Script finished"]]; }
             }];
-        [o notice:[o label:@"Đang chạy script…" en:@"Running script…"]];
+        // Running status is displayed in the script manager; no blocking popup.
 }
 
 - (BOOL)removeExtension {
@@ -3316,7 +3363,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     (void)notification;
     if(self.closed)return;
     [self saveTabSession];
-    self.foregroundInactive=YES;[self stopPageProgress];
+    self.foregroundInactive=YES;[self stopPageProgress];[self.noticeQueue removeAllObjects];
     [self cancelURLImport];
     if(self.fileReadInFlight)[self cancelFileImport];
     [self cancelSavedHomePreload];
@@ -3351,10 +3398,11 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 - (void)finish:(NSString *)message {
     self.running=NO;self.paused=NO;self.waiting=NO;self.generation++;
     [self.waitTimer invalidate];self.waitTimer=nil;self.waitRemaining=0;self.recipeWeb=nil;
-    self.lastTaskStatus=message;[self refreshStatus];
+    self.lastTaskStatus=nil;[self refreshStatus];
+    if(message.length)[self notice:message];
 }
 - (void)stopRecipe {
-    [self finish:[self label:@"Đã dừng" en:@"Stopped"]];
+    [self finish:nil]; // Internal cancellation/navigation must remain silent.
     if(!self.closed)[self.pendingConfirmation dismissViewControllerAnimated:NO completion:nil];self.pendingConfirmation=nil;
 }
 - (void)closeBrowser {
@@ -3364,7 +3412,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     [self cancelSavedHomePreload];
     [self cancelURLImport];
     [self pauseTabSync];[self.tabSync reset];
-    self.closed=YES;[self stopPageProgress];self.autoScriptQueue=nil;[self cancelPageDialog];self.scriptInFlight=NO;self.scriptRunToken++;[self stopRecipe];
+    self.closed=YES;[self.noticeQueue removeAllObjects];[self stopPageProgress];self.autoScriptQueue=nil;[self cancelPageDialog];self.scriptInFlight=NO;self.scriptRunToken++;[self stopRecipe];
     self.toolsPopup=nil;[self cancelFileImport];
     [self removeExtension];self.scriptID=nil;self.scriptSource=nil;self.scriptOrigin=nil;self.scriptName=nil;[self.scriptLogs removeAllObjects];
     for(WKWebView *tab in self.tabs){[tab stopLoading];tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab removeFromSuperview];}
@@ -3718,7 +3766,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(error.code==NSURLErrorCancelled&&[error.domain isEqualToString:NSURLErrorDomain])return;
     NSURL *pendingGet=[self.pendingGetURLs objectForKey:web];
     [self.pendingGetURLs removeObjectForKey:web];
-    if(web==self.recipeWeb)[self finish:[self label:@"Không tải được trang" en:@"Page load failed"]];
+    if(web==self.recipeWeb)[self finish:nil]; // Native page error surface is the only navigation error UI.
     [self recordPageFailure:error web:web retryURL:pendingGet];
 }
 - (void)webView:(WKWebView *)web didFailNavigation:(WKNavigation *)nav withError:(NSError *)error {
@@ -3733,7 +3781,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     [self.suppressAutomaticOnce removeObject:web];[self.pendingGetURLs removeObjectForKey:web];[self.tabPreviews removeObjectForKey:web];[self.previewRequests removeObjectForKey:web];
     [self.pausedRecipes removeObjectForKey:web];
     if(web==self.executingScriptWeb){self.scriptRunToken++;self.scriptInFlight=NO;self.executingScriptWeb=nil;self.autoScriptQueue=nil;}
-    if(web==self.recipeWeb)[self finish:[self label:@"Trang đã dừng; hãy tải lại" en:@"Page stopped; reload to continue"]];
+    if(web==self.recipeWeb)[self finish:nil];
     NSURL *lastGET=[self.restorableURLs objectForKey:web];
     [self recordPageFailure:[NSError errorWithDomain:WKErrorDomain code:WKErrorWebContentProcessTerminated userInfo:nil] web:web retryURL:[lastGET isEqual:web.URL]?lastGET:nil];
 }
