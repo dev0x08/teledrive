@@ -3149,7 +3149,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
             if(!data.length||data.length>65536||![[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding])return;
             resources[file]=data;
         }
-        NSDictionary *clean=@{@"manifest_version":@3,@"name":name,@"version":version,@"content_scripts":@[@{@"matches":@[match],@"css":[css copy]}]};
+        NSDictionary *clean=@{@"manifest_version":@3,@"name":name,@"version":version,@"description":@"TeleDrive imported CSS extension",@"content_scripts":@[@{@"matches":@[match],@"css":[css copy]}]};
         self.extensionLoading=YES;
         // Keep only validated resources, never recursively copy an untrusted directory.
         NSURL *target=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[@"td-extension-" stringByAppendingString:NSUUID.UUID.UUIDString]] isDirectory:YES];
