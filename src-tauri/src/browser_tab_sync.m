@@ -29,16 +29,16 @@ static BOOL TDSameOrigin(NSURL *a,NSURL *b) {
 - (NSUInteger)targetCount {return self.targets.allObjects.count;}
 - (NSArray<WKWebView *> *)selectedTabs {return self.targets.allObjects;}
 - (void)setLeaderTab:(WKWebView *)tab {
-    [self pause];self.leader=tab;if(tab)[self.targets removeObject:tab];
+    [self invalidateControlCapture];self.lastScroll=0;self.leader=tab;if(tab)[self.targets removeObject:tab];
 }
 - (BOOL)containsTarget:(WKWebView *)tab {return tab&&[self.targets containsObject:tab];}
 - (void)toggleTarget:(WKWebView *)tab {
     if(!tab||tab==self.leader)return;
-    [self pause];
+    [self invalidateControlCapture];
     if([self.targets containsObject:tab])[self.targets removeObject:tab];else [self.targets addObject:tab];
 }
 - (void)selectAllFrom:(NSArray<WKWebView *> *)tabs {
-    [self pause];[self.targets removeAllObjects];
+    [self invalidateControlCapture];[self.targets removeAllObjects];
     for(WKWebView *tab in tabs)if(tab!=self.leader)[self.targets addObject:tab];
 }
 - (BOOL)start {
@@ -50,8 +50,10 @@ static BOOL TDSameOrigin(NSURL *a,NSURL *b) {
 - (void)reset {[self pause];self.leader=nil;[self.targets removeAllObjects];}
 - (void)removeTab:(WKWebView *)tab {
     if(!tab)return;
-    if(tab==self.leader)[self reset];else [self.targets removeObject:tab];
-    [self.getItems removeObjectForKey:tab];if(!self.targetCount)[self pause];
+    // Preserve explicit activation even if the group temporarily has no leader or followers.
+    // No automatic leader promotion: the user selects a replacement.
+    if(tab==self.leader)self.leader=nil;else [self.targets removeObject:tab];
+    [self.getItems removeObjectForKey:tab];[self invalidateControlCapture];
 }
 - (void)recordGET:(WKWebView *)tab {
     WKBackForwardListItem *item=tab.backForwardList.currentItem;
@@ -63,7 +65,7 @@ static BOOL TDSameOrigin(NSURL *a,NSURL *b) {
     [items addObject:item];
 }
 - (BOOL)canMirror:(WKWebView *)source {
-    return self.active&&source&&source==self.leader&&!source.hidden&&UIApplication.sharedApplication.applicationState==UIApplicationStateActive;
+    return self.active&&self.targetCount>0&&source&&source==self.leader&&!source.hidden&&UIApplication.sharedApplication.applicationState==UIApplicationStateActive;
 }
 - (NSUInteger)mirrorAction:(TDTabSyncAction)action source:(WKWebView *)source URL:(NSURL *)url {
     if(![self canMirror:source])return 0;
