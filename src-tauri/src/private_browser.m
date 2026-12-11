@@ -483,6 +483,8 @@ static UIViewController *TDPresenter(void) {
 - (BOOL)saveBrowserPreferences;
 - (void)recordVisit:(WKWebView *)web;
 - (void)refreshBrowserSettings:(TDBrowserList *)list;
+- (void)refreshHistory:(TDBrowserList *)history;
+- (void)showDeleteHistoryFrom:(TDBrowserList *)history settings:(TDBrowserList *)settings;
 - (void)showHistoryFrom:(TDBrowserList *)list;
 - (void)showDeleteDataFrom:(TDBrowserList *)list;
 - (void)clearWebsiteData:(BOOL)all from:(TDBrowserList *)list;
@@ -1623,20 +1625,19 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     list.onSelect=^(NSUInteger i){
         TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;
         if(!o||!page||o.closed||o.foregroundInactive||o.clearingBrowserData)return;
-        if(i==0||i==1){
-            BOOL oldHistory=o.historyEnabled,oldRestore=o.restoreTabsEnabled;
-            if(i==0)o.historyEnabled=!o.historyEnabled;else o.restoreTabsEnabled=!o.restoreTabsEnabled;
-            if(![o saveBrowserPreferences]){o.historyEnabled=oldHistory;o.restoreTabsEnabled=oldRestore;[o notice:[o label:@"Không lưu được cài đặt" en:@"Could not save settings"]];}
-            else if(i==1){
-                if(o.restoreTabsEnabled)[o saveTabSession];
-                else if(o.tabSessionURL)[NSFileManager.defaultManager removeItemAtURL:o.tabSessionURL error:NULL];
-            }
+        if(i>=page.rows.count)return;
+        NSString *action=page.rows[i][@"action"];
+        if([action isEqual:@"home"])[o showHomepageFrom:page];
+        else if([action isEqual:@"search"])[o showSearchEnginesFrom:page];
+        else if([action isEqual:@"restore"]){
+            BOOL old=o.restoreTabsEnabled;o.restoreTabsEnabled=!old;
+            if(![o saveBrowserPreferences]){o.restoreTabsEnabled=old;[o notice:[o label:@"Không lưu được cài đặt" en:@"Could not save settings"]];}
+            else if(o.restoreTabsEnabled)[o saveTabSession];
+            else if(o.tabSessionURL)[NSFileManager.defaultManager removeItemAtURL:o.tabSessionURL error:NULL];
             [o refreshBrowserSettings:page];
-        }else if(i==2)[o showHistoryFrom:page];
-        else if(i==3)[o showDeleteDataFrom:page];
-        else if(i==4)[o showSearchEnginesFrom:page];
-        else if(i==5)[o showHomepageFrom:page];
-        else if(i==6){TDPackageSelfTest *diagnostics=[[TDPackageSelfTest alloc] initWithStyle:UITableViewStyleInsetGrouped];diagnostics.vi=o.vi;[page.navigationController pushViewController:diagnostics animated:YES];}
+        }else if([action isEqual:@"history"])[o showHistoryFrom:page];
+        else if([action isEqual:@"data"])[o showDeleteDataFrom:page];
+        else if([action isEqual:@"diagnostics"]){TDPackageSelfTest *diagnostics=[[TDPackageSelfTest alloc] initWithStyle:UITableViewStyleInsetGrouped];diagnostics.vi=o.vi;[page.navigationController pushViewController:diagnostics animated:YES];}
     };
     [self refreshBrowserSettings:list];
     UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
@@ -1645,14 +1646,15 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 }
 - (void)refreshBrowserSettings:(TDBrowserList *)list {
     list.rows=@[
-      @{@"title":[self label:@"Lưu lịch sử truy cập" en:@"Save browsing history"],@"detail":[self label:@"Chỉ lưu các trang HTTPS đã tải; không lưu tham số URL." en:@"Completed HTTPS pages only; URL parameters are omitted."],@"toggle":@(self.historyEnabled)},
-      @{@"title":[self label:@"Khôi phục tab trước đó" en:@"Restore previous tabs"],@"detail":[self label:@"Mở lại tab khi khởi động ứng dụng." en:@"Reopen tabs when launching the app."],@"toggle":@(self.restoreTabsEnabled)},
-      @{@"title":[self label:@"Lịch sử truy cập" en:@"Browsing history"],@"detail":[NSString stringWithFormat:@"%lu %@",(unsigned long)self.historyEntries.count,[self label:@"lượt truy cập" en:@"visits"]]},
-      @{@"title":[self label:@"Xóa dữ liệu duyệt web" en:@"Delete browsing data"],@"destructive":@YES},
-      @{@"title":[self label:@"Công cụ tìm kiếm" en:@"Search engine"],@"detail":TDSearchEngine(self.searchEngineID)[@"name"]},
-      @{@"title":[self label:@"Trang chủ" en:@"Homepage"],@"detail":[self configuredHomeURL].absoluteString},
-      @{@"title":[self label:@"Kiểm thử tiện ích" en:@"Package diagnostics"],@"detail":[self label:@"Userscript · GM API · Extension" en:@"Userscript · GM API · Extension"]}
+      @{@"title":[self label:@"Trang chủ" en:@"Homepage"],@"detail":[self configuredHomeURL].absoluteString,@"action":@"home"},
+      @{@"title":[self label:@"Công cụ tìm kiếm" en:@"Search engine"],@"detail":TDSearchEngine(self.searchEngineID)[@"name"],@"action":@"search"},
+      @{@"title":[self label:@"Khôi phục tab trước đó" en:@"Restore previous tabs"],@"toggle":@(self.restoreTabsEnabled),@"action":@"restore"},
+      @{@"title":[self label:@"Lịch sử truy cập" en:@"Browsing history"],@"detail":[NSString stringWithFormat:@"%lu %@",(unsigned long)self.historyEntries.count,[self label:@"lượt truy cập" en:@"visits"]],@"action":@"history"},
+      @{@"title":[self label:@"Dữ liệu website" en:@"Website data"],@"detail":[self label:@"Cache và cookie" en:@"Cache and cookies"],@"action":@"data"},
+      @{@"title":[self label:@"Kiểm thử tiện ích" en:@"Package diagnostics"],@"detail":[self label:@"Userscript · GM API · Extension" en:@"Userscript · GM API · Extension"],@"action":@"diagnostics"}
     ];
+    list.sectionLengths=@[@3,@2,@1];
+    list.sectionTitles=@[[self label:@"Chung" en:@"General"],[self label:@"Dữ liệu" en:@"Data"],[self label:@"Tiện ích" en:@"Tools"]];
     [list.tableView reloadData];
 }
 - (NSURL *)configuredHomeURL {
@@ -1734,46 +1736,68 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     };
     [list.navigationController pushViewController:picker animated:YES];
 }
+- (void)refreshHistory:(TDBrowserList *)history {
+    NSMutableArray *rows=[NSMutableArray arrayWithArray:@[
+        @{@"title":[self label:@"Lưu lịch sử truy cập" en:@"Save browsing history"],@"toggle":@(self.historyEnabled),@"action":@"save"},
+        @{@"title":[self label:@"Xóa lịch sử" en:@"Clear history"],@"destructive":@YES,@"disabled":@(self.historyEntries.count==0),@"action":@"delete"}
+    ]];
+    NSDateFormatter *formatter=[NSDateFormatter new];formatter.dateStyle=NSDateFormatterMediumStyle;formatter.timeStyle=NSDateFormatterShortStyle;
+    for(NSDictionary *entry in self.historyEntries){
+        NSString *date=[formatter stringFromDate:[NSDate dateWithTimeIntervalSince1970:[entry[@"visited"] doubleValue]]];
+        [rows addObject:@{@"title":entry[@"title"],@"detail":[NSString stringWithFormat:@"%@\n%@",entry[@"url"],date],@"url":entry[@"url"],@"action":@"open"}];
+    }
+    if(rows.count==2)[rows addObject:@{@"title":[self label:@"Chưa có lịch sử" en:@"No browsing history"],@"disabled":@YES}];
+    history.sectionLengths=@[@1,@1,@(rows.count-2)];
+    history.sectionTitles=@[@"",@"",[self label:@"Đã truy cập" en:@"Visited"]];
+    history.rows=rows;[history.tableView reloadData];
+}
 - (void)showHistoryFrom:(TDBrowserList *)list {
     TDBrowserList *history=[[TDBrowserList alloc] initWithStyle:UITableViewStyleInsetGrouped];
     history.title=[self label:@"Lịch sử truy cập" en:@"Browsing history"];
-    NSArray *entries=[self.historyEntries copy];NSMutableArray *rows=[NSMutableArray array];
-    NSDateFormatter *formatter=[NSDateFormatter new];formatter.dateStyle=NSDateFormatterMediumStyle;formatter.timeStyle=NSDateFormatterShortStyle;
-    for(NSDictionary *entry in entries){
-        NSString *date=[formatter stringFromDate:[NSDate dateWithTimeIntervalSince1970:[entry[@"visited"] doubleValue]]];
-        [rows addObject:@{@"title":entry[@"title"],@"detail":[NSString stringWithFormat:@"%@\n%@",entry[@"url"],date]}];
-    }
-    if(!rows.count)[rows addObject:@{@"title":[self label:@"Chưa có lịch sử" en:@"No browsing history"],@"disabled":@YES}];
-    history.rows=rows;
-    __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakHistory=history;
+    __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakHistory=history;__weak TDBrowserList *weakSettings=list;
     history.onSelect=^(NSUInteger index){
         TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakHistory;
-        if(!o||!page||o.closed||o.foregroundInactive||index>=entries.count)return;
-        NSURL *url=TDHTTPS(entries[index][@"url"]);if(!url)return;
+        if(!o||!page||o.closed||o.foregroundInactive||o.clearingBrowserData||index>=page.rows.count)return;
+        NSDictionary *row=page.rows[index];NSString *action=row[@"action"];
+        if([action isEqual:@"save"]){
+            BOOL old=o.historyEnabled;o.historyEnabled=!old;
+            if(![o saveBrowserPreferences]){o.historyEnabled=old;[o notice:[o label:@"Không lưu được cài đặt" en:@"Could not save settings"]];}
+            [o refreshHistory:page];[o refreshBrowserSettings:weakSettings];return;
+        }
+        if([action isEqual:@"delete"]){[o showDeleteHistoryFrom:page settings:weakSettings];return;}
+        if(![action isEqual:@"open"])return;
+        NSURL *url=TDHTTPS(row[@"url"]);if(!url)return;
         [page.navigationController dismissViewControllerAnimated:YES completion:^{
             if(o.closed||!o.regionVisible||o.foregroundInactive||o.clearingBrowserData)return;
             [o hideTabOverview];[o stopForActiveNavigation];[o.web loadRequest:[NSURLRequest requestWithURL:url]];
         }];
     };
-    [list.navigationController pushViewController:history animated:YES];
+    [self refreshHistory:history];[list.navigationController pushViewController:history animated:YES];
 }
-- (void)showDeleteDataFrom:(TDBrowserList *)list {
-    UIAlertController *menu=[UIAlertController alertControllerWithTitle:[self label:@"Xóa dữ liệu duyệt web" en:@"Delete browsing data"]
-        message:[self label:@"Chọn dữ liệu cần xóa." en:@"Choose what to delete."] preferredStyle:UIAlertControllerStyleAlert];
-    __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakList=list;
-    NSArray *labels=@[[self label:@"Lịch sử 15 phút qua" en:@"History: last 15 minutes"],[self label:@"Lịch sử 24 giờ qua" en:@"History: last 24 hours"],[self label:@"Lịch sử 7 ngày qua" en:@"History: last 7 days"],[self label:@"Toàn bộ lịch sử" en:@"All history"]];
+- (void)showDeleteHistoryFrom:(TDBrowserList *)history settings:(TDBrowserList *)settings {
+    UIAlertController *menu=[UIAlertController alertControllerWithTitle:[self label:@"Xóa lịch sử" en:@"Clear history"]
+        message:[self label:@"Không xóa cookie hoặc phiên đăng nhập." en:@"Cookies and sign-in sessions are kept."] preferredStyle:UIAlertControllerStyleAlert];
+    __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakHistory=history;__weak TDBrowserList *weakSettings=settings;
+    NSArray *labels=@[[self label:@"15 phút qua" en:@"Last 15 minutes"],[self label:@"24 giờ qua" en:@"Last 24 hours"],[self label:@"7 ngày qua" en:@"Last 7 days"],[self label:@"Toàn bộ lịch sử" en:@"All history"]];
     NSArray *seconds=@[@900,@86400,@604800,@0];
     for(NSUInteger i=0;i<labels.count;i++){
         [menu addAction:[UIAlertAction actionWithTitle:labels[i] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){
-            (void)a;TDPrivateBrowser *o=weakSelf;if(!o||o.closed)return;
+            (void)a;TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakHistory;if(!o||!page||o.closed||o.foregroundInactive||o.clearingBrowserData)return;
             NSArray *old=[o.historyEntries copy];NSTimeInterval duration=[seconds[i] doubleValue];
             NSTimeInterval cutoff=NSDate.date.timeIntervalSince1970-duration;
             NSIndexSet *matches=[o.historyEntries indexesOfObjectsPassingTest:^BOOL(NSDictionary *entry,NSUInteger index,BOOL *stop){(void)index;(void)stop;return duration==0||[entry[@"visited"] doubleValue]>=cutoff;}];
             [o.historyEntries removeObjectsAtIndexes:matches];
             if(![o saveBrowserPreferences]){o.historyEntries=[old mutableCopy];[o notice:[o label:@"Không xóa được lịch sử" en:@"Could not delete history"]];}
-            [o refreshBrowserSettings:weakList];
+            [o refreshHistory:page];[o refreshBrowserSettings:weakSettings];
         }]];
     }
+    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
+    [history presentViewController:menu animated:YES completion:nil];
+}
+- (void)showDeleteDataFrom:(TDBrowserList *)list {
+    UIAlertController *menu=[UIAlertController alertControllerWithTitle:[self label:@"Dữ liệu website" en:@"Website data"]
+        message:[self label:@"Chọn dữ liệu cần xóa." en:@"Choose what to delete."] preferredStyle:UIAlertControllerStyleAlert];
+    __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakList=list;
     [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Xóa cache (mọi thời điểm)" en:@"Clear cache (all time)"] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){(void)a;[weakSelf clearWebsiteData:NO from:weakList];}]];
     [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Xóa cookie & dữ liệu web (đăng xuất)" en:@"Clear cookies & site data (sign out)"] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){
         (void)a;TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;if(!o||!page||o.closed)return;
