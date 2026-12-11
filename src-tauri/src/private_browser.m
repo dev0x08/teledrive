@@ -215,7 +215,7 @@ static UIViewController *TDPresenter(void) {
         UIImageSymbolConfiguration *symbol=[UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightRegular];
         UIImage *image=[UIImage systemImageNamed:row[@"icon"] withConfiguration:symbol];
         UIColor *tint=[row[@"iconColor"] isKindOfClass:UIColor.class]?row[@"iconColor"]:self.view.tintColor;
-        if([row[@"disabled"] boolValue])tint=UIColor.tertiaryLabelColor;
+        if([row[@"disabled"] boolValue]&&!row[@"titleColor"])tint=UIColor.tertiaryLabelColor;
         cell.imageView.image=[image imageWithTintColor:tint renderingMode:UIImageRenderingModeAlwaysOriginal];
     }
     if([row[@"packageRow"] boolValue]){
@@ -224,7 +224,7 @@ static UIViewController *TDPresenter(void) {
         cell.textLabel.adjustsFontForContentSizeCategory=YES;
         cell.detailTextLabel.adjustsFontForContentSizeCategory=YES;
         cell.detailTextLabel.numberOfLines=0;
-        if([row[@"disabled"] boolValue])cell.textLabel.textColor=UIColor.secondaryLabelColor;
+        if([row[@"disabled"] boolValue]&&!row[@"titleColor"])cell.textLabel.textColor=UIColor.secondaryLabelColor;
     }
     if(row[@"toggle"]){
         UISwitch *toggle=[UISwitch new];toggle.on=[row[@"toggle"] boolValue];toggle.enabled=![row[@"disabled"] boolValue];
@@ -295,19 +295,22 @@ static UIViewController *TDPresenter(void) {
 - (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
 - (void)interrupted:(NSNotification *)note {(void)note;if(self.testing){[self record:@"Session" status:@"SKIP" detail:[self tr:@"Ứng dụng đã xuống nền." en:@"App entered background."]];[self finishTest];}}
 - (void)refreshReport {
-    NSMutableArray *rows=[NSMutableArray array];
-    [rows addObject:@{@"title":self.testing?[self tr:@"Đang kiểm thử…" en:@"Testing…"]:[self tr:@"Chạy cả 3 cấp độ" en:@"Run all 3 levels"],@"titleColor":UIColor.systemGreenColor,@"disabled":@(self.testing)}];
-    [rows addObject:@{@"title":[self tr:@"Sao chép báo cáo" en:@"Copy report"],@"disabled":@(self.results.count==0||self.testing)}];
-    [rows addObject:@{@"title":[self tr:@"Trang thử nội bộ · không dùng mạng" en:@"Local fixture · no network"],@"detail":[self tr:@"Không sửa thư viện hoặc tab hiện có." en:@"Existing library and tabs are unchanged."],@"disabled":@YES}];
-    if(self.results.count){
-        NSUInteger pass=0,fail=0,skip=0;for(NSDictionary *r in self.results){if([r[@"status"] isEqual:@"PASS"])pass++;else if([r[@"status"] isEqual:@"FAIL"])fail++;else skip++;}
-        [rows addObject:@{@"title":[NSString stringWithFormat:@"%lu PASS · %lu FAIL · %lu SKIP",(unsigned long)pass,(unsigned long)fail,(unsigned long)skip],@"titleColor":fail?UIColor.systemRedColor:skip?UIColor.systemOrangeColor:UIColor.systemGreenColor,@"disabled":@YES}];
+    NSMutableArray *rows=[NSMutableArray array],*lengths=[NSMutableArray array],*titles=[NSMutableArray array];
+    [titles addObject:[self tr:@"Kiểm thử" en:@"Test"]];[lengths addObject:@2];
+    [rows addObject:@{@"title":self.testing?[self tr:@"Đang kiểm thử…" en:@"Testing…"]:[self tr:@"Chạy toàn bộ kiểm thử" en:@"Run all tests"],@"icon":@"play.circle",@"iconColor":UIColor.systemGreenColor,@"packageRow":@YES,@"disabled":@(self.testing)}];
+    [rows addObject:@{@"title":[self tr:@"Sao chép báo cáo" en:@"Copy report"],@"icon":@"doc.on.doc",@"packageRow":@YES,@"disabled":@(self.results.count==0||self.testing)}];
+    [titles addObject:[self tr:@"Tổng quan" en:@"Overview"]];[lengths addObject:@2];
+    NSUInteger pass=0,fail=0,skip=0;for(NSDictionary *result in self.results){if([result[@"status"] isEqual:@"PASS"])pass++;else if([result[@"status"] isEqual:@"FAIL"])fail++;else skip++;}
+    [rows addObject:@{@"title":[NSString stringWithFormat:@"%lu PASS · %lu FAIL · %lu SKIP",(unsigned long)pass,(unsigned long)fail,(unsigned long)skip],@"titleColor":fail?UIColor.systemRedColor:skip?UIColor.systemOrangeColor:UIColor.systemGreenColor,@"icon":@"chart.bar",@"packageRow":@YES,@"disabled":@YES}];
+    [rows addObject:@{@"title":[self tr:@"Kiểm thử nội bộ" en:@"Local fixture"],@"detail":[self tr:@"Không dùng mạng hoặc sửa tab hiện có." en:@"No network or existing tab changes."],@"packageRow":@YES,@"disabled":@YES}];
+    [titles addObject:[self tr:@"Kết quả chi tiết" en:@"Detailed results"]];[lengths addObject:@(MAX((NSUInteger)1,self.results.count))];
+    for(NSDictionary *result in self.results){
+        BOOL passed=[result[@"status"] isEqual:@"PASS"],failed=[result[@"status"] isEqual:@"FAIL"];
+        UIColor *color=passed?UIColor.systemGreenColor:failed?UIColor.systemRedColor:UIColor.systemOrangeColor;
+        [rows addObject:@{@"title":[NSString stringWithFormat:@"%@ · %@",result[@"status"],result[@"title"]],@"detail":result[@"message"],@"titleColor":color,@"icon":passed?@"checkmark.circle":failed?@"xmark.circle":@"minus.circle",@"iconColor":color,@"packageRow":@YES,@"disabled":@YES}];
     }
-    for(NSDictionary *r in self.results){
-        UIColor *color=[r[@"status"] isEqual:@"PASS"]?UIColor.systemGreenColor:[r[@"status"] isEqual:@"FAIL"]?UIColor.systemRedColor:UIColor.systemOrangeColor;
-        [rows addObject:@{@"title":[NSString stringWithFormat:@"%@ · %@",r[@"status"],r[@"title"]],@"detail":r[@"message"],@"titleColor":color,@"disabled":@YES}];
-    }
-    self.rows=rows;[self.tableView reloadData];
+    if(!self.results.count)[rows addObject:@{@"title":[self tr:@"Chưa có kết quả" en:@"No results yet"],@"packageRow":@YES,@"disabled":@YES}];
+    self.rows=rows;self.sectionLengths=lengths;self.sectionTitles=titles;[self.tableView reloadData];
 }
 - (void)record:(NSString *)name status:(NSString *)status detail:(NSString *)detail {
     [self.results addObject:@{@"title":name,@"status":status,@"message":detail?:@""}];[self refreshReport];
@@ -427,13 +430,24 @@ static UIViewController *TDPresenter(void) {
         NSURL *dir=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[@"td-selftest-" stringByAppendingString:NSUUID.UUID.UUIDString]] isDirectory:YES];
         self.fixtureDirectory=dir;
         BOOL ok=[NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:NO attributes:nil error:NULL];
-        if(ok)for(NSString *name in @[@"manifest.json",@"test.css"])if(![files[name] writeToURL:[dir URLByAppendingPathComponent:name] options:NSDataWritingAtomic error:NULL]){ok=NO;break;}
+        id original=[NSJSONSerialization JSONObjectWithData:files[@"manifest.json"] options:0 error:NULL];
+        if(![original isKindOfClass:NSDictionary.class])ok=NO;
+        NSMutableDictionary *manifest=ok?[original mutableCopy]:nil;
+        manifest[@"description"]=@"TeleDrive local CSS self-test";
+        NSData *manifestData=manifest?[NSJSONSerialization dataWithJSONObject:manifest options:0 error:NULL]:nil;
+        if(ok)ok=manifestData&&[manifestData writeToURL:[dir URLByAppendingPathComponent:@"manifest.json"] options:NSDataWritingAtomic error:NULL]&&[files[@"test.css"] writeToURL:[dir URLByAppendingPathComponent:@"test.css"] options:NSDataWritingAtomic error:NULL];
         if(!ok){[self record:@"3C · WebKit CSS" status:@"FAIL" detail:@"Fixture write failed"];[self finishTest];return;}
         __weak typeof(self) weakSelf=self;
         [WKWebExtension extensionWithResourceBaseURL:dir completionHandler:^(WKWebExtension *extension,NSError *error){
             dispatch_async(dispatch_get_main_queue(),^{
                 TDPackageSelfTest *o=weakSelf;if(!o.testing||o.generation!=token)return;
-                if(error||!extension||extension.errors.count||extension.requestedPermissions.count){[o record:@"3C · WebKit CSS" status:@"FAIL" detail:error.localizedDescription?:@"WebExtension validation failed"];[o finishTest];return;}
+                if(error||!extension||extension.errors.count||extension.requestedPermissions.count){
+                    NSMutableArray *messages=[NSMutableArray array];
+                    if(error)[messages addObject:[NSString stringWithFormat:@"%@ (%@ %ld)",error.localizedDescription,error.domain,(long)error.code]];
+                    for(NSError *issue in extension.errors)[messages addObject:[NSString stringWithFormat:@"%@ (%@ %ld)",issue.localizedDescription,issue.domain,(long)issue.code]];
+                    if(extension.requestedPermissions.count)[messages addObject:[NSString stringWithFormat:@"Unexpected API permissions: %@",extension.requestedPermissions]];
+                    [o record:@"3C · WebKit CSS" status:@"FAIL" detail:messages.count?[messages componentsJoinedByString:@"\n"]:@"WebKit returned no extension"];[o finishTest];return;
+                }
                 WKWebExtensionContext *context=[[WKWebExtensionContext alloc] initForExtension:extension];
                 context.hasAccessToPrivateData=YES;
                 for(WKWebExtensionMatchPattern *pattern in extension.allRequestedMatchPatterns)[context setPermissionStatus:WKWebExtensionContextPermissionStatusGrantedExplicitly forMatchPattern:pattern];
@@ -641,6 +655,7 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,weak) WKWebView *executingScriptWeb;
 @property(nonatomic,strong) NSHashTable<WKWebView *> *suppressAutomaticOnce;
 - (void)showExtensionManager;
+- (void)showPackageImportChoices:(NSString *)kind;
 - (void)showImportedFiles:(NSDictionary *)record;
 @property(nonatomic,strong) NSMutableArray<NSString *> *autoScriptQueue;
 @property(nonatomic,assign) NSUInteger autoScriptEpoch;
@@ -1275,21 +1290,31 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     NSString *origin=TDOrigin(self.web.URL);
     NSUInteger index=[self.tabs indexOfObjectIdenticalTo:self.web];
     list.title=[NSString stringWithFormat:@"%@ · %lu",[self label:@"Kịch bản tab" en:@"Tab recipes"],(unsigned long)(index==NSNotFound?0:index+1)];
-    NSMutableArray *rows=[NSMutableArray arrayWithArray:@[
-        @{@"title":self.web.URL.host?:[self label:@"Chưa mở website" en:@"No website"],@"detail":origin,@"disabled":@YES},
-        @{@"title":[self label:@"Chỉnh sửa Automation tab này" en:@"Edit this tab's automation"],
-          @"detail":[self selectedRecipe]?[NSString stringWithFormat:@"%@ · %lu %@",[self selectedRecipe][@"name"],(unsigned long)[[self selectedRecipe][@"steps"] count],[self label:@"bước" en:@"steps"]]:[self label:@"Chưa gán kịch bản · Tạo mới" en:@"No assigned recipe · Create one"],
-          @"disabled":@(!origin.length||!self.libraryURL||self.scriptInFlight)},
-        @{@"title":[self label:@"Tạo kịch bản mới" en:@"New recipe"],@"disabled":@(!origin.length||self.recipeLibrary.count>=50||!self.libraryURL)},
-        @{@"title":[self label:@"Chạy kịch bản đã gán" en:@"Run assigned recipe"],@"detail":[self selectedRecipe][@"name"]?:@"—",@"disabled":@(![self selectedRecipe]||self.scriptInFlight||self.web.loading)},
-        @{@"title":[self label:@"Tiếp tục tác vụ tab này" en:@"Resume this tab"],@"disabled":@(!(self.paused&&self.recipeWeb==self.web)&&![self.pausedRecipes objectForKey:self.web])},
-        @{@"title":[self label:@"Dừng tác vụ tab này" en:@"Stop this tab"],@"destructive":@YES,@"disabled":@(!(self.recipeWeb==self.web&&(self.running||self.paused))&&![self.pausedRecipes objectForKey:self.web])}
-    ]];
-    for(NSDictionary *record in self.recipeLibrary){
-        BOOL selected=[record[@"id"] isEqual:[self.tabRecipes objectForKey:self.web]];
-        [rows addObject:@{@"title":record[@"name"],@"detail":[NSString stringWithFormat:@"%@ · %lu %@",record[@"origin"],(unsigned long)[record[@"steps"] count],[self label:@"bước" en:@"steps"]],@"checked":@(selected)}];
+    NSDictionary *selected=[self selectedRecipe];
+    BOOL resumable=(self.paused&&self.recipeWeb==self.web)||[self.pausedRecipes objectForKey:self.web]!=nil;
+    BOOL stoppable=(self.recipeWeb==self.web&&(self.running||self.paused))||resumable;
+    NSMutableArray *rows=[NSMutableArray array],*lengths=[NSMutableArray array],*titles=[NSMutableArray array];
+    [titles addObject:[self label:@"Tab hiện tại" en:@"Current tab"]];[lengths addObject:@1];
+    [rows addObject:@{@"title":self.web.URL.host?:[self label:@"Chưa mở website" en:@"No website"],@"detail":selected?[NSString stringWithFormat:@"%@ · %lu %@",selected[@"name"],(unsigned long)[selected[@"steps"] count],[self label:@"bước" en:@"steps"]]:[self label:@"Chưa gán kịch bản" en:@"No assigned recipe"],@"icon":@"globe",@"packageRow":@YES,@"disabled":@YES}];
+    [titles addObject:[self label:@"Kịch bản" en:@"Recipe"]];NSUInteger before=rows.count;
+    if(selected)[rows addObject:@{@"title":[self label:@"Chỉnh sửa kịch bản" en:@"Edit recipe"],@"icon":@"pencil",@"packageRow":@YES,@"action":@"edit",@"disabled":@(!origin.length||!self.libraryURL||self.scriptInFlight)}];
+    [rows addObject:@{@"title":[self label:@"Tạo kịch bản mới" en:@"New recipe"],@"icon":@"plus.circle",@"packageRow":@YES,@"action":@"new",@"disabled":@(!origin.length||self.recipeLibrary.count>=50||!self.libraryURL||self.scriptInFlight)}];
+    if(selected&&!stoppable)[rows addObject:@{@"title":[self label:@"Chạy kịch bản" en:@"Run recipe"],@"icon":@"play.circle",@"iconColor":UIColor.systemGreenColor,@"packageRow":@YES,@"action":@"run",@"disabled":@(self.scriptInFlight||self.web.loading)}];
+    [lengths addObject:@(rows.count-before)];
+    if(stoppable){
+        [titles addObject:[self label:@"Tác vụ" en:@"Task"]];before=rows.count;
+        if(resumable)[rows addObject:@{@"title":[self label:@"Tiếp tục" en:@"Resume"],@"icon":@"play.circle",@"packageRow":@YES,@"action":@"resume"}];
+        [rows addObject:@{@"title":[self label:@"Dừng tác vụ" en:@"Stop task"],@"icon":@"stop.circle",@"iconColor":UIColor.systemRedColor,@"packageRow":@YES,@"destructive":@YES,@"action":@"stop"}];
+        [lengths addObject:@(rows.count-before)];
     }
-    list.rows=rows;[list.tableView reloadData];
+    [titles addObject:[NSString stringWithFormat:@"%@ (%lu)",[self label:@"Kịch bản đã lưu" en:@"Saved recipes"],(unsigned long)self.recipeLibrary.count]];
+    [lengths addObject:@(MAX((NSUInteger)1,self.recipeLibrary.count))];
+    for(NSDictionary *record in self.recipeLibrary){
+        BOOL assigned=[record[@"id"] isEqual:[self.tabRecipes objectForKey:self.web]];
+        [rows addObject:@{@"title":record[@"name"],@"detail":[NSString stringWithFormat:@"%@ · %lu %@",record[@"origin"],(unsigned long)[record[@"steps"] count],[self label:@"bước" en:@"steps"]],@"icon":@"list.bullet.rectangle",@"packageRow":@YES,@"checked":@(assigned),@"action":@"record",@"record":record}];
+    }
+    if(!self.recipeLibrary.count)[rows addObject:@{@"title":[self label:@"Chưa có kịch bản" en:@"No saved recipes"],@"icon":@"tray",@"packageRow":@YES,@"disabled":@YES}];
+    list.rows=rows;list.sectionLengths=lengths;list.sectionTitles=titles;[list.tableView reloadData];
 }
 - (BOOL)canSyncTabs {
     return self.tabSync.isActive&&self.web==self.tabSync.leader&&self.tabSync.targetCount>0&&self.regionVisible&&!self.closed&&!self.foregroundInactive&&!self.clearingBrowserData&&
@@ -1419,13 +1444,16 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     list.onSelect=^(NSUInteger index){
         TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;
         if(!o||!page||o.closed||o.foregroundInactive||o.web!=tab)return;
-        if(index==1&&TDOrigin(tab.URL).length&&!o.scriptInFlight)[o editRecipe:[o selectedRecipe] from:page tabOnly:YES];
-        else if(index==2&&TDOrigin(tab.URL).length&&o.recipeLibrary.count<50)[o editRecipe:nil from:page];
-        else if(index==3&&[o selectedRecipe]){
+        if(index>=page.rows.count)return;
+        NSDictionary *row=page.rows[index];NSString *action=row[@"action"];
+        if([row[@"disabled"] boolValue])return;
+        if([action isEqual:@"edit"]&&[o selectedRecipe]&&TDOrigin(tab.URL).length&&!o.scriptInFlight)[o editRecipe:[o selectedRecipe] from:page tabOnly:YES];
+        else if([action isEqual:@"new"]&&TDOrigin(tab.URL).length&&o.recipeLibrary.count<50&&!o.scriptInFlight)[o editRecipe:nil from:page];
+        else if([action isEqual:@"run"]&&[o selectedRecipe]){
             [o discardTabRecipe];[page.navigationController dismissViewControllerAnimated:YES completion:^{if(o.web==tab)[o startRecipe];}];
-        }else if(index==4){[page.navigationController dismissViewControllerAnimated:YES completion:^{if(o.web==tab)[o resumeTabRecipe];}];}
-        else if(index==5){[o discardTabRecipe];[o refreshRecipeLibrary:page];}
-        else if(index>=6&&index-6<o.recipeLibrary.count)[o showRecipeRecord:o.recipeLibrary[index-6] from:page];
+        }else if([action isEqual:@"resume"]){[page.navigationController dismissViewControllerAnimated:YES completion:^{if(o.web==tab)[o resumeTabRecipe];}];}
+        else if([action isEqual:@"stop"]){[o discardTabRecipe];[o refreshRecipeLibrary:page];}
+        else if([action isEqual:@"record"]&&[o.recipeLibrary containsObject:row[@"record"]])[o showRecipeRecord:row[@"record"] from:page];
     };
     [self refreshRecipeLibrary:list];
     UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
@@ -2260,18 +2288,11 @@ static NSDictionary *TDMetadata(NSString *source) {
     NSMutableArray<NSString *> *titles=[NSMutableArray array];
     BOOL scriptOK=[self canImportPackage:@"script"],extensionOK=[self canImportPackage:@"extension"];
     UIColor *scriptColor=UIColor.systemBlueColor,*extensionColor=UIColor.systemPurpleColor;
-    // Stable actions, not row positions: section sizes may vary with installed packages.
-    [titles addObject:[self label:@"Nhập Userscript" en:@"Import userscript"]];
+    [titles addObject:[self label:@"Nhập tiện ích" en:@"Import add-ons"]];
     [lengths addObject:@2];
     [rows addObjectsFromArray:@[
-        @{@"title":[self label:@"Từ tệp" en:@"From file"],@"detail":@".js / .user.js · 256 KB",@"icon":@"doc.badge.plus",@"iconColor":scriptColor,@"packageRow":@YES,@"action":@"scriptFile",@"disabled":@(!scriptOK)},
-        @{@"title":[self label:@"Từ liên kết URL" en:@"From URL"],@"detail":@"HTTPS · 256 KB",@"icon":@"link",@"iconColor":scriptColor,@"packageRow":@YES,@"action":@"scriptURL",@"disabled":@(!scriptOK)}
-    ]];
-    [titles addObject:[self label:@"Nhập Extension" en:@"Import extension"]];
-    [lengths addObject:@2];
-    [rows addObjectsFromArray:@[
-        @{@"title":[self label:@"Từ tệp hoặc thư mục" en:@"From file or folder"],@"detail":[self label:@"ZIP / CRX / thư mục" en:@"ZIP / CRX / folder"],@"icon":@"folder.badge.plus",@"iconColor":extensionColor,@"packageRow":@YES,@"action":@"extensionFile",@"disabled":@(!extensionOK)},
-        @{@"title":[self label:@"Từ liên kết URL" en:@"From URL"],@"detail":@"HTTPS · ZIP / CRX · 8 MB",@"icon":@"link",@"iconColor":extensionColor,@"packageRow":@YES,@"action":@"extensionURL",@"disabled":@(!extensionOK)}
+        @{@"title":[self label:@"Nhập Userscript" en:@"Import userscript"],@"icon":@"chevron.left.forwardslash.chevron.right",@"iconColor":scriptColor,@"packageRow":@YES,@"action":@"importScript",@"disabled":@(!scriptOK)},
+        @{@"title":[self label:@"Nhập Extension" en:@"Import extension"],@"icon":@"puzzlepiece.extension",@"iconColor":extensionColor,@"packageRow":@YES,@"action":@"importExtension",@"disabled":@(!extensionOK)}
     ]];
     if(self.scriptInFlight){
         [titles addObject:[self label:@"Đang thực thi" en:@"Running"]];
@@ -2310,18 +2331,42 @@ static NSDictionary *TDMetadata(NSString *source) {
         if(!o||!page||o.closed||o.foregroundInactive||index>=page.rows.count)return;
         NSDictionary *row=page.rows[index];NSString *action=row[@"action"];NSDictionary *record=row[@"record"];
         if(!action||[row[@"disabled"] boolValue])return;
-        BOOL scriptImport=[action isEqual:@"scriptFile"]||[action isEqual:@"scriptURL"];
-        BOOL extensionImport=[action isEqual:@"extensionFile"]||[action isEqual:@"extensionURL"];
+        BOOL scriptImport=[action isEqual:@"importScript"];
+        BOOL extensionImport=[action isEqual:@"importExtension"];
         if((scriptImport||extensionImport)&&![o canImportPackage:scriptImport?@"script":@"extension"])return;
         [page.navigationController dismissViewControllerAnimated:YES completion:^{
             if(o.closed||o.foregroundInactive||!o.regionVisible)return;
-            if([action isEqual:@"scriptFile"])[o pickImport:@"script"];
-            else if([action isEqual:@"scriptURL"])[o showURLImport:@"script"];
-            else if([action isEqual:@"extensionFile"])[o pickImport:@"extension"];
-            else if([action isEqual:@"extensionURL"])[o showURLImport:@"extension"];
+            if(scriptImport||extensionImport)[o showPackageImportChoices:scriptImport?@"script":@"extension"];
             else if([action isEqual:@"stop"]&&o.scriptInFlight)[o stopScriptExecution];
             else if([action isEqual:@"scriptRecord"]&&[o.scriptLibrary containsObject:record])[o showScriptRecord:record];
             else if([action isEqual:@"extensionRecord"]&&[o.extensionLibrary containsObject:record])[o showExtensionRecord:record];
+        }];
+    };
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
+    nav.modalPresentationStyle=UIModalPresentationFormSheet;[self presentBrowserModal:nav];
+}
+- (void)showPackageImportChoices:(NSString *)kind {
+    if(![self canImportPackage:kind]||[self activeBrowserModal])return;
+    BOOL script=[kind isEqual:@"script"];
+    TDBrowserList *list=[[TDBrowserList alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    list.title=script?[self label:@"Nhập Userscript" en:@"Import userscript"]:[self label:@"Nhập Extension" en:@"Import extension"];
+    list.view.tintColor=self.view.tintColor;
+    list.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemCancel target:list action:@selector(done)];
+    list.rows=@[
+        @{@"title":[self label:@"Từ tệp" en:@"From file"],@"detail":script?@".js / .user.js · 256 KB":[self label:@"ZIP / CRX / thư mục" en:@"ZIP / CRX / folder"],@"icon":@"folder",@"packageRow":@YES,@"action":@"file"},
+        @{@"title":[self label:@"Từ URL" en:@"From URL"],@"detail":script?@"HTTPS · 256 KB":@"HTTPS · ZIP / CRX · 8 MB",@"icon":@"link",@"packageRow":@YES,@"action":@"url"}
+    ];
+    __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakList=list;__weak WKWebView *tab=self.web;
+    NSUInteger epoch=self.documentEpoch;
+    list.onClose=^{[weakList.navigationController dismissViewControllerAnimated:YES completion:^{TDPrivateBrowser *o=weakSelf;if(o&&o.web==tab&&o.documentEpoch==epoch)[o showExtensionManager];}];};
+    list.onSelect=^(NSUInteger index){
+        TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;
+        if(!o||!page||o.web!=tab||o.documentEpoch!=epoch||index>=page.rows.count||![o canImportPackage:kind])return;
+        NSString *action=page.rows[index][@"action"];
+        [page.navigationController dismissViewControllerAnimated:YES completion:^{
+            if(o.web!=tab||o.documentEpoch!=epoch||![o canImportPackage:kind])return;
+            if([action isEqual:@"file"])[o pickImport:kind];
+            else if([action isEqual:@"url"])[o showURLImport:kind];
         }];
     };
     UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
@@ -3015,7 +3060,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
             resources[file]=data;
         }
         if(!valid){[self notice:[self label:@"Gói không tương thích: cần CSS MV3 hoặc JS đơn giản để nhập thủ công; không hỗ trợ quyền nền/API Chrome." en:@"Unsupported package: requires MV3 CSS or standalone JS for manual import; no background/Chrome APIs."]];return;}
-        NSDictionary *clean=@{@"manifest_version":@3,@"name":name,@"version":version,@"content_scripts":@[@{@"matches":@[match],@"css":[css copy]}]};
+        NSDictionary *clean=@{@"manifest_version":@3,@"name":name,@"version":version,@"description":@"TeleDrive imported CSS extension",@"content_scripts":@[@{@"matches":@[match],@"css":[css copy]}]};
         NSMutableDictionary *styles=[NSMutableDictionary dictionary];
         for(NSString *file in resources)styles[file]=[resources[file] base64EncodedStringWithOptions:0];
         NSDictionary *record=@{@"id":NSUUID.UUID.UUIDString,@"name":name,@"origin":origin,@"enabled":@NO,@"manifest":clean,@"styles":styles};
@@ -3118,7 +3163,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
                 TDPrivateBrowser *o=weakSelf;
                 if(!o||o.closed||!o.regionVisible||o.foregroundInactive||o.clearingBrowserData||o.running||o.paused||o.scriptInFlight||![o.extensionLibrary containsObject:record]||error||!extension||extension.errors.count||extension.requestedPermissions.count||
                     o.web!=activationTab||o.documentEpoch!=activationEpoch||![origin isEqualToString:TDOrigin(o.web.URL)]){
-                    if(o){o.extensionLoading=NO;if(!o.closed)[o notice:[o label:@"Extension không hợp lệ hoặc trang đã thay đổi." en:@"Invalid extension or page changed."]];}[NSFileManager.defaultManager removeItemAtURL:target error:NULL];return;
+                    if(o){o.extensionLoading=NO;if(!o.closed)[o notice:error.localizedDescription?:extension.errors.firstObject.localizedDescription?:[o label:@"Extension không hợp lệ hoặc trang đã thay đổi." en:@"Invalid extension or page changed."]];}[NSFileManager.defaultManager removeItemAtURL:target error:NULL];return;
                 }
                 WKWebExtensionContext *context=[[WKWebExtensionContext alloc] initForExtension:extension];
                 context.hasAccessToPrivateData=YES;
