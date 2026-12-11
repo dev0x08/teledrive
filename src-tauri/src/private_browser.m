@@ -339,6 +339,7 @@ static UIViewController *TDPresenter(void) {
 - (void)resumeTabRecipe;
 - (void)discardTabRecipe;
 - (void)stopScriptExecution;
+- (void)setScriptEnabled:(BOOL)enabled record:(NSDictionary *)record;
 - (void)editImportedRecord:(NSDictionary *)record file:(NSString *)file;
 @property(nonatomic,strong) NSMutableArray<NSDictionary *> *scriptLibrary;
 @property(nonatomic,strong) NSMutableArray<NSDictionary *> *extensionLibrary;
@@ -1711,7 +1712,7 @@ static NSDictionary *TDMetadata(NSString *source) {
     for(NSDictionary *record in self.scriptLibrary){
         BOOL enabled=[record[@"enabled"] boolValue],automatic=[record[@"automatic"] boolValue];
         BOOL executing=self.scriptInFlight&&[record[@"id"] isEqual:self.executingScriptID];
-        NSString *status=executing?(self.scriptPauseRequested?[self label:@"Chờ checkpoint" en:@"Pause requested"]:[self label:@"Đang chạy" en:@"Running"]):enabled?(automatic?[self label:@"Tự chạy" en:@"Auto"]:[self label:@"Đã bật" en:@"Enabled"]):[self label:@"Đã tắt" en:@"Disabled"];
+        NSString *status=executing?(self.scriptPauseRequested?[self label:@"Chờ checkpoint" en:@"Pause requested"]:[self label:@"Đang chạy" en:@"Running"]):enabled?(automatic?[self label:@"Đã bật · tự chạy" en:@"Enabled · auto"]:[self label:@"Đã bật · thủ công" en:@"Enabled · manual"]):[self label:@"Đã tắt" en:@"Disabled"];
         [rows addObject:@{@"title":record[@"name"],@"detail":[NSString stringWithFormat:@"%@ · %@ · %@",record[@"extensionManifest"]?@"Extension JS":@"Userscript",status,record[@"origin"]]}];
         [entries addObject:@{@"kind":@"script",@"record":record}];
     }
@@ -1814,6 +1815,24 @@ static NSDictionary *TDMetadata(NSString *source) {
     [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Đóng" en:@"Close"] style:UIAlertActionStyleCancel handler:nil]];
     [self showSubmenu:menu];
 }
+- (void)setScriptEnabled:(BOOL)enabled record:(NSDictionary *)record {
+    if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.extensionLoading)return;
+    NSUInteger index=[self.scriptLibrary indexOfObject:record];if(index==NSNotFound)return;
+    if(enabled&&(self.scriptInFlight||self.running||self.paused||![record[@"origin"] isEqualToString:TDOrigin(self.web.URL)]))return;
+    NSMutableDictionary *updated=[record mutableCopy];
+    updated[@"enabled"]=@(enabled);
+    // Keep the existing persisted consent gate, but expose a single user control.
+    updated[@"automatic"]=@(enabled&&[self scriptSupportsAutomaticRun:record]);
+    self.scriptLibrary[index]=updated;
+    if(![self saveLibrary]){self.scriptLibrary[index]=record;[self notice:[self label:@"Không lưu được thay đổi" en:@"Could not save change"]];return;}
+    if(!enabled){
+        [self.autoScriptQueue removeObject:record[@"id"]];
+        if(self.scriptInFlight&&[record[@"id"] isEqual:self.executingScriptID]){
+            [self stopScriptExecution];return;
+        }
+        [self notice:[self label:@"Đã tắt" en:@"Disabled"]];
+    }else [self notice:[updated[@"automatic"] boolValue]?[self label:@"Đã bật · tự chạy từ lần tải trang tiếp theo" en:@"Enabled · automatic on next page load"]:[self label:@"Đã bật · chạy thủ công" en:@"Enabled · manual execution"]];
+}
 - (void)showScriptRecord:(NSDictionary *)record {
     if(![self.scriptLibrary containsObject:record])return;
     if(self.scriptInFlight){
@@ -1823,7 +1842,10 @@ static NSDictionary *TDMetadata(NSString *source) {
             BOOL pause=!self.scriptPauseRequested;
             [busy addAction:[UIAlertAction actionWithTitle:pause?[self label:@"Tạm dừng tại checkpoint" en:@"Pause at checkpoint"]:[self label:@"Tiếp tục" en:@"Resume"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){(void)a;[weakSelf setCooperativeScriptPaused:pause];}]];
         }
-        if([record[@"id"] isEqual:self.executingScriptID])[busy addAction:[UIAlertAction actionWithTitle:[self label:@"Dừng script" en:@"Stop script"] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){(void)a;[weakSelf stopScriptExecution];}]];
+        if([record[@"id"] isEqual:self.executingScriptID]){
+            [busy addAction:[UIAlertAction actionWithTitle:[self label:@"Tắt" en:@"Disable"] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){(void)a;[weakSelf setScriptEnabled:NO record:record];}]];
+            [busy addAction:[UIAlertAction actionWithTitle:[self label:@"Dừng lần chạy này" en:@"Stop current run"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){(void)a;[weakSelf stopScriptExecution];}]];
+        }
         [busy addAction:[UIAlertAction actionWithTitle:[self label:@"Đóng" en:@"Close"] style:UIAlertActionStyleCancel handler:nil]];[self presentBrowserModal:busy];return;
     }
     NSDictionary *metadata=TDMetadata(record[@"source"]);
@@ -1840,36 +1862,26 @@ static NSDictionary *TDMetadata(NSString *source) {
         }];
     }];
     run.enabled=enabled&&!self.scriptInFlight&&[record[@"origin"] isEqualToString:TDOrigin(self.web.URL)]&&!self.web.loading;[menu addAction:run];
-    [menu addAction:[UIAlertAction actionWithTitle:enabled?[self label:@"Tắt" en:@"Disable"]:[self label:@"Bật" en:@"Enable"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
-        TDPrivateBrowser *o=weakSelf;NSUInteger index=[o.scriptLibrary indexOfObject:record];if(!o||index==NSNotFound)return;
-        NSMutableDictionary *updated=[record mutableCopy];updated[@"enabled"]=@(!enabled);if(enabled)updated[@"automatic"]=@NO;o.scriptLibrary[index]=updated;
-        if(![o saveLibrary]){o.scriptLibrary[index]=record;[o notice:[o label:@"Không lưu được thay đổi" en:@"Could not save change"]];}
-    }]];
-    BOOL automatic=[record[@"automatic"] boolValue];
-    if(automatic||[self scriptSupportsAutomaticRun:record]){
-        UIAlertAction *autoAction=[UIAlertAction actionWithTitle:automatic?[self label:@"Tắt tự chạy" en:@"Disable automatic run"]:[self label:@"Bật tự chạy trên website này" en:@"Enable automatic run on this website"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
-            (void)a;TDPrivateBrowser *o=weakSelf;if(!o||o.closed)return;
-            void (^apply)(void)=^{
-                NSUInteger index=[o.scriptLibrary indexOfObject:record];if(index==NSNotFound||o.closed||o.foregroundInactive)return;
-                if(!automatic&&(![o scriptSupportsAutomaticRun:record]||![record[@"origin"] isEqualToString:TDOrigin(o.web.URL)]))return;
-                NSMutableDictionary *updated=[record mutableCopy];updated[@"automatic"]=@(!automatic);
-                o.scriptLibrary[index]=updated;
-                if(![o saveLibrary]){o.scriptLibrary[index]=record;[o notice:[o label:@"Không lưu được thay đổi" en:@"Could not save change"]];}
-                else [o notice:automatic?[o label:@"Đã tắt tự chạy" en:@"Automatic run disabled"]:[o label:@"Tự chạy từ lần tải trang tiếp theo" en:@"Automatic run enabled for next page load"]];
-            };
-            if(automatic){apply();return;}
-            [o afterSheet:^{
-                if(o.closed||o.foregroundInactive)return;
-                UIAlertController *confirm=[UIAlertController alertControllerWithTitle:[o label:@"Cho phép tự chạy script?" en:@"Allow automatic script execution?"]
-                    message:[NSString stringWithFormat:@"%@\n%@\n%@",record[@"name"],record[@"origin"],[o label:@"Mã sẽ chạy sau khi trang tải xong. Chỉ bật mã đã kiểm tra trên website bạn được phép sử dụng." en:@"Code runs after page load. Only enable reviewed code on websites where you have permission."]] preferredStyle:UIAlertControllerStyleAlert];
-                [confirm addAction:[UIAlertAction actionWithTitle:[o label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
-                [confirm addAction:[UIAlertAction actionWithTitle:[o label:@"Cho phép" en:@"Allow"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){(void)action;apply();}]];
-                [o presentBrowserModal:confirm];
-            }];
+    UIAlertAction *toggle=[UIAlertAction actionWithTitle:enabled?[self label:@"Tắt" en:@"Disable"]:[self label:@"Bật" en:@"Enable"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        (void)a;TDPrivateBrowser *o=weakSelf;if(!o||o.closed||o.foregroundInactive)return;
+        if(enabled){[o setScriptEnabled:NO record:record];return;}
+        BOOL autoEligible=[o scriptSupportsAutomaticRun:record];
+        WKWebView *tab=o.web;NSUInteger epoch=o.documentEpoch;
+        [o afterSheet:^{
+            if(o.closed||o.foregroundInactive||o.web!=tab||o.documentEpoch!=epoch||![record[@"origin"] isEqualToString:TDOrigin(tab.URL)]||![o.scriptLibrary containsObject:record])return;
+            UIAlertController *confirm=[UIAlertController alertControllerWithTitle:[o label:@"Bật Userscript?" en:@"Enable userscript?"]
+                message:[NSString stringWithFormat:@"%@\n%@\n%@",record[@"name"],record[@"origin"],autoEligible?
+                    [o label:@"Script tương thích sẽ tự chạy sau khi tải trang. Chỉ bật mã đã kiểm tra trên website bạn được phép sử dụng." en:@"Compatible script runs after page load. Only enable reviewed code on authorized sites."]:
+                    [o label:@"Script này chỉ hỗ trợ chạy thủ công. Chỉ bật mã đã kiểm tra." en:@"This script supports manual execution only. Only enable reviewed code."]] preferredStyle:UIAlertControllerStyleAlert];
+            [confirm addAction:[UIAlertAction actionWithTitle:[o label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
+            [confirm addAction:[UIAlertAction actionWithTitle:[o label:@"Bật" en:@"Enable"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+                (void)action;if(o.web==tab&&o.documentEpoch==epoch)[o setScriptEnabled:YES record:record];
+            }]];
+            [o presentBrowserModal:confirm];
         }];
-        autoAction.enabled=automatic||(enabled&&[record[@"origin"] isEqualToString:TDOrigin(self.web.URL)]);
-        [menu addAction:autoAction];
-    }
+    }];
+    toggle.enabled=enabled||[record[@"origin"] isEqualToString:TDOrigin(self.web.URL)];
+    [menu addAction:toggle];
     [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Xem mã nguồn" en:@"View source"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
         [weakSelf afterSheet:^{
             TDPrivateBrowser *o=weakSelf;if(!o)return;
@@ -1935,7 +1947,7 @@ static NSDictionary *TDMetadata(NSString *source) {
     BOOL active=[record[@"id"] isEqual:self.activeExtensionID];
     UIAlertController *menu=[UIAlertController alertControllerWithTitle:record[@"name"] message:record[@"origin"] preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf=self;
-    UIAlertAction *toggle=[UIAlertAction actionWithTitle:active?[self label:@"Tắt" en:@"Disable"]:[self label:@"Bật cho phiên này" en:@"Enable for this session"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+    UIAlertAction *toggle=[UIAlertAction actionWithTitle:active?[self label:@"Tắt" en:@"Disable"]:[self label:@"Bật" en:@"Enable"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
         TDPrivateBrowser *o=weakSelf;if(!o)return;
         if(active){BOOL ok=[o removeExtension];[o notice:ok?[o label:@"Đã tắt. Tải lại trang." en:@"Disabled. Reload page."]:[o label:@"Không tắt được; đóng trình duyệt." en:@"Could not disable; close browser."]];}
         else [o afterSheet:^{[o activateExtension:record];}];
