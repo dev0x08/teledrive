@@ -441,20 +441,29 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,strong) UITextView *output;
 @property(nonatomic,strong) UILabel *message;
 @property(nonatomic,strong) UIButton *choose;
+@property(nonatomic,strong) UIImage *pageImage;
+- (void)recognizePageImage;
 @end
 @implementation TDAutoOCRReview
 - (NSString *)tr:(NSString *)vi en:(NSString *)en {return self.vi?vi:en;}
 - (void)viewDidLoad {
-    [super viewDidLoad];self.title=[self tr:@"OCR ảnh tài liệu" en:@"Document image OCR"];self.view.backgroundColor=UIColor.systemBackgroundColor;
+    [super viewDidLoad];self.title=self.pageImage?[self tr:@"Đọc chữ trên trang" en:@"Read page text"]:[self tr:@"OCR ảnh tài liệu" en:@"Document image OCR"];self.view.backgroundColor=UIColor.systemBackgroundColor;
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(closeReview)];
     self.choose=[UIButton buttonWithType:UIButtonTypeSystem];
-    [self.choose setTitle:[self tr:@"Chọn ảnh từ Files" en:@"Choose image from Files"] forState:UIControlStateNormal];
-    [self.choose addTarget:self action:@selector(pickImage) forControlEvents:UIControlEventTouchUpInside];
+    [self.choose setTitle:self.pageImage?[self tr:@"Nhận diện chữ" en:@"Recognize text"]:[self tr:@"Chọn ảnh từ Files" en:@"Choose image from Files"] forState:UIControlStateNormal];
+    [self.choose addTarget:self action:self.pageImage?@selector(recognizePageImage):@selector(pickImage) forControlEvents:UIControlEventTouchUpInside];
     [self.choose.heightAnchor constraintEqualToConstant:48].active=YES;
     self.message=[UILabel new];self.message.numberOfLines=0;self.message.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];self.message.textColor=UIColor.secondaryLabelColor;
     self.message.text=[self tr:@"Chọn ảnh tài liệu thông thường. Nhận diện ngay trên thiết bị; không dùng cho CAPTCHA hoặc mã xác minh." en:@"Choose an ordinary document image. Recognition is on-device; not for CAPTCHA or verification codes."];
     self.output=[UITextView new];self.output.editable=NO;self.output.selectable=NO;self.output.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];self.output.backgroundColor=UIColor.secondarySystemBackgroundColor;self.output.layer.cornerRadius=12;
-    UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[self.choose,self.message,self.output]];
+    NSMutableArray *items=[NSMutableArray array];
+    if(self.pageImage){
+        UIImageView *preview=[[UIImageView alloc] initWithImage:self.pageImage];preview.contentMode=UIViewContentModeScaleAspectFit;
+        [preview.heightAnchor constraintEqualToConstant:180].active=YES;[items addObject:preview];
+        self.message.text=[self tr:@"Ảnh vùng trang đang hiển thị. Chỉ đọc nội dung thông thường; không dùng cho xác minh chống bot." en:@"Visible page preview. Read ordinary content only; not for anti-bot verification."];
+    }
+    [items addObjectsFromArray:@[self.choose,self.message,self.output]];
+    UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:items];
     stack.axis=UILayoutConstraintAxisVertical;stack.spacing=12;stack.translatesAutoresizingMaskIntoConstraints=NO;
     [self.view addSubview:stack];UILayoutGuide *safe=self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[[stack.topAnchor constraintEqualToAnchor:safe.topAnchor constant:12],[stack.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-12],[stack.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],[stack.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16]]];
@@ -462,7 +471,28 @@ static UIViewController *TDPresenter(void) {
 }
 - (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
 - (void)backgrounded:(NSNotification *)note {(void)note;self.revision++;self.busy=NO;self.choose.enabled=YES;self.output.text=@"";self.message.text=[self tr:@"Đã hủy nhận diện khi ứng dụng xuống nền." en:@"Recognition canceled in background."];}
-- (void)closeReview {self.revision++;self.output.text=@"";[self.navigationController dismissViewControllerAnimated:YES completion:nil];}
+- (void)closeReview {self.revision++;self.output.text=@"";self.pageImage=nil;[self.navigationController dismissViewControllerAnimated:YES completion:nil];}
+- (void)recognizePageImage {
+    if(!self.pageImage||self.busy||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
+    self.busy=YES;self.choose.enabled=NO;self.output.text=@"";
+    self.message.text=[self tr:@"Đang nhận diện…" en:@"Recognizing…"];NSUInteger token=++self.revision;
+    UIImage *image=self.pageImage;__weak typeof(self) weakSelf=self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        @autoreleasepool {
+            NSData *data=UIImagePNGRepresentation(image);NSString *result=nil;
+            if(data.length&&data.length<=8*1024*1024){
+                NSString *encoded=[data base64EncodedStringWithOptions:0];
+                char *recognized=teledrive_recognize_image_text(encoded.UTF8String);
+                if(recognized){result=[NSString stringWithUTF8String:recognized];teledrive_free_ocr_text(recognized);}
+            }
+            dispatch_async(dispatch_get_main_queue(),^{
+                TDAutoOCRReview *o=weakSelf;if(!o||o.revision!=token||!o.viewIfLoaded.window||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
+                o.busy=NO;o.choose.enabled=YES;o.output.text=result?:@"";
+                o.message.text=result.length?[o tr:@"Nhận diện hoàn tất · chỉ để xem." en:@"Recognition complete · review only."]:result?[o tr:@"Không tìm thấy văn bản." en:@"No text found."]:[o tr:@"Không đọc được ảnh." en:@"Could not read image."];
+            });
+        }
+    });
+}
 - (void)pickImage {
     if(self.busy||self.presentedViewController)return;
     self.output.text=@"";
@@ -539,6 +569,7 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,assign) BOOL clearingBrowserData;
 - (void)showRecipeEditor;
 - (void)showBrowserSettings;
+- (void)showPageTextReview;
 - (void)loadBrowserPreferences;
 - (BOOL)saveBrowserPreferences;
 - (void)recordVisit:(WKWebView *)web;
@@ -1852,6 +1883,21 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
         });
     }];
 }
+- (void)showPageTextReview {
+    // Interactive reading tool only. Deliberately separate from Auto and Userscripts.
+    if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.running||self.paused||self.scriptInFlight||self.tabOverview||self.web.loading||[self activeBrowserModal]||!self.web.URL)return;
+    WKWebView *tab=self.web;NSUInteger epoch=self.documentEpoch;
+    WKSnapshotConfiguration *config=[WKSnapshotConfiguration new];config.rect=tab.bounds;config.snapshotWidth=@1100;
+    __weak typeof(self) weakSelf=self;
+    [tab takeSnapshotWithConfiguration:config completionHandler:^(UIImage *image,NSError *error){
+        TDPrivateBrowser *o=weakSelf;
+        if(!o||o.closed||!o.regionVisible||o.foregroundInactive||o.clearingBrowserData||o.web!=tab||o.documentEpoch!=epoch||tab.loading||o.running||o.paused||o.scriptInFlight||o.tabOverview||[o activeBrowserModal])return;
+        if(error||!image){[o notice:[o label:@"Không lấy được ảnh trang" en:@"Could not capture page"]];return;}
+        TDAutoOCRReview *review=[TDAutoOCRReview new];review.vi=o.vi;review.pageImage=image;
+        UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:review];nav.modalPresentationStyle=UIModalPresentationFormSheet;
+        [o presentBrowserModal:nav];
+    }];
+}
 - (void)showTools {
     if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||[self activeBrowserModal])return;
     UIAlertController *menu=[UIAlertController alertControllerWithTitle:[self label:@"Tiện ích mở rộng" en:@"Extensions"]
@@ -1875,6 +1921,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     if(self.paused||[self.pausedRecipes objectForKey:self.web])add([self label:@"Tiếp tục" en:@"Resume"],UIAlertActionStyleDefault,YES,^(TDPrivateBrowser *o){[o resumeTabRecipe];});
     if(self.running||self.paused||[self.pausedRecipes objectForKey:self.web])add([self label:@"Dừng tác vụ" en:@"Stop task"],UIAlertActionStyleDestructive,YES,^(TDPrivateBrowser *o){[o discardTabRecipe];});
     add([self label:@"Quản lý Extension & Userscript" en:@"Manage extensions & userscripts"],UIAlertActionStyleDefault,YES,^(TDPrivateBrowser *o){[o showExtensionManager];});
+    add([self label:@"OCR · Đọc chữ trên trang" en:@"OCR · Read page text"],UIAlertActionStyleDefault,!self.running&&!self.paused&&!self.scriptInFlight&&!self.web.loading&&!self.tabOverview&&self.web.URL!=nil,^(TDPrivateBrowser *o){[o showPageTextReview];});
     if(self.scriptInFlight)add([self label:@"Dừng JavaScript (tải lại tab)" en:@"Stop script (reload tab)"],UIAlertActionStyleDestructive,YES,^(TDPrivateBrowser *o){[o stopScriptExecution];});
     add([self label:@"Sao chép địa chỉ" en:@"Copy page address"],UIAlertActionStyleDefault,self.web.URL!=nil,^(TDPrivateBrowser *o){
         UIPasteboard.generalPasteboard.string=o.web.URL.absoluteString;
