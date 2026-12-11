@@ -210,6 +210,22 @@ static UIViewController *TDPresenter(void) {
     if([row[@"destructive"] boolValue])cell.textLabel.textColor=UIColor.systemRedColor;
     if([row[@"titleColor"] isKindOfClass:UIColor.class])cell.textLabel.textColor=row[@"titleColor"];
     if([row[@"detailColor"] isKindOfClass:UIColor.class])cell.detailTextLabel.textColor=row[@"detailColor"];
+    // Optional symbols are used only by the package manager; other native lists are unchanged.
+    if([row[@"icon"] isKindOfClass:NSString.class]){
+        UIImageSymbolConfiguration *symbol=[UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightRegular];
+        UIImage *image=[UIImage systemImageNamed:row[@"icon"] withConfiguration:symbol];
+        UIColor *tint=[row[@"iconColor"] isKindOfClass:UIColor.class]?row[@"iconColor"]:self.view.tintColor;
+        if([row[@"disabled"] boolValue])tint=UIColor.tertiaryLabelColor;
+        cell.imageView.image=[image imageWithTintColor:tint renderingMode:UIImageRenderingModeAlwaysOriginal];
+    }
+    if([row[@"packageRow"] boolValue]){
+        cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+        cell.detailTextLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+        cell.textLabel.adjustsFontForContentSizeCategory=YES;
+        cell.detailTextLabel.adjustsFontForContentSizeCategory=YES;
+        cell.detailTextLabel.numberOfLines=0;
+        if([row[@"disabled"] boolValue])cell.textLabel.textColor=UIColor.secondaryLabelColor;
+    }
     if(row[@"toggle"]){
         UISwitch *toggle=[UISwitch new];toggle.on=[row[@"toggle"] boolValue];toggle.enabled=![row[@"disabled"] boolValue];
         toggle.onTintColor=self.view.tintColor;
@@ -2236,47 +2252,76 @@ static NSDictionary *TDMetadata(NSString *source) {
 - (void)showExtensionManager {
     if(self.closed||self.foregroundInactive||!self.regionVisible||[self activeBrowserModal])return;
     TDBrowserList *list=[[TDBrowserList alloc] initWithStyle:UITableViewStyleInsetGrouped];
-    list.title=[self label:@"Quản lý tiện ích" en:@"Extension manager"];
+    list.title=[self label:@"Quản lý tiện ích" en:@"Manage add-ons"];
     list.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:list action:@selector(done)];
-    NSMutableArray *rows=[NSMutableArray array];NSMutableArray *entries=[NSMutableArray array];
+    list.view.tintColor=self.view.tintColor;
+    NSMutableArray<NSDictionary *> *rows=[NSMutableArray array];
+    NSMutableArray<NSNumber *> *lengths=[NSMutableArray array];
+    NSMutableArray<NSString *> *titles=[NSMutableArray array];
     BOOL scriptOK=[self canImportPackage:@"script"],extensionOK=[self canImportPackage:@"extension"];
-    [rows addObject:@{@"title":[self label:@"Nhập Userscript từ file" en:@"Import userscript from file"],@"detail":@".js / .user.js",@"disabled":@(!scriptOK)}];
-    [rows addObject:@{@"title":[self label:@"Nhập Userscript từ URL" en:@"Import userscript from URL"],@"detail":@"HTTPS · 256 KB",@"disabled":@(!scriptOK)}];
-    [rows addObject:@{@"title":[self label:@"Nhập Extension từ file" en:@"Import extension from file"],@"detail":[self label:@"ZIP / CRX / thư mục" en:@"ZIP / CRX / folder"],@"disabled":@(!extensionOK)}];
-    [rows addObject:@{@"title":[self label:@"Nhập Extension từ URL" en:@"Import extension from URL"],@"detail":@"HTTPS · ZIP / CRX · 8 MB",@"disabled":@(!extensionOK)}];
-    [rows addObject:@{@"title":[self label:@"Dừng JavaScript đang chạy" en:@"Stop running JavaScript"],@"detail":[self label:@"Tải lại tab để dừng ngữ cảnh script." en:@"Reload the tab to end the script context."],@"destructive":@YES,@"disabled":@(!self.scriptInFlight)}];
+    UIColor *scriptColor=UIColor.systemBlueColor,*extensionColor=UIColor.systemPurpleColor;
+    // Stable actions, not row positions: section sizes may vary with installed packages.
+    [titles addObject:[self label:@"Nhập Userscript" en:@"Import userscript"]];
+    [lengths addObject:@2];
+    [rows addObjectsFromArray:@[
+        @{@"title":[self label:@"Từ tệp" en:@"From file"],@"detail":@".js / .user.js · 256 KB",@"icon":@"doc.badge.plus",@"iconColor":scriptColor,@"packageRow":@YES,@"action":@"scriptFile",@"disabled":@(!scriptOK)},
+        @{@"title":[self label:@"Từ liên kết URL" en:@"From URL"],@"detail":@"HTTPS · 256 KB",@"icon":@"link",@"iconColor":scriptColor,@"packageRow":@YES,@"action":@"scriptURL",@"disabled":@(!scriptOK)}
+    ]];
+    [titles addObject:[self label:@"Nhập Extension" en:@"Import extension"]];
+    [lengths addObject:@2];
+    [rows addObjectsFromArray:@[
+        @{@"title":[self label:@"Từ tệp hoặc thư mục" en:@"From file or folder"],@"detail":[self label:@"ZIP / CRX / thư mục" en:@"ZIP / CRX / folder"],@"icon":@"folder.badge.plus",@"iconColor":extensionColor,@"packageRow":@YES,@"action":@"extensionFile",@"disabled":@(!extensionOK)},
+        @{@"title":[self label:@"Từ liên kết URL" en:@"From URL"],@"detail":@"HTTPS · ZIP / CRX · 8 MB",@"icon":@"link",@"iconColor":extensionColor,@"packageRow":@YES,@"action":@"extensionURL",@"disabled":@(!extensionOK)}
+    ]];
+    if(self.scriptInFlight){
+        [titles addObject:[self label:@"Đang thực thi" en:@"Running"]];
+        [lengths addObject:@1];
+        [rows addObject:@{@"title":[self label:@"Dừng JavaScript" en:@"Stop JavaScript"],@"detail":[self label:@"Tải lại tab để dừng ngữ cảnh script." en:@"Reload the tab to end the script context."],@"icon":@"stop.circle",@"iconColor":UIColor.systemRedColor,@"packageRow":@YES,@"destructive":@YES,@"action":@"stop"}];
+    }
+    NSMutableArray<NSDictionary *> *scripts=[NSMutableArray array],*extensions=[NSMutableArray array];
     for(NSDictionary *record in self.scriptLibrary){
         BOOL enabled=[record[@"enabled"] boolValue],automatic=[record[@"automatic"] boolValue];
         BOOL executing=self.scriptInFlight&&[record[@"id"] isEqual:self.executingScriptID];
+        BOOL converted=record[@"extensionManifest"]!=nil;
         NSString *status=executing?(self.scriptPauseRequested?(self.scriptCheckpointPaused?[self label:@"Đã tạm dừng" en:@"Paused"]:[self label:@"Chờ checkpoint" en:@"Pause requested"]):[self label:@"Đang chạy" en:@"Running"]):enabled?(automatic?[self label:@"Đã bật · tự chạy" en:@"Enabled · auto"]:[self label:@"Đã bật · thủ công" en:@"Enabled · manual"]):[self label:@"Đã tắt" en:@"Disabled"];
-        UIColor *stateColor=executing&&self.scriptPauseRequested?UIColor.systemOrangeColor:(enabled?UIColor.systemGreenColor:UIColor.secondaryLabelColor);
-        [rows addObject:@{@"title":record[@"name"],@"detail":[NSString stringWithFormat:@"%@ · %@ · %@",record[@"extensionManifest"]?@"Extension JS":@"Userscript",status,record[@"origin"]],@"detailColor":stateColor}];
-        [entries addObject:@{@"kind":@"script",@"record":record}];
+        UIColor *stateColor=executing&&self.scriptPauseRequested?UIColor.systemOrangeColor:((executing||enabled)?UIColor.systemGreenColor:UIColor.secondaryLabelColor);
+        NSString *detail=[NSString stringWithFormat:@"%@ · %@\n%@",converted?@"Extension JS":@"Userscript",status,record[@"origin"]];
+        NSDictionary *row=@{@"title":record[@"name"],@"detail":detail,@"detailColor":stateColor,@"icon":converted?@"puzzlepiece.extension":@"chevron.left.forwardslash.chevron.right",@"iconColor":converted?extensionColor:scriptColor,@"packageRow":@YES,@"action":@"scriptRecord",@"record":record};
+        [(converted?extensions:scripts) addObject:row];
     }
     for(NSDictionary *record in self.extensionLibrary){
-        NSString *status=[record[@"id"] isEqual:self.activeExtensionID]?[self label:@"Đang bật" en:@"Active"]:[self label:@"Đã tắt" en:@"Disabled"];
-        [rows addObject:@{@"title":record[@"name"],@"detail":[NSString stringWithFormat:@"Extension CSS · %@ · %@",status,record[@"origin"]]}];
-        [entries addObject:@{@"kind":@"extension",@"record":record}];
+        BOOL active=[record[@"id"] isEqual:self.activeExtensionID];
+        NSString *status=active?[self label:@"Đang bật" en:@"Active"]:[self label:@"Đã tắt" en:@"Disabled"];
+        [extensions addObject:@{@"title":record[@"name"],@"detail":[NSString stringWithFormat:@"Extension CSS · %@\n%@",status,record[@"origin"]],@"detailColor":active?UIColor.systemGreenColor:UIColor.secondaryLabelColor,@"icon":@"puzzlepiece.extension",@"iconColor":extensionColor,@"packageRow":@YES,@"action":@"extensionRecord",@"record":record}];
     }
-    list.rows=rows;
+    [titles addObject:[NSString stringWithFormat:@"%@ (%lu)",[self label:@"Userscript đã nhập" en:@"Installed userscripts"],(unsigned long)scripts.count]];
+    [lengths addObject:@(MAX((NSUInteger)1,scripts.count))];
+    if(scripts.count)[rows addObjectsFromArray:scripts];
+    else [rows addObject:@{@"title":[self label:@"Chưa có Userscript" en:@"No userscripts"],@"icon":@"tray",@"packageRow":@YES,@"disabled":@YES}];
+    [titles addObject:[NSString stringWithFormat:@"%@ (%lu)",[self label:@"Extension đã nhập" en:@"Installed extensions"],(unsigned long)extensions.count]];
+    [lengths addObject:@(MAX((NSUInteger)1,extensions.count))];
+    if(extensions.count)[rows addObjectsFromArray:extensions];
+    else [rows addObject:@{@"title":[self label:@"Chưa có Extension" en:@"No extensions"],@"icon":@"tray",@"packageRow":@YES,@"disabled":@YES}];
+    list.rows=rows;list.sectionLengths=lengths;list.sectionTitles=titles;
     __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakList=list;
     list.onClose=^{[weakList.navigationController dismissViewControllerAnimated:YES completion:nil];};
     list.onSelect=^(NSUInteger index){
-        TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;if(!o||!page||o.closed||o.foregroundInactive)return;
-        if(index<4&&![o canImportPackage:index<2?@"script":@"extension"])return;
-        if(index>=5&&index-5>=entries.count)return;
+        TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;
+        if(!o||!page||o.closed||o.foregroundInactive||index>=page.rows.count)return;
+        NSDictionary *row=page.rows[index];NSString *action=row[@"action"];NSDictionary *record=row[@"record"];
+        if(!action||[row[@"disabled"] boolValue])return;
+        BOOL scriptImport=[action isEqual:@"scriptFile"]||[action isEqual:@"scriptURL"];
+        BOOL extensionImport=[action isEqual:@"extensionFile"]||[action isEqual:@"extensionURL"];
+        if((scriptImport||extensionImport)&&![o canImportPackage:scriptImport?@"script":@"extension"])return;
         [page.navigationController dismissViewControllerAnimated:YES completion:^{
             if(o.closed||o.foregroundInactive||!o.regionVisible)return;
-            if(index==0)[o pickImport:@"script"];
-            else if(index==1)[o showURLImport:@"script"];
-            else if(index==2)[o pickImport:@"extension"];
-            else if(index==3)[o showURLImport:@"extension"];
-            else if(index==4)[o stopScriptExecution];
-            else{
-                NSDictionary *entry=entries[index-5],*record=entry[@"record"];
-                if([entry[@"kind"] isEqual:@"script"])[o showScriptRecord:record];
-                else [o showExtensionRecord:record];
-            }
+            if([action isEqual:@"scriptFile"])[o pickImport:@"script"];
+            else if([action isEqual:@"scriptURL"])[o showURLImport:@"script"];
+            else if([action isEqual:@"extensionFile"])[o pickImport:@"extension"];
+            else if([action isEqual:@"extensionURL"])[o showURLImport:@"extension"];
+            else if([action isEqual:@"stop"]&&o.scriptInFlight)[o stopScriptExecution];
+            else if([action isEqual:@"scriptRecord"]&&[o.scriptLibrary containsObject:record])[o showScriptRecord:record];
+            else if([action isEqual:@"extensionRecord"]&&[o.extensionLibrary containsObject:record])[o showExtensionRecord:record];
         }];
     };
     UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
