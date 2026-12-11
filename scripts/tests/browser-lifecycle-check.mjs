@@ -90,3 +90,28 @@ test('Files callback retains selection until dismissal and foreground activation
   assert.ok(native.includes('if(self.pendingImportScope)[self.pendingImportURL stopAccessingSecurityScopedResource]'));
   assert.ok(native.includes('!tab||self.web!=tab||![origin isEqualToString:TDOrigin(tab.URL)]'));
 });
+
+test('import results and pending task scheduling are scoped', () => {
+  assert.ok(native.includes('owner.lastTaskStatus=nil;'));
+  assert.ok(native.includes('[owner notice:message];[owner showFileImportResult]'));
+  assert.ok(native.includes('if(owner.lastTaskStatus.length)[owner showFileImportResult]'));
+  assert.ok(native.includes('o.web!=tab||o.documentEpoch!=epoch||![o.lastTaskStatus isEqual:message]'));
+  assert.ok(native.includes('self.importPicker||self.pendingImportURL||self.packageDownload||self.extensionLoading||self.scriptInFlight'));
+});
+test('extension activation and source editing revalidate state', () => {
+  assert.ok(native.includes('o.web!=activationTab||o.documentEpoch!=activationEpoch'));
+  assert.ok(native.includes('(!css&&[trim hasPrefix:@"<"])'));
+  assert.ok(native.includes('updated[@"automatic"]=@NO;[updated removeObjectForKey:@"automaticEligible"]'));
+});
+test('library rejects malformed or duplicate package records without overwriting', () => {
+  assert.ok(native.includes('[seenIDs containsObject:row[@"id"]]'));
+  assert.ok(native.includes('(!row[@"extensionManifest"]||[row[@"extensionManifest"] isKindOfClass:NSDictionary.class])'));
+  assert.ok(native.includes('if(!valid){self.libraryURL=nil;continue;}'));
+  assert.ok(native.includes('if(!self.libraryURL)return NO;'));
+});
+test('running script is identified and can be stopped from its record', () => {
+  assert.ok(native.includes('o.executingScriptID=record[@"id"]'));
+  assert.ok(native.includes('owner.executingScriptID=nil'));
+  assert.ok(native.includes('BOOL executing=self.scriptInFlight&&[record[@"id"] isEqual:self.executingScriptID]'));
+  assert.ok(native.includes('[weakSelf stopScriptExecution]'));
+});
