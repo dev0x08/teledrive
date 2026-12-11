@@ -306,3 +306,20 @@ test('encrypted DNS modes are mutually exclusive with legacy proxy',()=>{
   assert.ok(native.includes('td_browser_dns_stop();'));
   assert.ok(native.includes('@"encryptedDNS":@(self.encryptedDNSMode)'));
 });
+
+
+test('package manager separates imports and installed package types with stable actions',()=>{
+  const manager=part('- (void)showExtensionManager {','- (void)showImportedFiles:');
+  for(const heading of ['Nhập Userscript','Nhập Extension','Userscript đã nhập','Extension đã nhập'])
+    assert.ok(manager.includes(heading));
+  for(const action of ['scriptFile','scriptURL','extensionFile','extensionURL','scriptRecord','extensionRecord'])
+    assert.ok(manager.includes('@"action":@"'+action+'"'));
+  assert.ok(manager.includes('list.sectionLengths=lengths;list.sectionTitles=titles'));
+  assert.ok(manager.includes('if(self.scriptInFlight){'));
+  assert.ok(manager.includes('converted?extensions:scripts'));
+  assert.ok(manager.includes('canImportPackage:scriptImport?@"script":@"extension"'));
+  assert.ok(manager.includes('[o.scriptLibrary containsObject:record]'));
+  assert.ok(manager.includes('[o.extensionLibrary containsObject:record]'));
+  assert.ok(!manager.includes('index-5'));
+  assert.ok(manager.includes('Chưa có Userscript')&&manager.includes('Chưa có Extension'));
+});
