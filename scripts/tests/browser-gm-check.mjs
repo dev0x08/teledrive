@@ -87,3 +87,12 @@ test("extension local keys and byte counts are bounded to stored entries",async(
   assert.equal(await new Promise(resolve=>r.chrome.storage.local.getKeys(resolve)).then(x=>x.length),2);
   assert.equal(r.chrome.tabs,undefined);
 });
+
+test("pause status distinguishes pending, paused, resumed and ended",async()=>{
+  const r=createBrowserRuntime({}, {}, [], null);
+  assert.equal(r.control.state(),"running");
+  r.control.setPaused(true);assert.equal(r.control.state(),"pending");
+  const p=r.TD.checkpoint();assert.equal(r.control.state(),"paused");
+  r.control.setPaused(false);assert.equal(r.control.state(),"running");
+  await p;r.finish();assert.equal(r.control.state(),"ended");
+});
