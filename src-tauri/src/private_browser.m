@@ -458,7 +458,8 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     addressBar.distribution=UIStackViewDistributionFill;
     addressBar.spacing=6;
     addressBar.layoutMarginsRelativeArrangement=YES;
-    addressBar.directionalLayoutMargins=NSDirectionalEdgeInsetsMake(4,0,4,0);
+    // Keep spacing around toolbar controls, not around the actual website.
+    addressBar.directionalLayoutMargins=NSDirectionalEdgeInsetsMake(4,8,4,8);
     addressBar.insetsLayoutMarginsFromSafeArea=NO;
     for(UIButton *control in @[self.homeButton,self.toolsButton,self.recipeButton]){
         [control.heightAnchor constraintEqualToConstant:44].active=YES;
@@ -471,15 +472,20 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     self.forwardButton=forwardButton;
     UIStackView *navigation=[[UIStackView alloc] initWithArrangedSubviews:@[backButton,forwardButton,self.tabPicker,self.syncButton,self.settingsButton]];
     navigation.distribution=UIStackViewDistributionFillEqually;
+    navigation.layoutMarginsRelativeArrangement=YES;
+    navigation.insetsLayoutMarginsFromSafeArea=NO;
+    navigation.directionalLayoutMargins=NSDirectionalEdgeInsetsMake(0,8,0,8);
     UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[addressBar,self.status,self.webContainer,navigation]];
-    stack.axis=UILayoutConstraintAxisVertical;stack.spacing=4;stack.translatesAutoresizingMaskIntoConstraints=NO;
-    [self.view addSubview:stack];UILayoutGuide *safe=self.view.layoutMarginsGuide;
-    self.view.insetsLayoutMarginsFromSafeArea=NO;self.view.layoutMargins=UIEdgeInsetsZero;
+    stack.axis=UILayoutConstraintAxisVertical;stack.alignment=UIStackViewAlignmentFill;stack.spacing=4;stack.translatesAutoresizingMaskIntoConstraints=NO;
+    [self.view addSubview:stack];
+    // React has already reserved the system safe area and main navigation.
+    // Pin the native browser directly to its measured region, avoiding a second inset.
+    self.view.insetsLayoutMarginsFromSafeArea=NO;self.view.preservesSuperviewLayoutMargins=NO;self.view.layoutMargins=UIEdgeInsetsZero;
     [NSLayoutConstraint activateConstraints:@[
-        [stack.topAnchor constraintEqualToAnchor:safe.topAnchor],
-        [stack.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
-        [stack.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:8],
-        [stack.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-8]
+        [stack.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [stack.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [stack.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [stack.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor]
     ]];
     [self.webContainer setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisVertical];
     [self.webContainer setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisVertical];
@@ -776,6 +782,9 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     tab.navigationDelegate=self;tab.UIDelegate=self;
     // Retain WebKit's native pan/pinch behavior. Do not override site viewport rules.
     tab.scrollView.scrollEnabled=YES;
+    // This web view sits inside an already safe, bounded browser slot.
+    tab.scrollView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
+    tab.scrollView.contentInset=UIEdgeInsetsZero;
     tab.scrollView.pinchGestureRecognizer.enabled=YES;
     [tab.scrollView.panGestureRecognizer addTarget:self action:@selector(syncPan:)];
     tab.translatesAutoresizingMaskIntoConstraints=NO;tab.hidden=YES;
