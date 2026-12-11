@@ -17,6 +17,8 @@ mod background_audio;
 mod ios_backup;
 mod smart_ocr;
 mod private_browser;
+#[cfg(target_os = "ios")]
+mod browser_dns;
 
 #[cfg(target_os = "ios")]
 extern "C" {
