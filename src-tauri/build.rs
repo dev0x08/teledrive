@@ -9,6 +9,7 @@ fn main() {
         println!("cargo:rustc-link-lib=z");
         println!("cargo:rerun-if-changed=src/browser_archive.h");
         println!("cargo:rerun-if-changed=src/browser_tab_sync.h");
+        println!("cargo:rerun-if-changed=src/browser_secure_proxy.h");
         println!("cargo:rerun-if-changed=src/browser_gm_runtime.mjs");
         let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
         let js = std::fs::read_to_string("src/browser_gm_runtime.mjs").expect("browser GM runtime");
@@ -25,6 +26,7 @@ fn main() {
             ("src/private_browser.m", "teledrive_private_browser"),
             ("src/browser_archive.m", "teledrive_browser_archive"),
             ("src/browser_tab_sync.m", "teledrive_browser_tab_sync"),
+            ("src/browser_secure_proxy.m", "teledrive_browser_secure_proxy"),
         ] {
             println!("cargo:rerun-if-changed={source}");
             cc::Build::new()
