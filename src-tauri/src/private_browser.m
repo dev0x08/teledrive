@@ -195,7 +195,7 @@ static UIViewController *TDPresenter(void) {
     if([row[@"titleColor"] isKindOfClass:UIColor.class])cell.textLabel.textColor=row[@"titleColor"];
     if([row[@"detailColor"] isKindOfClass:UIColor.class])cell.detailTextLabel.textColor=row[@"detailColor"];
     if(row[@"toggle"]){
-        UISwitch *toggle=[UISwitch new];toggle.on=[row[@"toggle"] boolValue];
+        UISwitch *toggle=[UISwitch new];toggle.on=[row[@"toggle"] boolValue];toggle.enabled=![row[@"disabled"] boolValue];
         toggle.onTintColor=self.view.tintColor;
         __weak typeof(self) weakSelf=self;
         NSUInteger selected=index.row;
@@ -1258,6 +1258,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self.tabSync pause];
     self.syncButton.backgroundColor=UIColor.clearColor;
     self.syncButton.accessibilityValue=[self label:@"Tắt" en:@"Off"];
+    [self.syncButton setImage:[UIImage systemImageNamed:@"rectangle.2.swap"]?:[UIImage systemImageNamed:@"arrow.triangle.2.circlepath"] forState:UIControlStateNormal];
 }
 - (void)mirrorTabAction:(TDTabSyncAction)action URL:(NSURL *)url {
     if(![self canSyncTabs])return;
@@ -1274,18 +1275,42 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 - (void)refreshTabSync:(TDBrowserList *)list {
     NSUInteger leader=[self.tabs indexOfObjectIdenticalTo:self.tabSync.leader];
     NSString *leaderText=leader==NSNotFound?@"—":[NSString stringWithFormat:@"Tab %lu · %@",(unsigned long)leader+1,self.tabSync.leader.URL.host?:@"—"];
+    BOOL active=self.tabSync.isActive;
+    BOOL canStart=self.tabSync.targetCount>0&&self.tabSync.leader==self.web&&!self.running&&!self.paused&&!self.scriptInFlight&&!self.tabOverview;
+    NSString *status=active?[self label:@"Đang bật · trở về tab chính để thao tác" en:@"On · return to leader to interact"]:
+      !self.tabSync.targetCount?[self label:@"Chưa chọn tab phụ" en:@"No followers selected"]:
+      self.tabSync.leader!=self.web?[self label:@"Hãy mở tab chính trước" en:@"Open the leader first"]:
+      !canStart?[self label:@"Dừng tác vụ hoặc đóng quản lý tab trước" en:@"Stop tasks or close tab overview first"]:
+      [self label:@"Đã chọn tab · chưa bật đồng bộ" en:@"Tabs selected · synchronization off"];
     NSMutableArray *rows=[NSMutableArray arrayWithArray:@[
       @{@"title":[self label:@"Tab điều khiển" en:@"Leader tab"],@"detail":leaderText,@"disabled":@YES},
       @{@"title":[self label:@"Dùng tab hiện tại làm chính" en:@"Make current tab leader"]},
-      @{@"title":self.tabSync.isActive?[self label:@"Tạm dừng đồng bộ" en:@"Pause synchronization"]:[self label:@"Bật đồng bộ nhóm" en:@"Start synchronization"],@"detail":[NSString stringWithFormat:@"%@ · %lu %@",[self label:@"Tất cả thao tác được hỗ trợ" en:@"All supported actions"],(unsigned long)self.tabSync.targetCount,[self label:@"tab phụ" en:@"followers"]],@"disabled":@(!self.tabSync.isActive&&(!self.tabSync.targetCount||self.tabSync.leader!=self.web||self.running||self.paused||self.scriptInFlight))},
+      @{@"title":[self label:@"Đồng bộ nhóm" en:@"Group synchronization"],@"detail":status,@"toggle":@(active),@"disabled":@(!active&&!canStart)},
       @{@"title":[self label:@"Chọn tất cả tab phụ" en:@"Select all followers"]},
       @{@"title":[self label:@"Hủy nhóm đồng bộ" en:@"Clear group"],@"destructive":@YES}
     ]];
     for(WKWebView *tab in self.tabs){
         NSUInteger i=[self.tabs indexOfObjectIdenticalTo:tab];
+        BOOL primary=tab==self.tabSync.leader,selected=[self.tabSync containsTarget:tab];
         NSString *title=[NSString stringWithFormat:@"Tab %lu · %@",(unsigned long)i+1,tab.title.length?tab.title:(tab.URL.host?:[self label:@"Tab mới" en:@"New tab"])];
-        [rows addObject:@{@"title":title,@"detail":tab==self.tabSync.leader?[self label:@"Tab chính" en:@"Leader"]:tab.URL.host?:@"—",@"disabled":@(tab==self.tabSync.leader),@"checked":@(tab==self.tabSync.leader||[self.tabSync containsTarget:tab])}];
+        NSString *detail=tab.URL.host?:[self.deferredURLs objectForKey:tab].host?:@"—";
+        if(primary)detail=[self label:@"Tab chính" en:@"Leader"];
+        else if(selected){
+            NSURLComponents *parts=tab.URL?[NSURLComponents componentsWithURL:tab.URL resolvingAgainstBaseURL:NO]:nil;
+            NSURL *leaderURL=self.tabSync.leader.URL;
+            NSURLComponents *leaderParts=leaderURL?[NSURLComponents componentsWithURL:leaderURL resolvingAgainstBaseURL:NO]:nil;
+            NSString *reason;
+            if(!active)reason=[self label:@"Đã chọn · nhóm đang tắt" en:@"Selected · group off"];
+            else if([self.deferredURLs objectForKey:tab]||!tab.URL)reason=[self label:@"Chưa mở trang" en:@"Page not opened"];
+            else if(tab.loading||self.tabSync.leader.loading)reason=[self label:@"Đang tải" en:@"Loading"];
+            else if(parts.query||parts.fragment||leaderParts.query||leaderParts.fragment)reason=[self label:@"URL có tham số · không sao chép" en:@"URL parameters · not mirrored"];
+            else if(![tab.URL isEqual:leaderURL])reason=[self label:@"Khác trang · không đồng bộ cuộn" en:@"Different page · scroll not mirrored"];
+            else reason=[self label:@"Cùng trang · hỗ trợ cuộn" en:@"Same page · scroll supported"];
+            detail=[NSString stringWithFormat:@"%@ · %@",detail,reason];
+        }
+        [rows addObject:@{@"title":title,@"detail":detail,@"disabled":@(primary),@"checked":@(primary||selected)}];
     }
+    [rows addObject:@{@"title":[self label:@"Phạm vi đồng bộ" en:@"Synchronization scope"],@"detail":[self label:@"Điều hướng HTTPS phù hợp, lịch sử GET, cuộn cùng trang; không sao chép mã, biểu mẫu hoặc xác minh." en:@"Eligible HTTPS navigation, GET history and same-page scrolling; no codes, forms or verification."],@"disabled":@YES}];
     list.rows=rows;[list.tableView reloadData];
 }
 - (void)showTabSync {
@@ -1302,11 +1327,14 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
         if(index==1){[o pauseTabSync];[o.tabSync setLeaderTab:o.web];}
         else if(index==2){
             if(o.tabSync.isActive)[o pauseTabSync];
-            else if(o.tabSync.leader==o.web&&!o.running&&!o.paused&&!o.scriptInFlight){
+            else if(o.tabSync.leader==o.web&&!o.running&&!o.paused&&!o.scriptInFlight&&!o.tabOverview){
                 if([o.tabSync start]){
-                    o.syncButton.backgroundColor=UIColor.tertiarySystemFillColor;
+                    o.syncButton.backgroundColor=[o.view.tintColor colorWithAlphaComponent:0.16];
                     o.syncButton.accessibilityValue=[o label:@"Đang đồng bộ" en:@"On"];
-                    [page.navigationController dismissViewControllerAnimated:YES completion:^{if(o.tabSync.isActive&&o.regionVisible&&!o.closed){[o startTabSyncControlTimer];if([o canSyncTabs]){[o.tabSync pollControlsFrom:o.web];}}}];return;
+                    [o.syncButton setImage:[UIImage systemImageNamed:@"checkmark.circle.fill"] forState:UIControlStateNormal];
+                    // The timer is armed here; its existing modal guard prevents work until dismissal.
+                    [o startTabSyncControlTimer];
+                    [o refreshTabSync:page];return;
                 }
             }
         }else if(index==3){[o pauseTabSync];[o.tabSync selectAllFrom:o.tabs];}
