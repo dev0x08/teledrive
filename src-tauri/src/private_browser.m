@@ -305,6 +305,13 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,strong) UIDocumentPickerViewController *importPicker;
 @property(nonatomic,copy) NSString *importKind;
 @property(nonatomic,copy) NSString *importOrigin;
+@property(nonatomic,weak) WKWebView *fileImportTab;
+@property(nonatomic,strong) NSURL *pendingImportURL;
+@property(nonatomic,assign) BOOL pendingImportScope;
+- (void)cancelFileImport;
+- (void)completeFileImport;
+- (void)showFileImportResult;
+- (void)openFilePicker:(NSString *)kind;
 @property(nonatomic,strong) TDPackageDownload *packageDownload;
 @property(nonatomic,weak) UIAlertController *packageProgress;
 - (void)showURLImport:(NSString *)kind;
@@ -608,7 +615,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
         UIViewController *modal=[self activeBrowserModal];
         if(modal)[modal dismissViewControllerAnimated:NO completion:nil];
         self.browserModal=nil;
-        self.importPicker.delegate=nil;self.importPicker=nil;self.importKind=nil;self.importOrigin=nil;
+        [self cancelFileImport];
     }
     self.regionVisible=NO;self.view.hidden=YES;
     [self.privacyCover removeFromSuperview];self.privacyCover=nil;
@@ -807,7 +814,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     if(!tab||![self.tabs containsObject:tab])return;
     [self hideTabOverview];
     if(tab==self.web)return;
-    [self cancelURLImport];
+    [self cancelURLImport];[self cancelFileImport];
     // Promoting an in-flight preload reuses the same request and document.
     NSURL *promotedURL=nil;
     if(tab==self.preloadingTab){promotedURL=self.preloadingURL;self.preloadingTab=nil;self.preloadingURL=nil;}
@@ -884,7 +891,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     NSUInteger index=[self.tabs indexOfObjectIdenticalTo:tab];
     if(index==NSNotFound)return;
     BOOL wasActive=tab==self.web,overview=self.tabOverview!=nil;
-    if(wasActive)[self cancelURLImport];
+    if(wasActive){[self cancelURLImport];[self cancelFileImport];}
     if(tab==self.preloadingTab){self.preloadingTab=nil;self.preloadingURL=nil;}
     [tab stopLoading];tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab removeFromSuperview];
     [self.tabPreviews removeObjectForKey:tab];
@@ -1425,7 +1432,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 }
 - (void)clearWebsiteData:(BOOL)all from:(TDBrowserList *)list {
     if(self.closed||self.foregroundInactive||self.clearingBrowserData)return;
-    [self cancelURLImport];
+    [self cancelURLImport];[self cancelFileImport];
     [self cancelSavedHomePreload];
     [self.tabSync reset];[self pauseTabSync];
     self.clearingBrowserData=YES;list.tableView.userInteractionEnabled=NO;
@@ -1901,7 +1908,7 @@ static NSDictionary *TDMetadata(NSString *source) {
     [self showSubmenu:menu];
 }
 - (BOOL)canImportPackage:(NSString *)kind {
-    if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.importPicker||self.packageDownload||
+    if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.importPicker||self.pendingImportURL||self.packageDownload||
        self.running||self.paused||self.scriptInFlight||self.extensionLoading||!self.libraryURL||!TDOrigin(self.web.URL).length)return NO;
     if([kind isEqual:@"script"])return self.scriptLibrary.count<12;
     return [kind isEqual:@"extension"]&&self.extensionController&&self.extensionLibrary.count<12;
@@ -1962,17 +1969,39 @@ static NSDictionary *TDMetadata(NSString *source) {
 }
 - (void)pickImport:(NSString *)kind {
     if(![self canImportPackage:kind]||[self activeBrowserModal])return;
-    self.importKind=kind;self.importOrigin=TDOrigin(self.web.URL);
-    UTType *crx=[UTType typeWithFilenameExtension:@"crx"]?:UTTypeData;
-    NSArray *types=[kind isEqualToString:@"script"]?@[UTTypeJavaScript,UTTypePlainText]:@[UTTypeFolder,UTTypeZIP,crx];
-    UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc] initForOpeningContentTypes:types asCopy:NO];
+    if([kind isEqual:@"script"]){[self openFilePicker:@"script"];return;}
+    // A copied archive and a security-scoped folder require different picker modes.
+    UIAlertController *menu=[UIAlertController alertControllerWithTitle:[self label:@"Nhập Extension từ file" en:@"Import extension from file"] message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf=self;
+    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Chọn file ZIP / CRX" en:@"Choose ZIP / CRX file"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){(void)a;[weakSelf afterSheet:^{[weakSelf openFilePicker:@"extension"];}];}]];
+    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Chọn thư mục Extension" en:@"Choose extension folder"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){(void)a;[weakSelf afterSheet:^{[weakSelf openFilePicker:@"folder"];}];}]];
+    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
+    [self showSubmenu:menu];
+}
+- (void)openFilePicker:(NSString *)kind {
+    BOOL folder=[kind isEqual:@"folder"];
+    if(![self canImportPackage:folder?@"extension":kind]||[self activeBrowserModal])return;
+    [self pauseTabSync];self.importKind=kind;self.importOrigin=TDOrigin(self.web.URL);self.fileImportTab=self.web;
+    // File providers may report .user.js/.crx as public.data or a dynamic UTI.
+    // Permit selecting data, then check the actual suffix and contents ourselves.
+    NSArray *types=folder?@[UTTypeFolder]:@[UTTypeData];
+    UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc] initForOpeningContentTypes:types asCopy:!folder];
     picker.allowsMultipleSelection=NO;picker.delegate=self;self.importPicker=picker;
     [self presentBrowserModal:picker];
+    if(self.browserModal!=picker)[self cancelFileImport];
+}
+- (void)cancelFileImport {
+    if(self.pendingImportScope)[self.pendingImportURL stopAccessingSecurityScopedResource];
+    self.pendingImportScope=NO;self.pendingImportURL=nil;
+    UIDocumentPickerViewController *picker=self.importPicker;
+    picker.delegate=nil;self.importPicker=nil;self.importKind=nil;self.importOrigin=nil;self.fileImportTab=nil;
+    if(picker.presentingViewController&&!picker.isBeingDismissed)[picker dismissViewControllerAnimated:NO completion:nil];
 }
 - (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
-    if(controller==self.importPicker){self.importPicker=nil;self.importKind=nil;self.importOrigin=nil;}
+    if(controller==self.importPicker)[self cancelFileImport];
 }
 static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
+    if(!url.isFileURL)return nil;
     NSNumber *regular=nil,*size=nil,*link=nil;
     if(![url getResourceValue:&regular forKey:NSURLIsRegularFileKey error:NULL]||!regular.boolValue||
         ![url getResourceValue:&link forKey:NSURLIsSymbolicLinkKey error:NULL]||link.boolValue||
@@ -1984,21 +2013,57 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 }
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     if(controller!=self.importPicker||self.closed)return;
-    NSString *kind=self.importKind,*origin=self.importOrigin;
-    self.importPicker=nil;self.importKind=nil;self.importOrigin=nil;
     NSURL *url=urls.firstObject;
-    if(!url||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.running||self.paused||self.scriptInFlight||self.extensionLoading||![origin isEqualToString:TDOrigin(self.web.URL)])return;
-    BOOL scoped=[url startAccessingSecurityScopedResource];
-    if([kind isEqualToString:@"script"]){
-        NSData *data=[url.pathExtension.lowercaseString isEqualToString:@"js"]?TDReadSmallFile(url,262144):nil;
-        [self saveImportedScript:data name:url.lastPathComponent origin:origin];
-    }else if([kind isEqualToString:@"extension"]){
-        NSNumber *dir=nil;
-        [url getResourceValue:&dir forKey:NSURLIsDirectoryKey error:NULL];
-        if(dir.boolValue)[self importCSSFolder:url origin:origin];
-        else [self importExtensionArchive:url origin:origin];
+    if(!url.isFileURL){[self cancelFileImport];[self notice:[self label:@"Không nhận được tệp từ Files." en:@"No file received from Files."]];return;}
+    // The Files provider may deliver its callback before UIApplication becomes active.
+    // Keep the selection and security scope until the browser is active again.
+    self.pendingImportURL=url;self.pendingImportScope=[url startAccessingSecurityScopedResource];
+    self.importPicker.delegate=nil;self.importPicker=nil;
+    __weak typeof(self) weakSelf=self;
+    if(controller.presentingViewController&&!controller.isBeingDismissed){
+        [controller dismissViewControllerAnimated:YES completion:^{[weakSelf completeFileImport];}];
+    }else dispatch_async(dispatch_get_main_queue(),^{[weakSelf completeFileImport];});
+}
+- (void)completeFileImport {
+    if(!self.pendingImportURL||self.foregroundInactive||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
+    NSURL *url=self.pendingImportURL;NSString *kind=self.importKind,*origin=self.importOrigin;WKWebView *tab=self.fileImportTab;
+    BOOL scoped=self.pendingImportScope;
+    self.pendingImportURL=nil;self.pendingImportScope=NO;self.importKind=nil;self.importOrigin=nil;self.fileImportTab=nil;
+    if(self.closed||!self.regionVisible||self.clearingBrowserData||self.running||self.paused||self.scriptInFlight||self.extensionLoading||
+       !tab||self.web!=tab||![origin isEqualToString:TDOrigin(tab.URL)]){
+        if(scoped)[url stopAccessingSecurityScopedResource];
+        [self notice:[self label:@"Đã đổi trang hoặc trình duyệt đang bận. Hãy nhập lại tệp." en:@"Page changed or browser busy. Import the file again."]];return;
+    }
+    self.lastTaskStatus=nil;
+    NSString *suffix=url.pathExtension.lowercaseString;
+    if([kind isEqual:@"script"]&&![suffix isEqual:@"js"]){
+        [self notice:[self label:@"Hãy chọn tệp .js hoặc .user.js." en:@"Select a .js or .user.js file."]];
+    }else if([kind isEqual:@"extension"]&&![@[@"zip",@"crx"] containsObject:suffix]){
+        [self notice:[self label:@"Hãy chọn tệp .zip hoặc .crx." en:@"Select a .zip or .crx file."]];
+    }else{
+        // Coordinate reads for third-party/iCloud file providers, including folders.
+        NSFileCoordinator *coordinator=[[NSFileCoordinator alloc] initWithFilePresenter:nil];
+        NSError *error=nil;
+        [coordinator coordinateReadingItemAtURL:url options:0 error:&error byAccessor:^(NSURL *readURL){
+            if([kind isEqual:@"script"])[self saveImportedScript:TDReadSmallFile(readURL,262144) name:url.lastPathComponent origin:origin];
+            else if([kind isEqual:@"folder"])[self importCSSFolder:readURL origin:origin];
+            else if([kind isEqual:@"extension"])[self importExtensionData:TDReadSmallFile(readURL,8*1024*1024) origin:origin];
+        }];
+        if(error)[self notice:[self label:@"Không đọc được tệp từ Files. Hãy tải tệp về thiết bị rồi thử lại." en:@"Could not read from Files. Download the file locally and try again."]];
     }
     if(scoped)[url stopAccessingSecurityScopedResource];
+    // A compatible JS extension may have its own pending review dialog.
+    if(self.lastTaskStatus.length)[self showFileImportResult];
+}
+- (void)showFileImportResult {
+    NSString *message=[self.lastTaskStatus copy];if(!message.length)return;
+    __weak typeof(self) weakSelf=self;
+    [self afterSheet:^{
+        TDPrivateBrowser *o=weakSelf;if(!o||![o.lastTaskStatus isEqual:message])return;
+        UIAlertController *alert=[UIAlertController alertControllerWithTitle:[o label:@"Nhập tệp" en:@"Import file"] message:message preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+        [o presentBrowserModal:alert];
+    }];
 }
 - (void)saveImportedScript:(NSData *)data name:(NSString *)name origin:(NSString *)origin {
     NSString *source=data.length<=262144&&data.length?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:nil;
@@ -2155,7 +2220,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 - (void)importCSSFolder:(NSURL *)folder origin:(NSString *)origin {
     NSNumber *dir=nil,*link=nil;
     if(![folder getResourceValue:&dir forKey:NSURLIsDirectoryKey error:NULL]||!dir.boolValue||
-       ![folder getResourceValue:&link forKey:NSURLIsSymbolicLinkKey error:NULL]||link.boolValue)return;
+       ![folder getResourceValue:&link forKey:NSURLIsSymbolicLinkKey error:NULL]||link.boolValue){[self notice:[self label:@"Không đọc được thư mục Extension." en:@"Could not read extension folder."]];return;}
     NSData *manifest=TDReadSmallFile([folder URLByAppendingPathComponent:@"manifest.json"],32768);
     [self importExtensionManifest:manifest readFile:^NSData *(NSString *file){
         return TDReadSmallFile([folder URLByAppendingPathComponent:file],65536);
@@ -2367,6 +2432,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     self.foregroundInactive=NO;
     if(!self.clearingBrowserData&&!self.tabs.count)[self attachTabWithConfiguration:[self newTabConfiguration]];
     [self.privacyCover removeFromSuperview];self.privacyCover=nil;
+    [self completeFileImport];
     // WebKit may suspend/evict the web process; retain the tab and let the user reload if needed.
     [self refreshTabs];[self refreshStatus];[self scheduleSavedHomePreload];
 }
@@ -2388,7 +2454,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     [self cancelURLImport];
     [self pauseTabSync];[self.tabSync reset];
     self.closed=YES;self.autoScriptQueue=nil;[self cancelPageDialog];self.scriptInFlight=NO;self.scriptRunToken++;[self stopRecipe];
-    self.toolsPopup=nil;self.importPicker.delegate=nil;self.importPicker=nil;
+    self.toolsPopup=nil;[self cancelFileImport];
     [self removeExtension];self.scriptID=nil;self.scriptSource=nil;self.scriptOrigin=nil;self.scriptName=nil;[self.scriptLogs removeAllObjects];
     for(WKWebView *tab in self.tabs){[tab stopLoading];tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab removeFromSuperview];}
     [self hideTabOverview];[self.tabPreviews removeAllObjects];
@@ -2698,7 +2764,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 }
 - (void)webView:(WKWebView *)web didStartProvisionalNavigation:(WKNavigation *)nav {
     [self.tabPreviews removeObjectForKey:web];
-    if(web==self.web){[self cancelURLImport];self.documentEpoch++;self.autoScriptQueue=nil;[self.tabSync invalidateControlCapture];}
+    if(web==self.web){[self cancelURLImport];[self cancelFileImport];self.documentEpoch++;self.autoScriptQueue=nil;[self.tabSync invalidateControlCapture];}
     // A replaced document cannot own a live script result. Invalidate only that tab.
     if(web==self.executingScriptWeb){self.scriptRunToken++;self.scriptInFlight=NO;self.executingScriptWeb=nil;self.autoScriptQueue=nil;}
     [self.pausedRecipes removeObjectForKey:web];
@@ -2748,7 +2814,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
         NSURL *retry=self.preloadingURL;self.preloadingTab=nil;self.preloadingURL=nil;
         if(retry)[self.deferredURLs setObject:retry forKey:web];[self refreshTabs];
     }
-    if(web==self.web){[self cancelURLImport];[self cancelPageDialog];[self pauseTabSync];self.documentEpoch++;self.autoScriptQueue=nil;}
+    if(web==self.web){[self cancelURLImport];[self cancelFileImport];[self cancelPageDialog];[self pauseTabSync];self.documentEpoch++;self.autoScriptQueue=nil;}
     [self.suppressAutomaticOnce removeObject:web];[self.pendingGetURLs removeObjectForKey:web];[self.tabPreviews removeObjectForKey:web];
     [self.pausedRecipes removeObjectForKey:web];
     if(web==self.executingScriptWeb){self.scriptRunToken++;self.scriptInFlight=NO;self.executingScriptWeb=nil;self.autoScriptQueue=nil;}
