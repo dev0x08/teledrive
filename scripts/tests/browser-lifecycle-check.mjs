@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs';
 const read = path => readFileSync(new URL('../../src-tauri/src/'+path, import.meta.url), 'utf8');
 const native = read('private_browser.m');
 const sync = read('browser_tab_sync.m');
+const proxy = read('browser_secure_proxy.m');
 const part = (start, end) => {
   const i = native.indexOf(start);
   assert.ok(i >= 0, start);
@@ -269,4 +270,31 @@ test('browser settings put homepage and search first and move history actions in
   assert.ok(!data.includes('historyEntries'));
   assert.ok(data.includes('clearWebsiteData:NO'));
   assert.ok(data.includes('clearWebsiteData:YES'));
+});
+
+test('secure DNS switch uses only the isolated browser store and restores direct networking',()=>{
+  const settings=part('- (void)refreshBrowserSettings:(TDBrowserList *)list {','- (NSURL *)configuredHomeURL {');
+  assert.ok(settings.includes('@"action":@"secureProxy"'));
+  assert.ok(settings.includes('o.dataStore.proxyConfigurations=configs'));
+  assert.ok(settings.includes('self.dataStore.proxyConfigurations=@[]'));
+  assert.ok(settings.includes('o.secureProxyGeneration!=token'));
+  assert.ok(settings.includes('self.secureProxyEnabled||self.secureProxyStarting'));
+  assert.ok(settings.includes('list.sectionLengths=@[@4,@2,@1]'));
+  assert.ok(native.includes('[self stopSecureProxy];\n    [self.tabs removeAllObjects]'));
+});
+
+test('secure DNS relay is loopback-only authenticated bounded and fail-closed',()=>{
+  assert.ok(proxy.includes('nw_parameters_set_local_endpoint(params,nw_endpoint_create_host("127.0.0.1","0"))'));
+  assert.ok(proxy.includes('nw_proxy_config_set_failover_allowed(proxy,false)'));
+  assert.ok(proxy.includes('nw_privacy_context_require_encrypted_name_resolution(privacy,true,resolver)'));
+  assert.ok(proxy.includes('https://cloudflare-dns.com/dns-query'));
+  assert.ok(proxy.includes('authCount!=1||!validAuth'));
+  assert.ok(proxy.includes('o.tunnels.count>=48'));
+  assert.ok(proxy.includes('length>16384'));
+  assert.ok(proxy.includes('nw_connection_receive(source,1,65536'));
+  assert.ok(proxy.includes('![authority hasSuffix:@":443"]'));
+  assert.ok(!proxy.includes('0.0.0.0'));
+  assert.ok(!proxy.includes('sec_protocol_options_set_verify_block'));
+  assert.ok(proxy.includes('nw_listener_cancel(self.listener)'));
+  assert.ok(proxy.includes('for(TDSecureTunnel *t in [self.tunnels.allObjects copy])[t close]'));
 });
