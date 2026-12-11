@@ -1035,7 +1035,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self.pausedRecipes removeObjectForKey:self.web];
 }
 - (void)resumeTabRecipe {
-    if(self.closed||!self.regionVisible||self.foregroundInactive||[self activeBrowserModal])return;
+    if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.extensionLoading||self.tabOverview||[self activeBrowserModal])return;
     [self pauseTabSync];
     if(self.paused&&self.web==self.recipeWeb){[self resumeRecipe];return;}
     NSDictionary *checkpoint=[self.pausedRecipes objectForKey:self.web];
@@ -1308,7 +1308,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     }];
 }
 - (void)showTools {
-    if(self.closed||[self activeBrowserModal])return;
+    if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||[self activeBrowserModal])return;
     UIAlertController *menu=[UIAlertController alertControllerWithTitle:[self label:@"Tiện ích mở rộng" en:@"Extensions"]
         message:nil preferredStyle:UIAlertControllerStyleActionSheet];
     self.toolsPopup=menu;
@@ -1352,7 +1352,8 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 - (void)afterSheet:(void(^)(void))action {
     __weak typeof(self) weakSelf=self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,400*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
-        if(weakSelf&&!weakSelf.closed&&![weakSelf activeBrowserModal])action();
+        TDPrivateBrowser *owner=weakSelf;
+        if(owner&&!owner.closed&&owner.regionVisible&&!owner.foregroundInactive&&!owner.clearingBrowserData&&![owner activeBrowserModal])action();
     });
 }
 // Metadata grammar adapted from BrownBear/ScriptEngine/ScriptMetadataParser.swift
@@ -1715,7 +1716,7 @@ static NSDictionary *TDMetadata(NSString *source) {
     [self showSubmenu:menu];
 }
 - (void)showExtensionRecord:(NSDictionary *)record {
-    if(![self.extensionLibrary containsObject:record])return;
+    if(![self.extensionLibrary containsObject:record]||self.extensionLoading||self.clearingBrowserData)return;
     BOOL active=[record[@"id"] isEqual:self.activeExtensionID];
     UIAlertController *menu=[UIAlertController alertControllerWithTitle:record[@"name"] message:record[@"origin"] preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf=self;
@@ -1767,7 +1768,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     NSString *kind=self.importKind,*origin=self.importOrigin;
     self.importPicker=nil;self.importKind=nil;self.importOrigin=nil;
     NSURL *url=urls.firstObject;
-    if(!url||![origin isEqualToString:TDOrigin(self.web.URL)])return;
+    if(!url||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.running||self.paused||self.scriptInFlight||self.extensionLoading||![origin isEqualToString:TDOrigin(self.web.URL)])return;
     BOOL scoped=[url startAccessingSecurityScopedResource];
     if([kind isEqualToString:@"script"]){
         NSData *data=[url.pathExtension.lowercaseString isEqualToString:@"js"]?TDReadSmallFile(url,262144):nil;
@@ -1836,7 +1837,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     }
 }
 - (void)confirmScript {
-    if(self.closed||!self.regionVisible||self.foregroundInactive||self.running||self.paused||self.scriptInFlight||self.web.loading||!self.scriptSource.length||
+    if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.extensionLoading||self.running||self.paused||self.scriptInFlight||self.web.loading||!self.scriptSource.length||
        ![self.scriptOrigin isEqualToString:TDOrigin(self.web.URL)])return;
     NSDictionary *record=nil;
     for(NSDictionary *item in self.scriptLibrary)if([item[@"id"] isEqual:self.scriptID]){record=item;break;}
@@ -1853,7 +1854,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 }
 - (void)executeScriptRecord:(NSDictionary *)record web:(WKWebView *)tab epoch:(NSUInteger)epoch automatic:(BOOL)automatic {
     TDPrivateBrowser *o=self;
-    if(o.closed||!o.regionVisible||o.foregroundInactive||o.clearingBrowserData||o.running||o.paused||o.scriptInFlight||
+    if(o.closed||!o.regionVisible||o.foregroundInactive||o.clearingBrowserData||o.extensionLoading||o.running||o.paused||o.scriptInFlight||
        o.web!=tab||tab.loading||o.documentEpoch!=epoch||![record[@"origin"] isEqualToString:TDOrigin(tab.URL)]||
        ![o.scriptLibrary containsObject:record]||![record[@"enabled"] boolValue]||
        ![[NSUUID alloc] initWithUUIDString:record[@"id"]]||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
@@ -2331,6 +2332,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 }
 - (void)textFieldDidBeginEditing:(UITextField *)field {
     if(field!=self.address)return;
+    [self.tabSync invalidateControlCapture];
     self.addressShowingRecent=YES;
     [self updateAddressSuggestions];
     if(!field.text.length)return;
@@ -2358,7 +2360,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
        UIApplication.sharedApplication.applicationState==UIApplicationStateActive;
 }
 - (void)startRecipe {
-    if(self.running||self.paused||self.scriptInFlight||self.web.loading||self.closed||!self.regionVisible||self.foregroundInactive||[self activeBrowserModal])return;
+    if(self.running||self.paused||self.scriptInFlight||self.web.loading||self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.extensionLoading||self.tabOverview||[self activeBrowserModal])return;
     NSDictionary *recipe=[self selectedRecipe];if(!recipe||!TDValidRecipe(recipe[@"steps"]))return;
     [self pauseTabSync];
     [self.pausedRecipes removeObjectForKey:self.web];self.steps=[recipe[@"steps"] copy];
