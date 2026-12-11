@@ -309,6 +309,10 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,strong) NSURL *pendingImportURL;
 @property(nonatomic,assign) BOOL pendingImportScope;
 @property(nonatomic,assign) BOOL pendingImportReady;
+@property(nonatomic,assign) BOOL fileReadInFlight;
+@property(nonatomic,assign) NSUInteger fileReadGeneration;
+@property(nonatomic,strong) NSFileCoordinator *fileReadCoordinator;
+@property(nonatomic,weak) UIAlertController *fileReadProgress;
 - (void)cancelFileImport;
 - (void)completeFileImport;
 - (void)showFileImportResult;
@@ -787,7 +791,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     });
 }
 - (void)preloadSavedHomeTab {
-    if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||[self activeBrowserModal]||self.address.isFirstResponder||
+    if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.fileReadInFlight||[self activeBrowserModal]||self.address.isFirstResponder||
        self.preloadingTab||self.web.loading||self.tabSync.isActive||self.running||self.paused||self.scriptInFlight||
        self.extensionContext||self.extensionLoading||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
     if(NSProcessInfo.processInfo.lowPowerModeEnabled)return;
@@ -1930,7 +1934,7 @@ static NSDictionary *TDMetadata(NSString *source) {
     [self showSubmenu:menu];
 }
 - (BOOL)canImportPackage:(NSString *)kind {
-    if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.importPicker||self.pendingImportURL||self.packageDownload||
+    if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.importPicker||self.pendingImportURL||self.fileReadInFlight||self.packageDownload||
        self.running||self.paused||self.scriptInFlight||self.extensionLoading||!self.libraryURL||!TDOrigin(self.web.URL).length)return NO;
     if([kind isEqual:@"script"])return self.scriptLibrary.count<12;
     return [kind isEqual:@"extension"]&&self.extensionController&&self.extensionLibrary.count<12;
@@ -2005,6 +2009,12 @@ static NSDictionary *TDMetadata(NSString *source) {
     if(self.browserModal!=picker)[self cancelFileImport];
 }
 - (void)cancelFileImport {
+    self.fileReadGeneration++;
+    [self.fileReadCoordinator cancel];
+    // A worker retains the security scope until coordination actually returns.
+    // Keep the busy flag until that worker finishes, even after UI cancellation.
+    UIAlertController *progress=self.fileReadProgress;self.fileReadProgress=nil;
+    if(progress.presentingViewController&&!progress.isBeingDismissed)[progress dismissViewControllerAnimated:NO completion:nil];
     if(self.pendingImportScope)[self.pendingImportURL stopAccessingSecurityScopedResource];
     self.pendingImportScope=NO;self.pendingImportReady=NO;self.pendingImportURL=nil;
     UIDocumentPickerViewController *picker=self.importPicker;
@@ -2053,34 +2063,78 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
         [self notice:[self label:@"Đã đổi trang hoặc trình duyệt đang bận. Hãy nhập lại tệp." en:@"Page changed or browser busy. Import the file again."]];[self showFileImportResult];return;
     }
     self.lastTaskStatus=nil;
-    // Inspect the selected item inside the coordinated read, not by folder name
-    // or provider-specific UTI. A directory may itself have a .zip/.js suffix.
-    NSFileCoordinator *coordinator=[[NSFileCoordinator alloc] initWithFilePresenter:nil];
-    NSError *error=nil;
-    [coordinator coordinateReadingItemAtURL:url options:0 error:&error byAccessor:^(NSURL *readURL){
-        NSNumber *directory=nil,*link=nil;
-        if(![readURL getResourceValue:&directory forKey:NSURLIsDirectoryKey error:NULL]||
-           ![readURL getResourceValue:&link forKey:NSURLIsSymbolicLinkKey error:NULL]||link.boolValue){
-            [self notice:[self label:@"Không đọc được loại tệp hoặc thư mục." en:@"Could not identify file or folder."]];return;
+    [self pauseTabSync];[self cancelSavedHomePreload];
+    self.fileReadInFlight=YES;NSUInteger generation=++self.fileReadGeneration,epoch=self.documentEpoch;
+    NSFileCoordinator *coordinator=[[NSFileCoordinator alloc] initWithFilePresenter:nil];self.fileReadCoordinator=coordinator;
+    UIAlertController *progress=[UIAlertController alertControllerWithTitle:[self label:@"Đang đọc tệp…" en:@"Reading file…"] message:[self label:@"Đang lấy dữ liệu từ Files." en:@"Reading from Files."] preferredStyle:UIAlertControllerStyleAlert];
+    __weak typeof(self) weakSelf=self;
+    [progress addAction:[UIAlertAction actionWithTitle:[self label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:^(UIAlertAction *a){(void)a;[weakSelf cancelFileImport];}]];
+    self.fileReadProgress=progress;[self presentBrowserModal:progress];
+    // Perform only filesystem work on the worker, never touch WebKit or UIKit.
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        @autoreleasepool {
+            __block NSData *scriptData=nil;__block NSDictionary *files=nil;__block NSString *failure=nil;
+            NSError *error=nil;
+            [coordinator coordinateReadingItemAtURL:url options:0 error:&error byAccessor:^(NSURL *readURL){
+                NSNumber *directory=nil,*link=nil;
+                if(![readURL getResourceValue:&directory forKey:NSURLIsDirectoryKey error:NULL]||
+                   ![readURL getResourceValue:&link forKey:NSURLIsSymbolicLinkKey error:NULL]||link.boolValue){failure=@"read";return;}
+                NSString *suffix=url.pathExtension.lowercaseString;
+                if([kind isEqual:@"script"]){
+                    if(directory.boolValue||![suffix isEqual:@"js"]){failure=@"js";return;}
+                    scriptData=TDReadSmallFile(readURL,262144);if(!scriptData.length)failure=@"read";return;
+                }
+                if(![kind isEqual:@"extension"]){failure=@"read";return;}
+                if(directory.boolValue){
+                    NSData *manifest=TDReadSmallFile([readURL URLByAppendingPathComponent:@"manifest.json"],32768);
+                    id object=manifest?[NSJSONSerialization JSONObjectWithData:manifest options:0 error:NULL]:nil;
+                    if(![object isKindOfClass:NSDictionary.class]){failure=@"package";return;}
+                    id rows=object[@"content_scripts"];
+                    if(![rows isKindOfClass:NSArray.class]||[rows count]!=1||![[rows firstObject] isKindOfClass:NSDictionary.class]){failure=@"package";return;}
+                    NSDictionary *row=[rows firstObject];NSMutableDictionary *snapshot=[NSMutableDictionary dictionaryWithObject:manifest forKey:@"manifest.json"];
+                    for(NSString *key in @[@"js",@"css"]){
+                        id names=row[key];if(!names)continue;
+                        if(![names isKindOfClass:NSArray.class]||[names count]>5){failure=@"package";return;}
+                        for(id file in names){
+                            if(![file isKindOfClass:NSString.class]||![file length]||[file length]>100||![file isEqual:[file lastPathComponent]]||[file hasPrefix:@"."]||
+                               [file rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_- ."] invertedSet]].location!=NSNotFound){failure=@"package";return;}
+                            NSData *data=TDReadSmallFile([readURL URLByAppendingPathComponent:file],65536);
+                            if(!data.length){failure=@"read";return;}snapshot[file]=data;
+                        }
+                    }
+                    files=[snapshot copy];return;
+                }
+                if(![@[@"zip",@"crx"] containsObject:suffix]){failure=@"extension";return;}
+                NSData *archive=TDReadSmallFile(readURL,8*1024*1024);
+                files=archive.length?TDUnpackBrowserArchive(archive):nil;if(!files)failure=@"package";
+            }];
+            if(error)failure=@"read";
+            if(scoped)[url stopAccessingSecurityScopedResource];
+            dispatch_async(dispatch_get_main_queue(),^{
+                TDPrivateBrowser *o=weakSelf;if(!o)return;
+                if(o.fileReadCoordinator!=coordinator)return;
+                o.fileReadCoordinator=nil;o.fileReadInFlight=NO;
+                UIAlertController *modal=o.fileReadProgress;o.fileReadProgress=nil;
+                void (^finish)(void)=^{
+                    TDPrivateBrowser *owner=weakSelf;
+                    if(!owner||owner.fileReadGeneration!=generation||owner.closed||!owner.regionVisible||owner.foregroundInactive||
+                       owner.clearingBrowserData||owner.running||owner.paused||owner.scriptInFlight||owner.extensionLoading||
+                       owner.web!=tab||owner.documentEpoch!=epoch||![origin isEqual:TDOrigin(tab.URL)])return;
+                    owner.lastTaskStatus=nil;
+                    if(failure){
+                        NSString *message=[failure isEqual:@"js"]?[owner label:@"Hãy chọn tệp .js hoặc .user.js." en:@"Select a .js or .user.js file."]:
+                            [failure isEqual:@"extension"]?[owner label:@"Hãy chọn tệp .zip, .crx hoặc thư mục Extension." en:@"Select a .zip, .crx or extension folder."]:
+                            [failure isEqual:@"package"]?[owner label:@"Gói Extension không hợp lệ hoặc không tương thích." en:@"Invalid or unsupported extension package."]:
+                            [owner label:@"Không đọc được tệp từ Files. Hãy tải tệp về thiết bị rồi thử lại." en:@"Could not read from Files. Download the file locally and try again."];
+                        [owner notice:message];
+                    }else if([kind isEqual:@"script"])[owner saveImportedScript:scriptData name:url.lastPathComponent origin:origin];
+                    else if(files)[owner importExtensionManifest:files[@"manifest.json"] readFile:^NSData *(NSString *file){return files[file];} origin:origin];
+                    if(owner.lastTaskStatus.length)[owner showFileImportResult];
+                };
+                if(modal.presentingViewController&&!modal.isBeingDismissed)[modal dismissViewControllerAnimated:YES completion:finish];else finish();
+            });
         }
-        NSString *suffix=url.pathExtension.lowercaseString;
-        if([kind isEqual:@"script"]){
-            if(directory.boolValue||![suffix isEqual:@"js"]){
-                [self notice:[self label:@"Hãy chọn tệp .js hoặc .user.js." en:@"Select a .js or .user.js file."]];return;
-            }
-            [self saveImportedScript:TDReadSmallFile(readURL,262144) name:url.lastPathComponent origin:origin];
-        }else if([kind isEqual:@"extension"]){
-            if(directory.boolValue){[self importCSSFolder:readURL origin:origin];return;}
-            if(![@[@"zip",@"crx"] containsObject:suffix]){
-                [self notice:[self label:@"Hãy chọn tệp .zip, .crx hoặc thư mục Extension." en:@"Select a .zip, .crx or extension folder."]];return;
-            }
-            [self importExtensionData:TDReadSmallFile(readURL,8*1024*1024) origin:origin];
-        }
-    }];
-    if(error)[self notice:[self label:@"Không đọc được tệp từ Files. Hãy tải tệp về thiết bị rồi thử lại." en:@"Could not read from Files. Download the file locally and try again."]];
-    if(scoped)[url stopAccessingSecurityScopedResource];
-    // A compatible JS extension may have its own pending review dialog.
-    if(self.lastTaskStatus.length)[self showFileImportResult];
+    });
 }
 - (void)showFileImportResult {
     NSString *message=[self.lastTaskStatus copy];if(!message.length)return;
@@ -2128,7 +2182,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 - (void)queueAutomaticScriptsForWeb:(WKWebView *)web {
     self.autoScriptQueue=nil;
     if(web!=self.web||self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.tabSync.isActive||self.tabOverview||
-       self.importPicker||self.pendingImportURL||self.packageDownload||self.extensionLoading||self.scriptInFlight||self.running||self.paused||self.address.isFirstResponder||[self activeBrowserModal]||
+       self.importPicker||self.pendingImportURL||self.fileReadInFlight||self.packageDownload||self.extensionLoading||self.scriptInFlight||self.running||self.paused||self.address.isFirstResponder||[self activeBrowserModal]||
        UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
     self.autoScriptEpoch=self.documentEpoch;
     self.autoScriptQueue=[NSMutableArray array];
@@ -2141,7 +2195,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 }
 - (void)runNextAutomaticScript {
     if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.tabSync.isActive||self.tabOverview||
-       self.importPicker||self.pendingImportURL||self.packageDownload||self.extensionLoading||self.scriptInFlight||self.running||self.paused||self.web.loading||self.address.isFirstResponder||
+       self.importPicker||self.pendingImportURL||self.fileReadInFlight||self.packageDownload||self.extensionLoading||self.scriptInFlight||self.running||self.paused||self.web.loading||self.address.isFirstResponder||
        self.documentEpoch!=self.autoScriptEpoch||[self activeBrowserModal]||
        UIApplication.sharedApplication.applicationState!=UIApplicationStateActive){self.autoScriptQueue=nil;return;}
     while(self.autoScriptQueue.count){
