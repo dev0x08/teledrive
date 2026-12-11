@@ -113,7 +113,7 @@ test('running script is identified and can be stopped from its record', () => {
   assert.ok(native.includes('o.executingScriptID=record[@"id"]'));
   assert.ok(native.includes('owner.executingScriptID=nil'));
   assert.ok(native.includes('BOOL executing=self.scriptInFlight&&[record[@"id"] isEqual:self.executingScriptID]'));
-  assert.ok(native.includes('[weakSelf stopScriptExecution]'));
+  assert.ok(native.includes('[o stopScriptExecution]'));
 });
 
 test('file provider work runs off main and stale results are discarded',()=>{
@@ -141,4 +141,15 @@ test('one script enable action controls both enabled and automatic consent',()=>
   assert.ok(toggle.includes('updated[@"automatic"]=@(enabled&&[self scriptSupportsAutomaticRun:record])'));
   assert.ok(toggle.includes('[self autoScriptQueue removeObject:record[@"id"]]') || toggle.includes('[self.autoScriptQueue removeObject:record[@"id"]]'));
   assert.ok(toggle.includes('[self stopScriptExecution]'));
+});
+
+test('pause action changes label and semantic color in place',()=>{
+  const panel=part('- (void)refreshRunningScriptPanel:(TDBrowserList *)list record:(NSDictionary *)record {','- (void)showScriptRecord:(NSDictionary *)record {');
+  assert.ok(panel.includes('resume?[self label:@"Tiếp tục" en:@"Resume"]:[self label:@"Tạm dừng" en:@"Pause"]'));
+  assert.ok(panel.includes('resume?UIColor.systemGreenColor:UIColor.systemOrangeColor'));
+  assert.ok(panel.includes('Đang chờ checkpoint'));
+  assert.ok(panel.includes('Đã tạm dừng'));
+  assert.ok(panel.includes('[list.tableView reloadData]'));
+  assert.ok(native.includes('o.scriptPauseRevision!=revision'));
+  assert.ok(native.includes('c.control.state()'));
 });
