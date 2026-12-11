@@ -153,3 +153,20 @@ test('pause action changes label and semantic color in place',()=>{
   assert.ok(native.includes('o.scriptPauseRevision!=revision'));
   assert.ok(native.includes('c.control.state()'));
 });
+
+test('package diagnostics runs in settings using isolated WebKit and shared execution body',()=>{
+  const diag=part('@interface TDPackageSelfTest','@interface TDPrivateBrowser');
+  assert.ok(native.includes('else if(i==6){TDPackageSelfTest'));
+  assert.ok(native.includes('NSString *body=TDUserscriptBody(source)'));
+  assert.ok(diag.includes('config.websiteDataStore=WKWebsiteDataStore.nonPersistentDataStore'));
+  assert.ok(diag.includes('callAsyncJavaScript:TDUserscriptBody(source)'));
+  assert.ok(diag.includes('TDUnpackBrowserArchive(zip)'));
+  assert.ok(diag.includes('TDUnpackBrowserArchive(crx)'));
+  assert.ok(diag.includes('loadExtensionContext:context'));
+  assert.ok(diag.includes('getComputedStyle(document.getElementById'));
+  assert.ok(diag.includes('o.generation!=token'));
+  assert.ok(diag.includes('30*NSEC_PER_SEC'));
+  assert.ok(diag.includes('UIPasteboard.generalPasteboard.string'));
+  assert.ok(!diag.includes('self.scriptLibrary'));
+  assert.ok(!diag.includes('self.extensionLibrary'));
+});
