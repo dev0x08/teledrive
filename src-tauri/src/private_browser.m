@@ -15,6 +15,67 @@ static NSURL *TDHTTPS(NSString *raw) {
        parts.user.length || parts.password.length) return nil;
     return parts.URL;
 }
+// Explicit user-requested package download. Separate from the browsing profile:
+ // no website cookies, credentials, cached authenticated responses or script execution.
+@interface TDPackageDownload : NSObject <NSURLSessionDataDelegate>
+@property(nonatomic,strong) NSURLSession *session;
+@property(nonatomic,strong) NSMutableData *bytes;
+@property(nonatomic,assign) NSUInteger limit;
+@property(nonatomic,assign) NSUInteger redirects;
+@property(nonatomic,copy) void (^completion)(NSData *,NSString *,NSString *);
+- (void)start:(NSURL *)url limit:(NSUInteger)limit completion:(void (^)(NSData *,NSString *,NSString *))completion;
+- (void)cancel;
+@end
+@implementation TDPackageDownload
+- (void)start:(NSURL *)url limit:(NSUInteger)limit completion:(void (^)(NSData *,NSString *,NSString *))completion {
+    self.limit=limit;self.bytes=[NSMutableData data];self.completion=completion;
+    NSURLSessionConfiguration *config=NSURLSessionConfiguration.ephemeralSessionConfiguration;
+    config.HTTPShouldSetCookies=NO;config.HTTPCookieStorage=nil;config.URLCredentialStorage=nil;config.URLCache=nil;
+    config.requestCachePolicy=NSURLRequestReloadIgnoringLocalCacheData;
+    config.timeoutIntervalForRequest=30;config.timeoutIntervalForResource=90;
+    self.session=[NSURLSession sessionWithConfiguration:config delegate:self delegateQueue:NSOperationQueue.mainQueue];
+    NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:url];
+    request.HTTPShouldHandleCookies=NO;
+    [request setValue:@"application/javascript, text/plain, application/zip, application/octet-stream, application/x-chrome-extension" forHTTPHeaderField:@"Accept"];
+    [[self.session dataTaskWithRequest:request] resume];
+}
+- (void)finish:(NSData *)data name:(NSString *)name reason:(NSString *)reason {
+    void (^completion)(NSData *,NSString *,NSString *)=self.completion;self.completion=nil;
+    NSURLSession *session=self.session;self.session=nil;[session invalidateAndCancel];self.bytes=nil;
+    if(completion)completion(data,name,reason);
+}
+- (void)cancel {self.completion=nil;[self.session invalidateAndCancel];self.session=nil;self.bytes=nil;}
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request completionHandler:(void (^)(NSURLRequest *))handler {
+    (void)session;(void)task;(void)response;
+    if(!self.completion||++self.redirects>5||!TDHTTPS(request.URL.absoluteString)||![request.HTTPMethod isEqual:@"GET"]){
+        handler(nil);[self finish:nil name:nil reason:@"redirect"];return;
+    }
+    NSMutableURLRequest *clean=[request mutableCopy];clean.HTTPShouldHandleCookies=NO;
+    [clean setValue:nil forHTTPHeaderField:@"Cookie"];[clean setValue:nil forHTTPHeaderField:@"Authorization"];[clean setValue:nil forHTTPHeaderField:@"Referer"];
+    handler(clean);
+}
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveResponse:(NSURLResponse *)response completionHandler:(void (^)(NSURLSessionResponseDisposition))handler {
+    (void)session;(void)task;
+    NSString *mime=response.MIMEType.lowercaseString;
+    if(!self.completion||![response isKindOfClass:NSHTTPURLResponse.class]||!TDHTTPS(response.URL.absoluteString)||
+       ((NSHTTPURLResponse *)response).statusCode!=200||[mime isEqual:@"text/html"]||[mime isEqual:@"application/xhtml+xml"]){
+        handler(NSURLSessionResponseCancel);[self finish:nil name:nil reason:@"response"];return;
+    }
+    if(response.expectedContentLength>(int64_t)self.limit){handler(NSURLSessionResponseCancel);[self finish:nil name:nil reason:@"size"];return;}
+    handler(NSURLSessionResponseAllow);
+}
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveData:(NSData *)data {
+    (void)session;(void)task;if(!self.completion)return;
+    if(self.bytes.length>self.limit||data.length>self.limit-self.bytes.length){[self finish:nil name:nil reason:@"size"];return;}
+    [self.bytes appendData:data];
+}
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
+    (void)session;if(!self.completion)return;
+    NSData *data=(!error&&self.bytes.length)?[self.bytes copy]:nil;
+    [self finish:data name:task.response.suggestedFilename reason:data?nil:@"network"];
+}
+@end
+
 static const NSUInteger TDMaxTabs=8;
 // Recipes are data, never arbitrary executable JavaScript.
 static BOOL TDValidRecipe(id steps) {
@@ -237,6 +298,14 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,strong) UIDocumentPickerViewController *importPicker;
 @property(nonatomic,copy) NSString *importKind;
 @property(nonatomic,copy) NSString *importOrigin;
+@property(nonatomic,strong) TDPackageDownload *packageDownload;
+@property(nonatomic,weak) UIAlertController *packageProgress;
+- (void)showURLImport:(NSString *)kind;
+- (void)beginURLImport:(NSURL *)url kind:(NSString *)kind tab:(WKWebView *)tab epoch:(NSUInteger)epoch origin:(NSString *)origin;
+- (void)cancelURLImport;
+- (BOOL)canImportPackage:(NSString *)kind;
+- (void)saveImportedScript:(NSData *)data name:(NSString *)name origin:(NSString *)origin;
+- (void)importExtensionData:(NSData *)archive origin:(NSString *)origin;
 @property(nonatomic,copy) NSString *accountScope;
 @property(nonatomic,strong) NSURL *libraryURL;
 @property(nonatomic,strong) NSMutableArray<NSDictionary *> *recipeLibrary;
@@ -519,6 +588,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 - (void)hideRegion {
     if(self.closed)return;
     if(self.regionVisible){
+        [self cancelURLImport];
         [self cancelSavedHomePreload];
         [self pauseTabSync];
         [self hideAddressSuggestions];
@@ -730,6 +800,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     if(!tab||![self.tabs containsObject:tab])return;
     [self hideTabOverview];
     if(tab==self.web)return;
+    [self cancelURLImport];
     // Promoting an in-flight preload reuses the same request and document.
     NSURL *promotedURL=nil;
     if(tab==self.preloadingTab){promotedURL=self.preloadingURL;self.preloadingTab=nil;self.preloadingURL=nil;}
@@ -1346,6 +1417,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 }
 - (void)clearWebsiteData:(BOOL)all from:(TDBrowserList *)list {
     if(self.closed||self.foregroundInactive||self.clearingBrowserData)return;
+    [self cancelURLImport];
     [self cancelSavedHomePreload];
     [self.tabSync reset];[self pauseTabSync];
     self.clearingBrowserData=YES;list.tableView.userInteractionEnabled=NO;
@@ -1578,8 +1650,11 @@ static NSDictionary *TDMetadata(NSString *source) {
     list.title=[self label:@"Quản lý tiện ích" en:@"Extension manager"];
     list.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:list action:@selector(done)];
     NSMutableArray *rows=[NSMutableArray array];NSMutableArray *entries=[NSMutableArray array];
-    [rows addObject:@{@"title":[self label:@"Nhập Userscript (.js / .user.js)" en:@"Import userscript (.js / .user.js)"],@"disabled":@(!self.libraryURL||self.scriptLibrary.count>=12||self.scriptInFlight||self.running||self.paused||!TDOrigin(self.web.URL).length)}];
-    [rows addObject:@{@"title":[self label:@"Nhập Extension (ZIP / CRX / thư mục)" en:@"Import extension (ZIP / CRX / folder)"],@"disabled":@(!self.libraryURL||!self.extensionController||self.extensionLoading||self.extensionLibrary.count>=12||self.scriptInFlight||self.running||self.paused||!TDOrigin(self.web.URL).length)}];
+    BOOL scriptOK=[self canImportPackage:@"script"],extensionOK=[self canImportPackage:@"extension"];
+    [rows addObject:@{@"title":[self label:@"Nhập Userscript từ file" en:@"Import userscript from file"],@"detail":@".js / .user.js",@"disabled":@(!scriptOK)}];
+    [rows addObject:@{@"title":[self label:@"Nhập Userscript từ URL" en:@"Import userscript from URL"],@"detail":@"HTTPS · 256 KB",@"disabled":@(!scriptOK)}];
+    [rows addObject:@{@"title":[self label:@"Nhập Extension từ file" en:@"Import extension from file"],@"detail":@"ZIP / CRX / folder",@"disabled":@(!extensionOK)}];
+    [rows addObject:@{@"title":[self label:@"Nhập Extension từ URL" en:@"Import extension from URL"],@"detail":@"HTTPS · ZIP / CRX · 8 MB",@"disabled":@(!extensionOK)}];
     [rows addObject:@{@"title":[self label:@"Dừng JavaScript đang chạy" en:@"Stop running JavaScript"],@"detail":[self label:@"Tải lại tab để dừng ngữ cảnh script." en:@"Reload the tab to end the script context."],@"destructive":@YES,@"disabled":@(!self.scriptInFlight)}];
     for(NSDictionary *record in self.scriptLibrary){
         BOOL enabled=[record[@"enabled"] boolValue],automatic=[record[@"automatic"] boolValue];
@@ -1597,15 +1672,17 @@ static NSDictionary *TDMetadata(NSString *source) {
     list.onClose=^{[weakList.navigationController dismissViewControllerAnimated:YES completion:nil];};
     list.onSelect=^(NSUInteger index){
         TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;if(!o||!page||o.closed||o.foregroundInactive)return;
-        if(index<2&&(o.scriptInFlight||o.running||o.paused))return;
-        if(index>=3&&index-3>=entries.count)return;
+        if(index<4&&![o canImportPackage:index<2?@"script":@"extension"])return;
+        if(index>=5&&index-5>=entries.count)return;
         [page.navigationController dismissViewControllerAnimated:YES completion:^{
             if(o.closed||o.foregroundInactive||!o.regionVisible)return;
             if(index==0)[o pickImport:@"script"];
-            else if(index==1)[o pickImport:@"extension"];
-            else if(index==2)[o stopScriptExecution];
+            else if(index==1)[o showURLImport:@"script"];
+            else if(index==2)[o pickImport:@"extension"];
+            else if(index==3)[o showURLImport:@"extension"];
+            else if(index==4)[o stopScriptExecution];
             else{
-                NSDictionary *entry=entries[index-3],*record=entry[@"record"];
+                NSDictionary *entry=entries[index-5],*record=entry[@"record"];
                 if([entry[@"kind"] isEqual:@"script"])[o showScriptRecord:record];
                 else [o showExtensionRecord:record];
             }
@@ -1815,8 +1892,68 @@ static NSDictionary *TDMetadata(NSString *source) {
     [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Đóng" en:@"Close"] style:UIAlertActionStyleCancel handler:nil]];
     [self showSubmenu:menu];
 }
+- (BOOL)canImportPackage:(NSString *)kind {
+    if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.importPicker||self.packageDownload||
+       self.running||self.paused||self.scriptInFlight||self.extensionLoading||!self.libraryURL||!TDOrigin(self.web.URL).length)return NO;
+    if([kind isEqual:@"script"])return self.scriptLibrary.count<12;
+    return [kind isEqual:@"extension"]&&self.extensionController&&self.extensionLibrary.count<12;
+}
+- (void)showURLImport:(NSString *)kind {
+    if(![self canImportPackage:kind]||[self activeBrowserModal])return;
+    BOOL script=[kind isEqual:@"script"];WKWebView *tab=self.web;NSUInteger epoch=self.documentEpoch;NSString *origin=TDOrigin(tab.URL);
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:script?[self label:@"Nhập Userscript từ URL" en:@"Import userscript from URL"]:[self label:@"Nhập Extension từ URL" en:@"Import extension from URL"]
+        message:[NSString stringWithFormat:@"%@\n%@",[self label:@"Dán liên kết HTTPS tải file trực tiếp. Tiện ích được lưu ở trạng thái tắt." en:@"Paste a direct HTTPS download URL. Imported code stays disabled."],origin] preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *field){
+        field.placeholder=script?@"https://example.com/script.user.js":@"https://example.com/extension.zip";
+        field.keyboardType=UIKeyboardTypeURL;field.autocorrectionType=UITextAutocorrectionTypeNo;field.autocapitalizationType=UITextAutocapitalizationTypeNone;field.clearButtonMode=UITextFieldViewModeWhileEditing;
+    }];
+    __weak typeof(self) weakSelf=self;__weak UIAlertController *weakAlert=alert;
+    [alert addAction:[UIAlertAction actionWithTitle:[self label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:[self label:@"Tải và nhập" en:@"Download and import"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        (void)a;TDPrivateBrowser *o=weakSelf;
+        NSString *raw=[weakAlert.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        NSURL *url=raw.length<=4096?TDHTTPS(raw):nil;
+        if(!url||url.fragment.length){[o notice:[o label:@"URL HTTPS không hợp lệ." en:@"Invalid HTTPS URL."]];return;}
+        [o afterSheet:^{[weakSelf beginURLImport:url kind:kind tab:tab epoch:epoch origin:origin];}];
+    }]];
+    [self presentBrowserModal:alert];
+}
+- (void)beginURLImport:(NSURL *)url kind:(NSString *)kind tab:(WKWebView *)tab epoch:(NSUInteger)epoch origin:(NSString *)origin {
+    if(![self canImportPackage:kind]||[self activeBrowserModal]||self.web!=tab||self.documentEpoch!=epoch||![origin isEqual:TDOrigin(tab.URL)])return;
+    [self pauseTabSync];[self cancelSavedHomePreload];
+    TDPackageDownload *download=[TDPackageDownload new];self.packageDownload=download;
+    UIAlertController *progress=[UIAlertController alertControllerWithTitle:[self label:@"Đang tải tiện ích…" en:@"Downloading package…"]
+        message:url.host preferredStyle:UIAlertControllerStyleAlert];
+    __weak typeof(self) weakSelf=self;__weak TDPackageDownload *weakDownload=download;
+    [progress addAction:[UIAlertAction actionWithTitle:[self label:@"Hủy tải" en:@"Cancel download"] style:UIAlertActionStyleCancel handler:^(UIAlertAction *a){
+        (void)a;[weakSelf cancelURLImport];[weakSelf notice:[weakSelf label:@"Đã hủy tải" en:@"Download canceled"]];
+    }]];
+    self.packageProgress=progress;[self presentBrowserModal:progress];
+    if(self.browserModal!=progress){[self cancelURLImport];return;}
+    BOOL script=[kind isEqual:@"script"];
+    [download start:url limit:script?262144:8*1024*1024 completion:^(NSData *data,NSString *name,NSString *reason){
+        TDPrivateBrowser *o=weakSelf;if(!o||!weakDownload||o.packageDownload!=weakDownload)return;
+        UIAlertController *modal=o.packageProgress;o.packageProgress=nil;o.packageDownload=nil;
+        void (^finish)(void)=^{
+            TDPrivateBrowser *owner=weakSelf;
+            if(!owner||![owner canImportPackage:kind]||owner.web!=tab||owner.documentEpoch!=epoch||![origin isEqual:TDOrigin(tab.URL)])return;
+            if(!data){
+                NSString *message=[reason isEqual:@"size"]?[owner label:@"File vượt dung lượng cho phép." en:@"Package exceeds size limit."]:[owner label:@"Không tải được file trực tiếp. Kiểm tra URL hoặc kết nối." en:@"Direct file download failed. Check URL or connection."];
+                [owner notice:message];return;
+            }
+            if(script)[owner saveImportedScript:data name:name.length?name:url.lastPathComponent origin:origin];
+            else [owner importExtensionData:data origin:origin];
+        };
+        if(modal.presentingViewController||modal.isBeingPresented)[modal dismissViewControllerAnimated:YES completion:finish];else finish();
+    }];
+}
+- (void)cancelURLImport {
+    [self.packageDownload cancel];self.packageDownload=nil;
+    UIAlertController *modal=self.packageProgress;self.packageProgress=nil;
+    if(modal.presentingViewController&&!modal.isBeingDismissed)[modal dismissViewControllerAnimated:NO completion:nil];
+}
 - (void)pickImport:(NSString *)kind {
-    if(self.closed||self.importPicker||self.running||self.paused||!TDOrigin(self.web.URL).length)return;
+    if(![self canImportPackage:kind]||[self activeBrowserModal])return;
     self.importKind=kind;self.importOrigin=TDOrigin(self.web.URL);
     UTType *crx=[UTType typeWithFilenameExtension:@"crx"]?:UTTypeData;
     NSArray *types=[kind isEqualToString:@"script"]?@[UTTypeJavaScript,UTTypePlainText]:@[UTTypeFolder,UTTypeZIP,crx];
@@ -1846,15 +1983,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     BOOL scoped=[url startAccessingSecurityScopedResource];
     if([kind isEqualToString:@"script"]){
         NSData *data=[url.pathExtension.lowercaseString isEqualToString:@"js"]?TDReadSmallFile(url,262144):nil;
-        NSString *source=data?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:nil;
-        if(source.length&&self.scriptLibrary.count<12){
-            NSDictionary *metadata=TDMetadata(source);NSString *name=metadata[@"name"]?:url.lastPathComponent;
-            if(!name.length)name=url.lastPathComponent;if(name.length>80)name=[name substringToIndex:80];
-            NSDictionary *record=@{@"id":NSUUID.UUID.UUIDString,@"name":name,@"source":source,@"origin":origin,@"enabled":@NO};
-            [self.scriptLibrary addObject:record];
-            if(![self saveLibrary]){[self.scriptLibrary removeLastObject];[self notice:[self label:@"Không lưu được script" en:@"Could not save script"]];}
-            else [self notice:[self label:@"Đã lưu script. Bật và xác nhận trước khi chạy." en:@"Script saved. Enable and confirm before running."]];
-        }else [self notice:[self label:@"File JS không hợp lệ hoặc thư viện đầy (256 KB, 12 script)." en:@"Invalid JS or library full (256 KB, 12 scripts)."]];
+        [self saveImportedScript:data name:url.lastPathComponent origin:origin];
     }else if([kind isEqualToString:@"extension"]){
         NSNumber *dir=nil;
         [url getResourceValue:&dir forKey:NSURLIsDirectoryKey error:NULL];
@@ -1862,6 +1991,21 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
         else [self importExtensionArchive:url origin:origin];
     }
     if(scoped)[url stopAccessingSecurityScopedResource];
+}
+- (void)saveImportedScript:(NSData *)data name:(NSString *)name origin:(NSString *)origin {
+    NSString *source=data.length<=262144&&data.length?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:nil;
+    NSString *trim=[source stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    // Reject HTML landing/error pages even if the server supplies a misleading MIME type.
+    if(!trim.length||[trim hasPrefix:@"<"]||[source rangeOfString:[NSString stringWithFormat:@"%C",(unichar)0]].location!=NSNotFound||
+       self.scriptLibrary.count>=12||![origin isEqual:TDOrigin(self.web.URL)]){
+        [self notice:[self label:@"File JS không hợp lệ hoặc thư viện đầy (256 KB, 12 script)." en:@"Invalid JS or library full (256 KB, 12 scripts)."]];return;
+    }
+    NSDictionary *metadata=TDMetadata(source);NSString *title=metadata[@"name"]?:name;
+    if(!title.length)title=@"Userscript";if(title.length>80)title=[title substringToIndex:80];
+    NSDictionary *record=@{@"id":NSUUID.UUID.UUIDString,@"name":title,@"source":source,@"origin":origin,@"enabled":@NO};
+    [self.scriptLibrary addObject:record];
+    if(![self saveLibrary]){[self.scriptLibrary removeLastObject];[self notice:[self label:@"Không lưu được script" en:@"Could not save script"]];}
+    else [self notice:[self label:@"Đã lưu script. Bật và xác nhận trước khi chạy." en:@"Script saved. Enable and confirm before running."]];
 }
 - (BOOL)scriptSupportsAutomaticRun:(NSDictionary *)record {
     NSDictionary *meta=TDMetadata(record[@"source"]);
@@ -2013,8 +2157,10 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(![@[@"zip",@"crx"] containsObject:suffix]){
         [self notice:[self label:@"Chọn file ZIP hoặc CRX." en:@"Choose a ZIP or CRX file."]];return;
     }
-    NSData *archive=TDReadSmallFile(url,8*1024*1024);
-    NSDictionary *files=archive?TDUnpackBrowserArchive(archive):nil;
+    [self importExtensionData:TDReadSmallFile(url,8*1024*1024) origin:origin];
+}
+- (void)importExtensionData:(NSData *)archive origin:(NSString *)origin {
+    NSDictionary *files=archive.length&&archive.length<=8*1024*1024?TDUnpackBrowserArchive(archive):nil;
     if(!files){
         [self notice:[self label:@"Gói lỗi hoặc vượt giới hạn (8 MB)." en:@"Invalid or oversized package (8 MB)."]];return;
     }
@@ -2187,6 +2333,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(self.closed)return;
     [self saveTabSession];
     self.foregroundInactive=YES;
+    [self cancelURLImport];
     [self cancelSavedHomePreload];
     [self pauseTabSync];
     [self.pausedRecipes removeAllObjects];
@@ -2229,6 +2376,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     [self saveTabSession];
     [self.address resignFirstResponder];[self hideAddressSuggestions];
     [self cancelSavedHomePreload];
+    [self cancelURLImport];
     [self pauseTabSync];[self.tabSync reset];
     self.closed=YES;self.autoScriptQueue=nil;[self cancelPageDialog];self.scriptInFlight=NO;self.scriptRunToken++;[self stopRecipe];
     self.toolsPopup=nil;self.importPicker.delegate=nil;self.importPicker=nil;
@@ -2541,7 +2689,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 }
 - (void)webView:(WKWebView *)web didStartProvisionalNavigation:(WKNavigation *)nav {
     [self.tabPreviews removeObjectForKey:web];
-    if(web==self.web){self.documentEpoch++;self.autoScriptQueue=nil;[self.tabSync invalidateControlCapture];}
+    if(web==self.web){[self cancelURLImport];self.documentEpoch++;self.autoScriptQueue=nil;[self.tabSync invalidateControlCapture];}
     // A replaced document cannot own a live script result. Invalidate only that tab.
     if(web==self.executingScriptWeb){self.scriptRunToken++;self.scriptInFlight=NO;self.executingScriptWeb=nil;self.autoScriptQueue=nil;}
     [self.pausedRecipes removeObjectForKey:web];
