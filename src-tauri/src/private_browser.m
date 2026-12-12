@@ -269,6 +269,34 @@ static UIViewController *TDPresenter(void) {
 @end
 
 
+// Data-only menu actions; no private UIKit action handler access.
+@interface TDMenuAction : NSObject
+@property(nonatomic,copy) NSString *title;
+@property(nonatomic,copy) NSString *icon;
+@property(nonatomic,assign) UIAlertActionStyle style;
+@property(nonatomic,assign) BOOL enabled;
+@property(nonatomic,copy) void (^handler)(TDMenuAction *);
++ (instancetype)actionWithTitle:(NSString *)title icon:(NSString *)icon style:(UIAlertActionStyle)style handler:(void (^)(TDMenuAction *))handler;
+@end
+@implementation TDMenuAction
++ (instancetype)actionWithTitle:(NSString *)title icon:(NSString *)icon style:(UIAlertActionStyle)style handler:(void (^)(TDMenuAction *))handler {
+    TDMenuAction *action=[self new];action.title=title;action.icon=icon;action.style=style;action.enabled=YES;action.handler=handler;return action;
+}
+@end
+@interface TDMenu : NSObject
+@property(nonatomic,copy) NSString *title;
+@property(nonatomic,copy) NSString *message;
+@property(nonatomic,strong) NSMutableArray<TDMenuAction *> *actions;
++ (instancetype)menuWithTitle:(NSString *)title message:(NSString *)message;
+- (void)addAction:(TDMenuAction *)action;
+@end
+@implementation TDMenu
++ (instancetype)menuWithTitle:(NSString *)title message:(NSString *)message {
+    TDMenu *menu=[self new];menu.title=title;menu.message=message;menu.actions=[NSMutableArray array];return menu;
+}
+- (void)addAction:(TDMenuAction *)action {[self.actions addObject:action];}
+@end
+
 // Local, deterministic diagnostics. Never execute imported user code or use account storage.
 @interface TDPackageSelfTest : TDBrowserList <WKNavigationDelegate>
 @property(nonatomic,assign) BOOL vi;
@@ -2307,11 +2335,54 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     if(presenter==self.embeddedHost)[self presentBrowserModal:alert];
     else [presenter presentViewController:alert animated:YES completion:nil];
 }
-- (void)showSubmenu:(UIAlertController *)menu {
-    if(self.closed||[self activeBrowserModal])return;
-    UIPopoverPresentationController *popover=menu.popoverPresentationController;
-    if(popover){popover.sourceView=self.toolsButton;popover.sourceRect=self.toolsButton.bounds;}
-    [self presentBrowserModal:menu];
+- (void)showSubmenu:(TDMenu *)menu {
+    if(self.closed||self.foregroundInactive||!self.regionVisible||self.clearingBrowserData||[self activeBrowserModal])return;
+    TDBrowserList *list=[[TDBrowserList alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    list.title=menu.title;list.view.tintColor=self.view.tintColor;
+    list.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:list action:@selector(done)];
+    NSMutableArray *rows=[NSMutableArray array],*titles=[NSMutableArray array],*lengths=[NSMutableArray array];
+    if(menu.message.length){
+        [titles addObject:[self label:@"Thông tin" en:@"Information"]];[lengths addObject:@1];
+        [rows addObject:@{@"title":menu.title,@"detail":menu.message,@"icon":@"info.circle",@"packageRow":@YES,@"disabled":@YES}];
+    }
+    for(NSNumber *group in @[@NO,@YES]){
+        BOOL destructive=group.boolValue;NSUInteger before=rows.count;
+        for(TDMenuAction *action in menu.actions){
+            if(action.style==UIAlertActionStyleCancel||(action.style==UIAlertActionStyleDestructive)!=destructive)continue;
+            [rows addObject:@{@"title":action.title,@"icon":action.icon?:@"circle",@"packageRow":@YES,@"destructive":@(destructive),@"iconColor":destructive?UIColor.systemRedColor:self.view.tintColor,@"disabled":@(!action.enabled),@"menuAction":action}];
+        }
+        if(rows.count>before){[titles addObject:destructive?[self label:@"Dữ liệu và gỡ bỏ" en:@"Data and removal"]:[self label:@"Thao tác" en:@"Actions"]];[lengths addObject:@(rows.count-before)];}
+    }
+    list.rows=rows;list.sectionTitles=titles;list.sectionLengths=lengths;
+    __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakList=list;__weak WKWebView *tab=self.web;
+    NSUInteger epoch=self.documentEpoch;
+    list.onClose=^{[weakList.navigationController dismissViewControllerAnimated:YES completion:nil];};
+    list.onSelect=^(NSUInteger index){
+        TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;
+        if(!o||!page||o.closed||o.foregroundInactive||o.web!=tab||o.documentEpoch!=epoch||index>=page.rows.count)return;
+        TDMenuAction *action=page.rows[index][@"menuAction"];
+        if(!action||!action.enabled||!action.handler)return;
+        [page.navigationController dismissViewControllerAnimated:YES completion:^{
+            TDPrivateBrowser *owner=weakSelf;
+            if(!owner||owner.closed||owner.foregroundInactive||!owner.regionVisible||owner.clearingBrowserData||owner.web!=tab||owner.documentEpoch!=epoch||[owner activeBrowserModal])return;
+            if(action.style!=UIAlertActionStyleDestructive){action.handler(action);return;}
+            UIAlertController *confirm=[UIAlertController alertControllerWithTitle:action.title message:[owner label:@"Bạn có chắc muốn thực hiện thao tác này?" en:@"Are you sure you want to continue?"] preferredStyle:UIAlertControllerStyleAlert];
+            [confirm addAction:[UIAlertAction actionWithTitle:[owner label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
+            [confirm addAction:[UIAlertAction actionWithTitle:[owner label:@"Xác nhận" en:@"Confirm"] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *unused){
+                (void)unused;TDPrivateBrowser *current=weakSelf;
+                if(current&&!current.closed&&current.regionVisible&&!current.foregroundInactive&&!current.clearingBrowserData&&current.web==tab&&current.documentEpoch==epoch)action.handler(action);
+            }]];
+            [owner presentBrowserModal:confirm];
+        }];
+    };
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
+    nav.modalPresentationStyle=UIModalPresentationPageSheet;
+    if(@available(iOS 15.0,*)){
+        UISheetPresentationController *sheet=nav.sheetPresentationController;
+        sheet.detents=@[UISheetPresentationControllerDetent.mediumDetent,UISheetPresentationControllerDetent.largeDetent];
+        sheet.prefersGrabberVisible=YES;sheet.prefersScrollingExpandsWhenScrolledToEdge=YES;
+    }
+    [self presentBrowserModal:nav];
 }
 - (void)afterSheet:(void(^)(void))action {
     __weak typeof(self) weakSelf=self;
@@ -2608,12 +2679,12 @@ static NSDictionary *TDMetadata(NSString *source) {
 - (void)showImportedFiles:(NSDictionary *)record {
     if(self.closed||self.extensionLoading||![self.extensionLibrary containsObject:record])return;
     NSDictionary *styles=record[@"styles"];
-    UIAlertController *menu=[UIAlertController alertControllerWithTitle:[self label:@"File đã nhập" en:@"Imported files"] message:record[@"name"] preferredStyle:UIAlertControllerStyleActionSheet];
+    TDMenu *menu=[TDMenu menuWithTitle:[self label:@"File đã nhập" en:@"Imported files"] message:record[@"name"]];
     __weak typeof(self) weakSelf=self;
     for(NSString *file in [[styles allKeys] sortedArrayUsingSelector:@selector(compare:)]){
-        [menu addAction:[UIAlertAction actionWithTitle:file style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){(void)a;[weakSelf afterSheet:^{[weakSelf editImportedRecord:record file:file];}];}]];
+        [menu addAction:[TDMenuAction actionWithTitle:file icon:@"doc.text" style:UIAlertActionStyleDefault handler:^(TDMenuAction *a){(void)a;[weakSelf afterSheet:^{[weakSelf editImportedRecord:record file:file];}];}]];
     }
-    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Đóng" en:@"Close"] style:UIAlertActionStyleCancel handler:nil]];
+    [menu addAction:[TDMenuAction actionWithTitle:[self label:@"Đóng" en:@"Close"] icon:@"xmark" style:UIAlertActionStyleCancel handler:nil]];
     [self showSubmenu:menu];
 }
 - (void)editImportedRecord:(NSDictionary *)record file:(NSString *)file {
@@ -2659,20 +2730,20 @@ static NSDictionary *TDMetadata(NSString *source) {
     [self presentBrowserModal:nav];
 }
 - (void)showScriptTools {
-    UIAlertController *menu=[UIAlertController alertControllerWithTitle:@"Userscript"
-        message:[NSString stringWithFormat:@"%@ %lu/12",[self label:@"Thư viện" en:@"Library"],(unsigned long)self.scriptLibrary.count] preferredStyle:UIAlertControllerStyleActionSheet];
+    TDMenu *menu=[TDMenu menuWithTitle:@"Userscript"
+        message:[NSString stringWithFormat:@"%@ %lu/12",[self label:@"Thư viện" en:@"Library"],(unsigned long)self.scriptLibrary.count]];
     __weak typeof(self) weakSelf=self;
-    UIAlertAction *import=[UIAlertAction actionWithTitle:[self label:@"Nhập file .js / .user.js" en:@"Import .js / .user.js"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+    TDMenuAction *import=[TDMenuAction actionWithTitle:[self label:@"Nhập file .js / .user.js" en:@"Import .js / .user.js"] icon:@"doc.badge.plus" style:UIAlertActionStyleDefault handler:^(TDMenuAction *a){
         [weakSelf afterSheet:^{[weakSelf pickImport:@"script"];}];
     }];
     import.enabled=self.libraryURL!=nil&&self.scriptLibrary.count<12;[menu addAction:import];
     for(NSDictionary *record in self.scriptLibrary){
         NSString *title=[NSString stringWithFormat:@"%@ %@",[record[@"enabled"] boolValue]?@"●":@"○",record[@"name"]];
-        [menu addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        [menu addAction:[TDMenuAction actionWithTitle:title icon:@"puzzlepiece.extension" style:UIAlertActionStyleDefault handler:^(TDMenuAction *a){
             [weakSelf afterSheet:^{[weakSelf showScriptRecord:record];}];
         }]];
     }
-    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Đóng" en:@"Close"] style:UIAlertActionStyleCancel handler:nil]];
+    [menu addAction:[TDMenuAction actionWithTitle:[self label:@"Đóng" en:@"Close"] icon:@"xmark" style:UIAlertActionStyleCancel handler:nil]];
     [self showSubmenu:menu];
 }
 - (void)setScriptEnabled:(BOOL)enabled record:(NSDictionary *)record {
@@ -2749,19 +2820,19 @@ static NSDictionary *TDMetadata(NSString *source) {
     }
     NSDictionary *metadata=TDMetadata(record[@"source"]);
     NSString *detail=[NSString stringWithFormat:@"%@ · %@\n%@",
-        metadata[@"version"]?:@"—",record[@"origin"],[record[@"automatic"] boolValue]?[self label:@"Tự chạy sau khi tải trang." en:@"Automatic run after page load."]:[self label:@"Chạy thủ công, không tự cấp quyền từ metadata." en:@"Manual execution; metadata does not grant access."]];
-    UIAlertController *menu=[UIAlertController alertControllerWithTitle:record[@"name"] message:detail preferredStyle:UIAlertControllerStyleActionSheet];
+        metadata[@"version"]?:@"—",record[@"origin"],![record[@"enabled"] boolValue]?[self label:@"Đã tắt" en:@"Disabled"]:[record[@"automatic"] boolValue]?[self label:@"Tự chạy sau khi tải trang." en:@"Automatic run after page load."]:[self label:@"Chạy thủ công, không tự cấp quyền từ metadata." en:@"Manual execution; metadata does not grant access."]];
+    TDMenu *menu=[TDMenu menuWithTitle:record[@"name"] message:detail];
     __weak typeof(self) weakSelf=self;
     BOOL enabled=[record[@"enabled"] boolValue];
-    UIAlertAction *run=[UIAlertAction actionWithTitle:[self label:@"Chạy một lần" en:@"Run once"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+    TDMenuAction *run=[TDMenuAction actionWithTitle:[self label:@"Chạy một lần" en:@"Run once"] icon:@"play.circle" style:UIAlertActionStyleDefault handler:^(TDMenuAction *a){
         [weakSelf afterSheet:^{
             TDPrivateBrowser *o=weakSelf;
             if(![o.scriptLibrary containsObject:record]||![record[@"enabled"] boolValue])return;
             o.scriptID=record[@"id"];o.scriptSource=record[@"source"];o.scriptName=record[@"name"];o.scriptOrigin=record[@"origin"];[o confirmScript];
         }];
     }];
-    run.enabled=enabled&&!self.scriptInFlight&&[record[@"origin"] isEqualToString:TDOrigin(self.web.URL)]&&!self.web.loading;[menu addAction:run];
-    UIAlertAction *toggle=[UIAlertAction actionWithTitle:enabled?[self label:@"Tắt" en:@"Disable"]:[self label:@"Bật" en:@"Enable"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+    run.enabled=enabled&&!self.scriptInFlight&&[record[@"origin"] isEqualToString:TDOrigin(self.web.URL)]&&!self.web.loading;if(run.enabled)[menu addAction:run];
+    TDMenuAction *toggle=[TDMenuAction actionWithTitle:enabled?[self label:@"Tắt" en:@"Disable"]:[self label:@"Bật" en:@"Enable"] icon:@"power" style:UIAlertActionStyleDefault handler:^(TDMenuAction *a){
         (void)a;TDPrivateBrowser *o=weakSelf;if(!o||o.closed||o.foregroundInactive)return;
         if(enabled){[o setScriptEnabled:NO record:record];return;}
         BOOL autoEligible=[o scriptSupportsAutomaticRun:record];
@@ -2781,7 +2852,7 @@ static NSDictionary *TDMetadata(NSString *source) {
     }];
     toggle.enabled=enabled||[record[@"origin"] isEqualToString:TDOrigin(self.web.URL)];
     [menu addAction:toggle];
-    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Xem mã nguồn" en:@"View source"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+    [menu addAction:[TDMenuAction actionWithTitle:[self label:@"Xem mã nguồn" en:@"View source"] icon:@"chevron.left.forwardslash.chevron.right" style:UIAlertActionStyleDefault handler:^(TDMenuAction *a){
         [weakSelf afterSheet:^{
             TDPrivateBrowser *o=weakSelf;if(!o)return;
             UIViewController *reader=[UIViewController new];reader.view.backgroundColor=UIColor.systemBackgroundColor;
@@ -2794,11 +2865,11 @@ static NSDictionary *TDMetadata(NSString *source) {
             [o presentBrowserModal:reader];
         }];
     }]];
-    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Chỉnh sửa file JavaScript" en:@"Edit JavaScript file"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+    [menu addAction:[TDMenuAction actionWithTitle:[self label:@"Chỉnh sửa file JavaScript" en:@"Edit JavaScript file"] icon:@"pencil" style:UIAlertActionStyleDefault handler:^(TDMenuAction *a){
         (void)a;[weakSelf afterSheet:^{[weakSelf editImportedRecord:record file:nil];}];
     }]];
     NSArray *logs=self.scriptLogs[record[@"id"]];
-    if(logs.count)[menu addAction:[UIAlertAction actionWithTitle:[self label:@"Nhật ký lần chạy" en:@"Last run log"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+    if(logs.count)[menu addAction:[TDMenuAction actionWithTitle:[self label:@"Nhật ký lần chạy" en:@"Last run log"] icon:@"list.bullet.rectangle" style:UIAlertActionStyleDefault handler:^(TDMenuAction *a){
         [weakSelf afterSheet:^{
             TDPrivateBrowser *o=weakSelf;if(!o)return;
             UIAlertController *log=[UIAlertController alertControllerWithTitle:[o label:@"Nhật ký" en:@"Log"] message:[logs componentsJoinedByString:@"\n"] preferredStyle:UIAlertControllerStyleAlert];
@@ -2806,7 +2877,7 @@ static NSDictionary *TDMetadata(NSString *source) {
             [o presentBrowserModal:log];
         }];
     }]];
-    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Xóa dữ liệu script" en:@"Clear script data"] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){
+    [menu addAction:[TDMenuAction actionWithTitle:[self label:@"Xóa dữ liệu script" en:@"Clear script data"] icon:@"trash" style:UIAlertActionStyleDestructive handler:^(TDMenuAction *a){
         TDPrivateBrowser *o=weakSelf;if(!o||o.scriptInFlight)return;
         NSUInteger index=[o.scriptLibrary indexOfObject:record];if(index==NSNotFound)return;
         NSMutableDictionary *updated=[record mutableCopy];[updated removeObjectForKey:@"values"];
@@ -2814,49 +2885,49 @@ static NSDictionary *TDMetadata(NSString *source) {
         if(![o saveLibrary]){o.scriptLibrary[index]=record;[o notice:[o label:@"Không lưu được thay đổi" en:@"Could not save change"]];}
         else [o.scriptLogs removeObjectForKey:record[@"id"]];
     }]];
-    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Gỡ script" en:@"Remove script"] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){
+    [menu addAction:[TDMenuAction actionWithTitle:[self label:@"Gỡ script" en:@"Remove script"] icon:@"trash" style:UIAlertActionStyleDestructive handler:^(TDMenuAction *a){
         TDPrivateBrowser *o=weakSelf;NSUInteger index=[o.scriptLibrary indexOfObject:record];if(!o||index==NSNotFound)return;
         [o.scriptLibrary removeObjectAtIndex:index];
         if(![o saveLibrary]){[o.scriptLibrary insertObject:record atIndex:index];[o notice:[o label:@"Không lưu được thay đổi" en:@"Could not save change"]];}
         [o.scriptLogs removeObjectForKey:record[@"id"]];o.scriptID=nil;o.scriptSource=nil;o.scriptName=nil;o.scriptOrigin=nil;
     }]];
-    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Đóng" en:@"Close"] style:UIAlertActionStyleCancel handler:nil]];
+    [menu addAction:[TDMenuAction actionWithTitle:[self label:@"Đóng" en:@"Close"] icon:@"xmark" style:UIAlertActionStyleCancel handler:nil]];
     [self showSubmenu:menu];
 }
 - (void)showExtensionTools {
-    UIAlertController *menu=[UIAlertController alertControllerWithTitle:[self label:@"Extension bên thứ ba" en:@"Third-party extension"]
-        message:[NSString stringWithFormat:@"%lu/12 · ZIP / CRX / Folder",(unsigned long)self.extensionLibrary.count] preferredStyle:UIAlertControllerStyleActionSheet];
+    TDMenu *menu=[TDMenu menuWithTitle:[self label:@"Extension bên thứ ba" en:@"Third-party extension"]
+        message:[NSString stringWithFormat:@"%lu/12 · ZIP / CRX / Folder",(unsigned long)self.extensionLibrary.count]];
     __weak typeof(self) weakSelf=self;
-    UIAlertAction *install=[UIAlertAction actionWithTitle:[self label:@"Nhập ZIP, CRX hoặc thư mục" en:@"Import ZIP, CRX or folder"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+    TDMenuAction *install=[TDMenuAction actionWithTitle:[self label:@"Nhập ZIP, CRX hoặc thư mục" en:@"Import ZIP, CRX or folder"] icon:@"folder.badge.plus" style:UIAlertActionStyleDefault handler:^(TDMenuAction *a){
         [weakSelf afterSheet:^{[weakSelf pickImport:@"extension"];}];
     }];
     install.enabled=self.libraryURL!=nil&&self.extensionController!=nil&&!self.extensionLoading&&self.extensionLibrary.count<12&&TDOrigin(self.web.URL).length>0;
     [menu addAction:install];
     for(NSDictionary *record in self.extensionLibrary){
         NSString *title=[NSString stringWithFormat:@"%@ %@",[record[@"id"] isEqual:self.activeExtensionID]?@"●":@"○",record[@"name"]];
-        [menu addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        [menu addAction:[TDMenuAction actionWithTitle:title icon:@"puzzlepiece.extension" style:UIAlertActionStyleDefault handler:^(TDMenuAction *a){
             [weakSelf afterSheet:^{[weakSelf showExtensionRecord:record];}];
         }]];
     }
-    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Đóng" en:@"Close"] style:UIAlertActionStyleCancel handler:nil]];
+    [menu addAction:[TDMenuAction actionWithTitle:[self label:@"Đóng" en:@"Close"] icon:@"xmark" style:UIAlertActionStyleCancel handler:nil]];
     [self showSubmenu:menu];
 }
 - (void)showExtensionRecord:(NSDictionary *)record {
     if(![self.extensionLibrary containsObject:record]||self.extensionLoading||self.clearingBrowserData)return;
     BOOL active=[record[@"id"] isEqual:self.activeExtensionID];
-    UIAlertController *menu=[UIAlertController alertControllerWithTitle:record[@"name"] message:record[@"origin"] preferredStyle:UIAlertControllerStyleActionSheet];
+    TDMenu *menu=[TDMenu menuWithTitle:record[@"name"] message:[NSString stringWithFormat:@"%@\n%@",record[@"origin"],active?[self label:@"Đã bật" en:@"Enabled"]:[self label:@"Đã tắt" en:@"Disabled"]]];
     __weak typeof(self) weakSelf=self;
-    UIAlertAction *toggle=[UIAlertAction actionWithTitle:active?[self label:@"Tắt" en:@"Disable"]:[self label:@"Bật" en:@"Enable"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+    TDMenuAction *toggle=[TDMenuAction actionWithTitle:active?[self label:@"Tắt" en:@"Disable"]:[self label:@"Bật" en:@"Enable"] icon:@"power" style:UIAlertActionStyleDefault handler:^(TDMenuAction *a){
         TDPrivateBrowser *o=weakSelf;if(!o)return;
         if(active){BOOL ok=[o removeExtension];[o notice:ok?[o label:@"Đã tắt. Tải lại trang." en:@"Disabled. Reload page."]:[o label:@"Không tắt được; đóng trình duyệt." en:@"Could not disable; close browser."]];}
         else [o afterSheet:^{[o activateExtension:record];}];
     }];
     toggle.enabled=active||(!self.extensionContext&&!self.extensionLoading&&self.extensionController&&[record[@"origin"] isEqualToString:TDOrigin(self.web.URL)]);
     [menu addAction:toggle];
-    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Quản lý / chỉnh sửa file CSS" en:@"Manage / edit CSS files"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+    [menu addAction:[TDMenuAction actionWithTitle:[self label:@"Quản lý / chỉnh sửa file CSS" en:@"Manage / edit CSS files"] icon:@"folder" style:UIAlertActionStyleDefault handler:^(TDMenuAction *a){
         (void)a;[weakSelf afterSheet:^{[weakSelf showImportedFiles:record];}];
     }]];
-    UIAlertAction *remove=[UIAlertAction actionWithTitle:[self label:@"Gỡ extension" en:@"Remove extension"] style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){
+    TDMenuAction *remove=[TDMenuAction actionWithTitle:[self label:@"Gỡ extension" en:@"Remove extension"] icon:@"trash" style:UIAlertActionStyleDestructive handler:^(TDMenuAction *a){
         TDPrivateBrowser *o=weakSelf;if(!o)return;
         if(active&&![o removeExtension])return;
         NSUInteger index=[o.extensionLibrary indexOfObject:record];if(index==NSNotFound)return;
@@ -2864,7 +2935,7 @@ static NSDictionary *TDMetadata(NSString *source) {
         if(![o saveLibrary]){[o.extensionLibrary insertObject:record atIndex:index];[o notice:[o label:@"Không lưu được thay đổi" en:@"Could not save change"]];}
     }];
     remove.enabled=!self.extensionLoading;[menu addAction:remove];
-    [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Đóng" en:@"Close"] style:UIAlertActionStyleCancel handler:nil]];
+    [menu addAction:[TDMenuAction actionWithTitle:[self label:@"Đóng" en:@"Close"] icon:@"xmark" style:UIAlertActionStyleCancel handler:nil]];
     [self showSubmenu:menu];
 }
 - (BOOL)canImportPackage:(NSString *)kind {
