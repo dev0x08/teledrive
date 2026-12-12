@@ -89,6 +89,105 @@ export function createBrowserRuntime(initial, metadata, requested, extensionMani
   const info = Object.freeze({ scriptHandler:"TeleDrive", version:"1.1", script:clone(metadata || {}) });
   if (grants.has("GM_info")) legacy.GM_info = info;
   if (grants.has("GM.info")) GM.info = info;
+  // Compatibility subset: browser fetch, never a privileged native request.
+  // CORS, CSP, HTTPS and the browsing profile's routing remain in force.
+  const pending = new Set(), controllers = new Set();
+  let requestCount = 0, closing = false;
+  const maxBytes = 1024 * 1024;
+  const declaredHosts = new Set((Array.isArray(metadata?.connect) ? metadata.connect : [])
+    .map(v => String(v).trim().toLowerCase()));
+  const startRequest = details => {
+    const controller = new AbortController();
+    let timedOut = false, timer;
+    const callback = (name, value) => {
+      if (!sealed && typeof details?.[name] === "function") details[name](value);
+    };
+    const run = async () => {
+      if (sealed || closing) throw new Error("Execution ended");
+      if (++requestCount > 8) throw new Error("GM request quota exceeded");
+      if (!details || typeof details !== "object" || typeof details.url !== "string" ||
+          details.url.length > 4096 || details.synchronous || details.user || details.password ||
+          details.cookie || details.cookiePartition) throw new Error("Unsupported GM request options");
+      const page = new URL(globalThis.location.href);
+      const url = new URL(details.url, page);
+      if (url.protocol !== "https:" || url.username || url.password || url.hash)
+        throw new Error("GM request requires HTTPS without credentials or fragment");
+      const cross = url.origin !== page.origin;
+      if (cross && (!declaredHosts.has(url.hostname.toLowerCase()) ||
+          url.port || !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*$/i.test(url.hostname) ||
+          /\.(?:local|localhost|internal|test|invalid|onion|home|lan)$/i.test(url.hostname)))
+        throw new Error("GM request host is not permitted by an exact @connect");
+      const method = String(details.method || "GET").toUpperCase();
+      if (!["GET","HEAD","POST"].includes(method)) throw new Error("Unsupported GM request method");
+      const type = details.responseType || "text";
+      if (!["text","json","arraybuffer"].includes(type)) throw new Error("Unsupported GM response type");
+      const headers = new Headers();
+      for (const [key,value] of Object.entries(details.headers || {})) {
+        if (!["accept","content-type","accept-language"].includes(key.toLowerCase()) ||
+            typeof value !== "string" || value.length > 1024) throw new Error("Unsupported GM request header");
+        headers.set(key,value);
+      }
+      let body;
+      if (details.data != null) {
+        if (method !== "POST" || typeof details.data !== "string" ||
+            new TextEncoder().encode(details.data).length > 65536) throw new Error("Unsupported GM request body");
+        body=details.data;
+      }
+      const timeout = Number(details.timeout);
+      timer=setTimeout(()=>{timedOut=true;controller.abort();},Number.isFinite(timeout)&&timeout>0?Math.min(15000,timeout):15000);
+      controllers.add(controller);
+      const response=await fetch(url.href,{method,headers,body,credentials:"omit",mode:cross?"cors":"same-origin",
+        redirect:"error",cache:"no-store",referrerPolicy:"no-referrer",signal:controller.signal});
+      if (Number(response.headers.get("content-length")) > maxBytes) throw new Error("GM response exceeds limit");
+      const chunks=[];let size=0;
+      if(response.body){
+        const reader=response.body.getReader();
+        try {
+          while(true){
+            const {done,value}=await reader.read();if(done)break;
+            size+=value.byteLength;
+            if(size>maxBytes){controller.abort();throw new Error("GM response exceeds limit");}
+            chunks.push(value);
+          }
+        } finally {reader.releaseLock();}
+      }
+      const bytes=new Uint8Array(size);let offset=0;
+      for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+      const responseText=type==="arraybuffer"?"":new TextDecoder().decode(bytes);
+      const value={readyState:4,status:response.status,statusText:response.statusText,
+        finalUrl:response.url||url.href,responseHeaders:[...response.headers.entries()].map(([k,v])=>k+": "+v).join("\r\n"),
+        responseText,response:type==="arraybuffer"?bytes.buffer:type==="json"?JSON.parse(responseText):responseText};
+      return value;
+    };
+    const promise=Promise.resolve().then(run).then(value=>{
+      callback("onload",value);return value;
+    },error=>{
+      const result={readyState:4,status:0,statusText:String(error?.message||"Request failed"),responseText:""};
+      callback(timedOut?"ontimeout":controller.signal.aborted?"onabort":"onerror",result);
+      throw error;
+    }).finally(()=>{if(timer!==undefined)clearTimeout(timer);controllers.delete(controller);});
+    pending.add(promise);
+    promise.then(()=>pending.delete(promise),()=>pending.delete(promise));
+    return {promise,abort:()=>controller.abort()};
+  };
+  if(grants.has("GM_xmlhttpRequest")) legacy.GM_xmlhttpRequest=details=>{
+    const request=startRequest(details);
+    // Legacy callback API does not surface an unhandled rejected Promise.
+    request.promise.catch(()=>{});
+    return Object.freeze({abort:request.abort});
+  };
+  if(grants.has("GM.xmlHttpRequest")) GM.xmlHttpRequest=details=>{
+    const request=startRequest(details);
+    return Object.assign(request.promise,{abort:request.abort});
+  };
+  const drain = async () => {
+    // Let callback-chained requests finish before the native storage snapshot is taken.
+    while(pending.size)await Promise.allSettled([...pending]);
+    closing=true;
+  };
+  const cancelRequests = () => {
+    closing=true;for(const c of controllers)c.abort();
+  };
   let chrome;
   if (extensionManifest) {
     const get = async query => {
@@ -137,6 +236,6 @@ export function createBrowserRuntime(initial, metadata, requested, extensionMani
     chrome=Object.freeze({storage:Object.freeze({local}),runtime:Object.freeze({getManifest:()=>clone(extensionManifest)})});
   }
   return Object.freeze({legacy:Object.freeze(legacy), GM:Object.freeze(GM), chrome,
-    TD, control,
-    finish() { sealed=true; release(); return JSON.stringify({values:data,logs}); }});
+    TD, control, drain, cancelRequests,
+    finish() { sealed=true; cancelRequests(); release(); return JSON.stringify({values:data,logs}); }});
 }
