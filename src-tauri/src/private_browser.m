@@ -110,7 +110,7 @@ static NSURL *TDPackageHTTPS(NSString *raw) {
 
 static NSString *TDUserscriptBody(NSString *source) {
     return [NSString stringWithFormat:@"%@\nconst __td=createBrowserRuntime(initial,meta,grants,isExtension?manifest:null);\n"
-            @"const {GM_getValue,GM_setValue,GM_deleteValue,GM_listValues,GM_log,GM_info,GM_getValues,GM_setValues,GM_deleteValues,GM_addStyle,GM_xmlhttpRequest}=__td.legacy;\n"
+            @"const {GM_getValue,GM_setValue,GM_deleteValue,GM_listValues,GM_log,GM_info,GM_getValues,GM_setValues,GM_deleteValues,GM_addStyle,GM_xmlhttpRequest,GM_addValueChangeListener,GM_removeValueChangeListener}=__td.legacy;\n"
             @"const GM=__td.GM, chrome=__td.chrome, browser=__td.chrome, TD=__td.TD;\n"
             @"if(cooperative)globalThis.__tdExecutionControl={token:runToken,control:__td.control};\n"
             @"try { await (async function(){\n%@\n})(); await __td.drain(); return __td.finish(); } finally { __td.cancelRequests(); if(globalThis.__tdExecutionControl?.token===runToken)delete globalThis.__tdExecutionControl; }",TD_BROWSER_GM_RUNTIME,source];
@@ -2630,7 +2630,8 @@ static NSSet<NSString *> *TDSupportedScriptGrants(void) {
     NSSet *supported=[NSSet setWithArray:@[@"none",@"GM_getValue",@"GM_setValue",@"GM_deleteValue",@"GM_listValues",@"GM_log",@"GM_info",
         @"GM.getValue",@"GM.setValue",@"GM.deleteValue",@"GM.listValues",@"GM.log",@"GM.info",
         @"GM_getValues",@"GM_setValues",@"GM_deleteValues",@"GM_addStyle",
-        @"GM.getValues",@"GM.setValues",@"GM.deleteValues",@"GM.addStyle",@"GM_xmlhttpRequest",@"GM.xmlHttpRequest"]];
+        @"GM.getValues",@"GM.setValues",@"GM.deleteValues",@"GM.addStyle",@"GM_xmlhttpRequest",@"GM.xmlHttpRequest",
+        @"GM_addValueChangeListener",@"GM_removeValueChangeListener",@"GM.addValueChangeListener",@"GM.removeValueChangeListener"]];
     return supported;
 }
 static NSArray<NSString *> *TDUnsupportedScriptGrants(NSDictionary *meta) {
@@ -3024,8 +3025,10 @@ static BOOL TDHasNetworkGrant(NSDictionary *meta) {
     [titles addObject:[self label:@"API yêu cầu" en:@"Requested APIs"]];NSUInteger before=rows.count;
     for(NSString *grant in meta[@"grant"]?:@[]){
         BOOL supported=[TDSupportedScriptGrants() containsObject:grant];
-        BOOL limited=[@[@"GM_xmlhttpRequest",@"GM.xmlHttpRequest"] containsObject:grant];
-        [rows addObject:@{@"title":grant,@"detail":!supported?[self label:@"Chưa hỗ trợ" en:@"Unsupported"]:limited?[self label:@"HTTPS / CORS · thủ công" en:@"HTTPS / CORS · manual"]:[self label:@"Đã hỗ trợ" en:@"Supported"],@"titleColor":supported?(limited?UIColor.systemOrangeColor:UIColor.systemGreenColor):UIColor.systemRedColor,@"icon":supported?@"checkmark.circle":@"xmark.circle",@"packageRow":@YES,@"disabled":@YES}];
+        BOOL networkAPI=[@[@"GM_xmlhttpRequest",@"GM.xmlHttpRequest"] containsObject:grant];
+        BOOL listenerAPI=[@[@"GM_addValueChangeListener",@"GM_removeValueChangeListener",@"GM.addValueChangeListener",@"GM.removeValueChangeListener"] containsObject:grant];
+        BOOL limited=networkAPI||listenerAPI;
+        [rows addObject:@{@"title":grant,@"detail":!supported?[self label:@"Chưa hỗ trợ" en:@"Unsupported"]:networkAPI?[self label:@"HTTPS / CORS · thủ công" en:@"HTTPS / CORS · manual"]:listenerAPI?[self label:@"Trong lần chạy hiện tại" en:@"Current run only"]:[self label:@"Đã hỗ trợ" en:@"Supported"],@"titleColor":supported?(limited?UIColor.systemOrangeColor:UIColor.systemGreenColor):UIColor.systemRedColor,@"icon":supported?@"checkmark.circle":@"xmark.circle",@"packageRow":@YES,@"disabled":@YES}];
     }
     if(rows.count==before)[rows addObject:@{@"title":[self label:@"Không khai báo API" en:@"No declared APIs"],@"packageRow":@YES,@"disabled":@YES}];
     [lengths addObject:@(rows.count-before)];
