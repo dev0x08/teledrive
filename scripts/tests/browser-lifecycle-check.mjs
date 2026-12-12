@@ -569,3 +569,31 @@ test('compatibility report and runtime share grant allowlist and manual mode sur
   assert.ok(setting.includes('[self saveLibrary]')&&setting.includes('[self.autoScriptQueue removeObject:record[@"id"]]'));
   assert.ok(native.includes('GM_addValueChangeListener,GM_removeValueChangeListener}=__td.legacy'));
 });
+
+test('metadata rules narrow approved origin at queue, manual confirmation and execution',()=>{
+  const rules=part('static BOOL TDRecordAllowsURL(NSDictionary *record, NSURL *url) {','static BOOL TDRunRuleSelfTest(void) {');
+  const auto=part('- (BOOL)scriptSupportsAutomaticRun:(NSDictionary *)record {','- (void)queueAutomaticScriptsForWeb:');
+  const queue=part('- (void)queueAutomaticScriptsForWeb:(WKWebView *)web {','- (void)confirmScript {');
+  const run=part('- (void)executeScriptRecord:(NSDictionary *)record web:(WKWebView *)tab epoch:(NSUInteger)epoch automatic:(BOOL)automatic {','- (void)importExtensionData:');
+  assert.ok(rules.includes('![record[@"origin"] isEqual:TDOrigin(url)]'));
+  assert.ok(rules.includes('if(!TDMetadataRulesValid(meta))return NO'));
+  assert.ok(rules.includes('if(!allowed)return NO'));
+  assert.ok(rules.includes('meta[@"exclude-match"]')&&rules.includes('meta[@"exclude"]'));
+  assert.ok(auto.includes('TDMetadataRulesValid(meta)')&&auto.includes('TDHasNetworkGrant(meta)'));
+  assert.ok(queue.includes('TDRecordAllowsURL(record,web.URL)')&&queue.includes('TDRecordAllowsURL(record,self.web.URL)'));
+  assert.ok(native.includes('if(!TDRecordAllowsURL(record,self.web.URL))'));
+  assert.ok(run.includes('if(!TDRecordAllowsURL(record,tab.URL))return'));
+  assert.ok(native.includes('result[@"metadataOverflow"]=@YES'));
+  assert.ok(native.includes('BOOL rulePass=TDRunRuleSelfTest()'));
+});
+test('version checks require user consent and only compare metadata without installing code',()=>{
+  const start=part('- (void)checkScriptVersion:(NSDictionary *)record {','- (void)downloadScriptVersion:');
+  const download=part('- (void)downloadScriptVersion:(NSDictionary *)record url:(NSURL *)url tab:(WKWebView *)tab epoch:(NSUInteger)epoch {','- (void)showScriptCompatibility:');
+  assert.ok(start.includes('UIAlertControllerStyleAlert')&&start.includes('No new code is installed or executed'));
+  assert.ok(download.includes('self.documentEpoch!=epoch')&&download.includes('owner.documentEpoch!=epoch'));
+  assert.ok(download.includes('download start:url limit:262144'));
+  assert.ok(download.includes('local[@"name"] isEqual:remote[@"name"]')&&download.includes('local[@"namespace"]'));
+  assert.ok(download.includes('TDVersionOrder(old,next)'));
+  assert.ok(!/saveLibrary|saveImportedScript|executeScriptRecord|evaluateJavaScript/.test(download));
+  assert.ok(native.includes('TDVersionCheckURL(metadata)'));
+});
