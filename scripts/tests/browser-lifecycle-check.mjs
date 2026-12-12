@@ -524,3 +524,20 @@ test('URL clear button clears the draft only and keeps local recent suggestions'
   assert.ok(clear.includes('[self updateAddressSuggestions]'));
   assert.ok(!/loadRequest|navigateAddress|resignFirstResponder|removeAllObjects|closeBrowser/.test(clear));
 });
+
+test('URL editing expands the same field across the toolbar and restores controls on dismissal',()=>{
+  const layout=part('- (void)setAddressExpanded:(BOOL)expanded {','- (void)cancelAddressEditing {');
+  const cancel=part('- (void)cancelAddressEditing {','- (BOOL)textFieldShouldClear:');
+  const end=part('- (void)textFieldDidEndEditing:(UITextField *)field {','- (void)textFieldDidBeginEditing:');
+  const begin=part('- (void)textFieldDidBeginEditing:(UITextField *)field {','- (BOOL)textFieldShouldReturn:');
+  for(const name of ['homeButton','toolsButton','recipeButton','reloadButton'])assert.ok(layout.includes('self.'+name+'.hidden=expanded'));
+  assert.ok(layout.includes('self.cancelAddressButton.hidden=!expanded'));
+  assert.ok(native.includes('cancelAddress.hidden=YES;self.cancelAddressButton=cancelAddress'));
+  assert.ok(native.includes('@[self.homeButton,addressSurface,self.toolsButton,self.recipeButton,cancelAddress]'));
+  assert.ok(begin.includes('[self setAddressExpanded:YES]'));
+  assert.ok(end.includes('[self setAddressExpanded:NO]'));
+  assert.ok(end.includes('tab.URL.absoluteString?:self.addressBeforeEditing'));
+  assert.ok(cancel.includes('[self.address resignFirstResponder]'));
+  assert.ok(!/loadRequest|navigateAddress|closeBrowser/.test(cancel+layout));
+  assert.ok(native.includes('width.priority=999'));
+});
