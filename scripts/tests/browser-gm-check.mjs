@@ -133,3 +133,22 @@ test("legacy GM request exposes error and abort without granting wildcard hosts"
     await r.drain();assert.equal(error.status,0);assert.match(error.statusText,/@connect/);r.finish();
   }finally{if(oldLocation===undefined)delete globalThis.location;else globalThis.location=oldLocation;}
 });
+
+test("GM value listeners are local, grant-gated, isolated and atomic",async()=>{
+  const r=createBrowserRuntime({x:1},{},["GM_addValueChangeListener","GM_removeValueChangeListener","GM_setValue","GM_setValues","GM_deleteValue","GM.addValueChangeListener","GM.removeValueChangeListener"],null);
+  const events=[];
+  const id=r.legacy.GM_addValueChangeListener("x",(...args)=>events.push(args));
+  r.legacy.GM_setValue("x",2);r.legacy.GM_setValue("x",2);
+  assert.deepEqual(events,[["x",1,2,false]]);
+  assert.throws(()=>r.legacy.GM_setValues({x:3,big:"z".repeat(33000)}),/quota/);
+  assert.equal(events.length,1);
+  r.legacy.GM_setValues({x:4,y:5});
+  assert.deepEqual(events[1],["x",2,4,false]);
+  r.legacy.GM_removeValueChangeListener(id);
+  r.legacy.GM_deleteValue("x");assert.equal(events.length,2);
+  const asyncId=await r.GM.addValueChangeListener("y",()=>{});
+  await r.GM.removeValueChangeListener(asyncId);
+  assert.equal(createBrowserRuntime({}, {}, [],null).legacy.GM_addValueChangeListener,undefined);
+  r.finish();
+  assert.throws(()=>r.legacy.GM_addValueChangeListener("x",()=>{}),/Execution ended/);
+});
