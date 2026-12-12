@@ -92,7 +92,7 @@ export function createBrowserRuntime(initial, metadata, requested, extensionMani
   // Compatibility subset: browser fetch, never a privileged native request.
   // CORS, CSP, HTTPS and the browsing profile's routing remain in force.
   const pending = new Set(), controllers = new Set();
-  let requestCount = 0, closing = false;
+  let requestCount = 0, closing = false, unhandledLegacyFailure = false;
   const maxBytes = 1024 * 1024;
   const declaredHosts = new Set((Array.isArray(metadata?.connect) ? metadata.connect : [])
     .map(v => String(v).trim().toLowerCase()));
@@ -138,7 +138,7 @@ export function createBrowserRuntime(initial, metadata, requested, extensionMani
       controllers.add(controller);
       const response=await fetch(url.href,{method,headers,body,credentials:"omit",mode:cross?"cors":"same-origin",
         redirect:"error",cache:"no-store",referrerPolicy:"no-referrer",signal:controller.signal});
-      if (Number(response.headers.get("content-length")) > maxBytes) throw new Error("GM response exceeds limit");
+      if (Number(response.headers.get("content-length")) > maxBytes) {controller.abort();throw new Error("GM response exceeds limit");}
       const chunks=[];let size=0;
       if(response.body){
         const reader=response.body.getReader();
@@ -163,7 +163,9 @@ export function createBrowserRuntime(initial, metadata, requested, extensionMani
       callback("onload",value);return value;
     },error=>{
       const result={readyState:4,status:0,statusText:String(error?.message||"Request failed"),responseText:""};
-      callback(timedOut?"ontimeout":controller.signal.aborted?"onabort":"onerror",result);
+      const event=timedOut?"ontimeout":controller.signal.aborted?"onabort":"onerror";
+      if(!sealed && typeof details?.[event] !== "function" && details?.__tdLegacy === true) unhandledLegacyFailure=true;
+      callback(event,result);
       throw error;
     }).finally(()=>{if(timer!==undefined)clearTimeout(timer);controllers.delete(controller);});
     pending.add(promise);
@@ -171,7 +173,7 @@ export function createBrowserRuntime(initial, metadata, requested, extensionMani
     return {promise,abort:()=>controller.abort()};
   };
   if(grants.has("GM_xmlhttpRequest")) legacy.GM_xmlhttpRequest=details=>{
-    const request=startRequest(details);
+    const request=startRequest({...details,__tdLegacy:true});
     // Legacy callback API does not surface an unhandled rejected Promise.
     request.promise.catch(()=>{});
     return Object.freeze({abort:request.abort});
@@ -184,6 +186,7 @@ export function createBrowserRuntime(initial, metadata, requested, extensionMani
     // Let callback-chained requests finish before the native storage snapshot is taken.
     while(pending.size)await Promise.allSettled([...pending]);
     closing=true;
+    if(unhandledLegacyFailure)throw new Error("GM request failed without a callback");
   };
   const cancelRequests = () => {
     closing=true;for(const c of controllers)c.abort();
