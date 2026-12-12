@@ -1357,13 +1357,13 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     self.status.text=progress?(self.lastTaskStatus?:[self label:@"Đang chạy" en:@"Running"]):nil;
 }
 - (void)showCyberHomeSearch {
-    if(self.cyberHome&&self.web&&!self.web.loading&&self.regionVisible)[self.address becomeFirstResponder];
+    if(self.cyberHome&&self.web&&!self.web.loading&&self.regionVisible){[self.address becomeFirstResponder];}
 }
 - (void)refreshCyberHome {
     WKWebView *tab=self.web;
     BOOL blank=tab&&!tab.URL&&!tab.loading&&![self.pendingGetURLs objectForKey:tab]&&![self.deferredURLs objectForKey:tab]&&![self.pageFailures objectForKey:tab]&&!self.closed&&!self.clearingBrowserData;
     if(!blank){[self.cyberHome removeFromSuperview];self.cyberHome=nil;return;}
-    if(self.cyberHome)return;
+    if(self.cyberHome){if(!self.tabOverview&&!self.addressSuggestions)[self.webContainer bringSubviewToFront:self.cyberHome];return;}
     TDCyberBackdrop *surface=[TDCyberBackdrop new];surface.translatesAutoresizingMaskIntoConstraints=NO;surface.backgroundColor=TDCyberBase();surface.contentMode=UIViewContentModeRedraw;
     self.cyberHome=surface;[self.webContainer addSubview:surface];
     [NSLayoutConstraint activateConstraints:@[[surface.leadingAnchor constraintEqualToAnchor:self.webContainer.leadingAnchor],[surface.trailingAnchor constraintEqualToAnchor:self.webContainer.trailingAnchor],[surface.topAnchor constraintEqualToAnchor:self.webContainer.topAnchor],[surface.bottomAnchor constraintEqualToAnchor:self.webContainer.bottomAnchor]]];
@@ -1376,17 +1376,20 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     };
     UILabel *mark=label(@"TELEDRIVE  ///",22,TDCyberInk(),UIFontWeightHeavy);
     UILabel *hero=label(@"BROWSER",42,TDCyberInk(),UIFontWeightBlack);hero.font=[UIFontMetrics.defaultMetrics scaledFontForFont:[UIFont systemFontOfSize:42 weight:UIFontWeightBlack]];hero.accessibilityTraits|=UIAccessibilityTraitHeader;
-    [stack addArrangedSubview:mark];[stack addArrangedSubview:hero];
+    UIStackView *branding=[[UIStackView alloc] initWithArrangedSubviews:@[mark,hero]];branding.axis=UILayoutConstraintAxisVertical;branding.spacing=0;
+    UIImageView *globe=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"globe" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:54 weight:UIImageSymbolWeightUltraLight]]];
+    globe.tintColor=TDCyberInk();globe.contentMode=UIViewContentModeScaleAspectFit;globe.isAccessibilityElement=NO;[globe.widthAnchor constraintEqualToConstant:64].active=YES;
+    UIStackView *heroRow=[[UIStackView alloc] initWithArrangedSubviews:@[branding,globe]];heroRow.spacing=8;heroRow.alignment=UIStackViewAlignmentCenter;[stack addArrangedSubview:heroRow];
     [stack addArrangedSubview:label([self label:@"Tìm kiếm và truy cập web" en:@"Search and browse the web"],15,TDCyberMuted(),UIFontWeightMedium)];
     UIButton *(^actionButton)(NSString *,NSString *,SEL)=^UIButton *(NSString *title,NSString *symbol,SEL action){
         UIButton *b=[self button:title action:action];b.backgroundColor=TDCyberPanel();TDCyberOutline(b,8);
         [b setTitleColor:TDCyberInk() forState:UIControlStateNormal];[b setImage:[UIImage systemImageNamed:symbol] forState:UIControlStateNormal];
-        b.titleLabel.numberOfLines=0;b.titleLabel.textAlignment=NSTextAlignmentCenter;b.contentEdgeInsets=UIEdgeInsetsMake(8,8,8,8);return b;
+        b.titleLabel.numberOfLines=0;b.titleLabel.textAlignment=NSTextAlignmentCenter;b.contentEdgeInsets=UIEdgeInsetsMake(8,4,8,4);return b;
     };
     [stack addArrangedSubview:actionButton([self label:@"Tìm kiếm trên web" en:@"Search the web"],@"magnifyingglass",@selector(showCyberHomeSearch))];
     [stack addArrangedSubview:label([self label:@"TRUY CẬP NHANH" en:@"QUICK ACCESS"],13,TDCyberInk(),UIFontWeightBold)];
     UIStackView *actions=[[UIStackView alloc] initWithArrangedSubviews:@[actionButton([self label:@"Trang chủ" en:@"Homepage"],@"house",@selector(goHome)),actionButton([self label:@"Quản lý tab" en:@"Tabs"],@"square.on.square",@selector(showTabOverview)),actionButton([self label:@"Cài đặt" en:@"Settings"],@"gearshape",@selector(showBrowserSettings))]];
-    actions.axis=UILayoutConstraintAxisVertical;actions.spacing=8;[stack addArrangedSubview:actions];
+    actions.axis=UIAccessibilityIsBoldTextEnabled()||UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory)?UILayoutConstraintAxisVertical:UILayoutConstraintAxisHorizontal;actions.distribution=UIStackViewDistributionFillEqually;actions.spacing=6;[stack addArrangedSubview:actions];
     [stack addArrangedSubview:label([self label:@"TRUY CẬP GẦN ĐÂY" en:@"RECENTLY VISITED"],13,TDCyberInk(),UIFontWeightBold)];
     NSArray *recent=self.historyEnabled?[self addressMatches:@""]:@[];
     if(!recent.count)[stack addArrangedSubview:label([self label:@"Chưa có lịch sử truy cập" en:@"No browsing history"],14,TDCyberMuted(),UIFontWeightRegular)];
@@ -1590,6 +1593,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     if(!self.running&&!self.paused){
         self.lastTaskStatus=nil;
     }
+    [self.cyberHome removeFromSuperview];self.cyberHome=nil;
     self.web=tab;
     for(WKWebView *view in self.tabs)view.hidden=view!=tab;
     NSURL *deferred=[self.deferredURLs objectForKey:tab];
@@ -2038,7 +2042,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     self.historyEntries=[NSMutableArray array];self.historyEnabled=YES;self.restoreTabsEnabled=YES;
     self.encryptedDNSMode=0;
     self.searchEngineID=@"google";
-    self.homepageURL=TDHTTPS(@"https://www.google.com/");
+    self.homepageURL=nil; // Default startup is the local Cyber Neon start page.
     NSURL *root=[NSFileManager.defaultManager URLForDirectory:NSApplicationSupportDirectory inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:NULL];
     NSURL *dir=[root URLByAppendingPathComponent:@"TeleDriveBrowserHistory" isDirectory:YES];
     if(!dir||![NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:@{NSFileProtectionKey:NSFileProtectionComplete} error:NULL])return;
@@ -2068,7 +2072,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 }
 - (BOOL)saveBrowserPreferences {
     if(!self.historyURL)return NO;
-    NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"encryptedDNS":@(self.encryptedDNSMode),@"enabled":@(self.historyEnabled),@"restore":@(self.restoreTabsEnabled),@"searchEngine":TDSearchEngine(self.searchEngineID)[@"id"],@"homepage":self.homepageURL.absoluteString?:@"",@"entries":self.historyEntries} options:0 error:NULL];
+    NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"encryptedDNS":@(self.encryptedDNSMode),@"enabled":@(self.historyEnabled),@"restore":@(self.restoreTabsEnabled),@"searchEngine":TDSearchEngine(self.searchEngineID)[@"id"],@"homepage":(self.homepageURL.absoluteString?:@""),@"entries":self.historyEntries} options:0 error:NULL];
     return data&&data.length<=4194304&&[data writeToURL:self.historyURL options:NSDataWritingAtomic|NSDataWritingFileProtectionComplete error:NULL];
 }
 - (void)recordVisit:(WKWebView *)web {
@@ -2362,7 +2366,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
         if([action isEqual:@"save"]){
             BOOL old=o.historyEnabled;o.historyEnabled=!old;
             if(![o saveBrowserPreferences]){o.historyEnabled=old;[o notice:[o label:@"Không lưu được cài đặt" en:@"Could not save settings"]];}
-            [o refreshHistory:page];[o refreshBrowserSettings:weakSettings];return;
+            [o refreshHistory:page];[o.cyberHome removeFromSuperview];o.cyberHome=nil;[o refreshCyberHome];[o refreshBrowserSettings:weakSettings];return;
         }
         if([action isEqual:@"delete"]){[o showDeleteHistoryFrom:page settings:weakSettings];return;}
         if(![action isEqual:@"open"])return;
@@ -2388,7 +2392,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
             NSIndexSet *matches=[o.historyEntries indexesOfObjectsPassingTest:^BOOL(NSDictionary *entry,NSUInteger index,BOOL *stop){(void)index;(void)stop;return duration==0||[entry[@"visited"] doubleValue]>=cutoff;}];
             [o.historyEntries removeObjectsAtIndexes:matches];
             if(![o saveBrowserPreferences]){o.historyEntries=[old mutableCopy];[o notice:[o label:@"Không xóa được lịch sử" en:@"Could not delete history"]];}
-            [o refreshHistory:page];[o refreshBrowserSettings:weakSettings];
+            [o refreshHistory:page];[o.cyberHome removeFromSuperview];o.cyberHome=nil;[o refreshCyberHome];[o refreshBrowserSettings:weakSettings];
         }]];
     }
     [menu addAction:[UIAlertAction actionWithTitle:[self label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
