@@ -73,9 +73,11 @@ test('URL import uses shared validators and cancels stale downloads', () => {
   assert.ok(native.includes('[trim hasPrefix:@"<"]'));
 });
 
-test('Files import uses one extension picker for archives and folders', () => {
-  assert.ok(native.includes('script?@[UTTypeData]:@[UTTypeData,UTTypeFolder]'));
-  assert.ok(native.includes('initForOpeningContentTypes:types asCopy:script'));
+test('Files import separates archive copy and folder open modes', () => {
+  assert.ok(native.includes('[types addObject:UTTypeZIP]'));
+  assert.ok(native.includes('if(folder)[types addObject:UTTypeFolder]'));
+  assert.ok(native.includes('typeWithFilenameExtension:@"crx" conformingToType:UTTypeData'));
+  assert.ok(native.includes('initForOpeningContentTypes:types asCopy:!folder'));
   assert.ok(native.includes('coordinateReadingItemAtURL:url'));
   assert.ok(native.includes('Hãy chọn tệp .js hoặc .user.js.'));
   assert.ok(native.includes('Hãy chọn tệp .zip, .crx hoặc thư mục Extension.'));
@@ -132,7 +134,7 @@ test('cooperative pause uses opt-in and the active script world',()=>{
   assert.ok(native.includes('Yêu cầu tạm dừng tại checkpoint tiếp theo'));
 });
 
-test('one script enable action controls both enabled and automatic consent',()=>{
+test('script enable preserves separate manual execution preference',()=>{
   const menu=part('- (void)showScriptRecord:(NSDictionary *)record {','- (void)showExtensionTools {');
   const toggle=part('- (void)setScriptEnabled:(BOOL)enabled record:(NSDictionary *)record {','- (void)showScriptRecord:(NSDictionary *)record {');
   assert.ok(!menu.includes('Bật tự chạy trên website này'));
@@ -140,7 +142,7 @@ test('one script enable action controls both enabled and automatic consent',()=>
   assert.ok(menu.includes('[o setScriptEnabled:YES record:record]'));
   assert.ok(menu.includes('[o setScriptEnabled:NO record:record]'));
   assert.ok(toggle.includes('updated[@"enabled"]=@(enabled)'));
-  assert.ok(toggle.includes('updated[@"automatic"]=@(enabled&&[self scriptSupportsAutomaticRun:record])'));
+  assert.ok(toggle.includes('updated[@"automatic"]=@(enabled&&![record[@"manualOnly"] boolValue]&&[self scriptSupportsAutomaticRun:record])'));
   assert.ok(toggle.includes('[self autoScriptQueue removeObject:record[@"id"]]') || toggle.includes('[self.autoScriptQueue removeObject:record[@"id"]]'));
   assert.ok(toggle.includes('[self stopScriptExecution]'));
 });
@@ -540,4 +542,58 @@ test('URL editing expands the same field across the toolbar and restores control
   assert.ok(cancel.includes('[self.address resignFirstResponder]'));
   assert.ok(!/loadRequest|navigateAddress|closeBrowser/.test(cancel+layout));
   assert.ok(native.includes('width.priority=999'));
+});
+
+test('extension archive import has distinct file and folder actions, with clear unsupported-runtime reporting',()=>{
+  const choice=part('- (void)showPackageImportChoices:(NSString *)kind {','- (void)showImportedFiles:');
+  assert.ok(choice.includes('script?2:3'));
+  assert.ok(choice.includes('[o pickImport:kind folder:YES]'));
+  assert.ok(choice.includes('[o pickImport:kind]'));
+  const picker=part('- (void)pickImport:(NSString *)kind folder:(BOOL)folder {','- (void)cancelFileImport {');
+  assert.ok(picker.includes('asCopy:!folder'));
+  assert.ok(picker.includes('UTTypeZIP')&&picker.includes('UTTypeFolder'));
+  assert.ok(native.includes('m[@"background"]||[permissions containsObject:@"userScripts"]'));
+  assert.ok(native.includes('Import a .user.js file directly instead.'));
+});
+
+test('compatibility report and runtime share grant allowlist and manual mode survives toggles',()=>{
+  const support=part('static NSSet<NSString *> *TDSupportedScriptGrants(void) {','// Persist only tab URLs');
+  const report=part('- (void)showScriptCompatibility:(NSDictionary *)record {','- (void)refreshRunningScriptPanel:');
+  const automatic=part('- (BOOL)scriptSupportsAutomaticRun:(NSDictionary *)record {','- (void)queueAutomaticScriptsForWeb:');
+  const setting=part('- (void)setScriptAutomatic:(BOOL)automatic record:(NSDictionary *)record {','- (void)showScriptCompatibility:');
+  assert.ok(support.includes('GM_addValueChangeListener')&&support.includes('GM.removeValueChangeListener'));
+  assert.ok(report.includes('TDSupportedScriptGrants()')&&report.includes('TDUnsupportedScriptGrants(meta)'));
+  assert.ok(native.includes('NSSet *supported=TDSupportedScriptGrants()'));
+  assert.ok(automatic.includes('TDUnsupportedScriptGrants(meta).count||TDHasNetworkGrant(meta)'));
+  assert.ok(setting.includes('updated[@"manualOnly"]=@(!automatic)'));
+  assert.ok(setting.includes('[self saveLibrary]')&&setting.includes('[self.autoScriptQueue removeObject:record[@"id"]]'));
+  assert.ok(native.includes('GM_addValueChangeListener,GM_removeValueChangeListener}=__td.legacy'));
+});
+
+test('metadata rules narrow approved origin at queue, manual confirmation and execution',()=>{
+  const rules=part('static BOOL TDRecordAllowsURL(NSDictionary *record, NSURL *url) {','static BOOL TDRunRuleSelfTest(void) {');
+  const auto=part('- (BOOL)scriptSupportsAutomaticRun:(NSDictionary *)record {','- (void)queueAutomaticScriptsForWeb:');
+  const queue=part('- (void)queueAutomaticScriptsForWeb:(WKWebView *)web {','- (void)confirmScript {');
+  const run=part('- (void)executeScriptRecord:(NSDictionary *)record web:(WKWebView *)tab epoch:(NSUInteger)epoch automatic:(BOOL)automatic {','- (void)importExtensionData:');
+  assert.ok(rules.includes('![record[@"origin"] isEqual:TDOrigin(url)]'));
+  assert.ok(rules.includes('if(!TDMetadataRulesValid(meta))return NO'));
+  assert.ok(rules.includes('if(!allowed)return NO'));
+  assert.ok(rules.includes('meta[@"exclude-match"]')&&rules.includes('meta[@"exclude"]'));
+  assert.ok(auto.includes('TDMetadataRulesValid(meta)')&&auto.includes('TDHasNetworkGrant(meta)'));
+  assert.ok(queue.includes('TDRecordAllowsURL(record,web.URL)')&&queue.includes('TDRecordAllowsURL(record,self.web.URL)'));
+  assert.ok(native.includes('if(!TDRecordAllowsURL(record,self.web.URL))'));
+  assert.ok(run.includes('if(!TDRecordAllowsURL(record,tab.URL))return'));
+  assert.ok(native.includes('result[@"metadataOverflow"]=@YES'));
+  assert.ok(native.includes('BOOL rulePass=TDRunRuleSelfTest()'));
+});
+test('version checks require user consent and only compare metadata without installing code',()=>{
+  const start=part('- (void)checkScriptVersion:(NSDictionary *)record {','- (void)downloadScriptVersion:');
+  const download=part('- (void)downloadScriptVersion:(NSDictionary *)record url:(NSURL *)url tab:(WKWebView *)tab epoch:(NSUInteger)epoch {','- (void)showScriptCompatibility:');
+  assert.ok(start.includes('UIAlertControllerStyleAlert')&&start.includes('No new code is installed or executed'));
+  assert.ok(download.includes('self.documentEpoch!=epoch')&&download.includes('owner.documentEpoch!=epoch'));
+  assert.ok(download.includes('download start:url limit:262144'));
+  assert.ok(download.includes('local[@"name"] isEqual:remote[@"name"]')&&download.includes('local[@"namespace"]'));
+  assert.ok(download.includes('TDVersionOrder(old,next)'));
+  assert.ok(!/saveLibrary|saveImportedScript|executeScriptRecord|evaluateJavaScript/.test(download));
+  assert.ok(native.includes('TDVersionCheckURL(metadata)'));
 });

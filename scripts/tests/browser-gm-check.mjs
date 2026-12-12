@@ -96,3 +96,59 @@ test("pause status distinguishes pending, paused, resumed and ended",async()=>{
   r.control.setPaused(false);assert.equal(r.control.state(),"running");
   await p;r.finish();assert.equal(r.control.state(),"ended");
 });
+
+test("GM request subset is grant gated, drains callbacks and respects CORS/host scope",async()=>{
+  const oldFetch=globalThis.fetch, oldLocation=globalThis.location;
+  const calls=[];
+  globalThis.location={href:"https://example.com/page"};
+  globalThis.fetch=async(url,options)=>{
+    calls.push({url,options});
+    return new Response('{"ok":true}',{status:200,headers:{"content-type":"application/json"}});
+  };
+  try{
+    const r=createBrowserRuntime({}, {connect:["api.example.org","*"]},
+      ["GM_xmlhttpRequest","GM.xmlHttpRequest","GM_setValue"],null);
+    r.legacy.GM_xmlhttpRequest({url:"/local",onload:response=>r.legacy.GM_setValue("status",response.status)});
+    const result=await r.GM.xmlHttpRequest({url:"https://api.example.org/data",responseType:"json"});
+    assert.deepEqual(result.response,{ok:true});
+    assert.equal(calls[1].options.mode,"cors");
+    assert.equal(calls[1].options.credentials,"omit");
+    assert.equal(calls[1].options.redirect,"error");
+    for(const url of ["https://other.example.net/","http://example.com/","https://user:pass@api.example.org/"])
+      await assert.rejects(r.GM.xmlHttpRequest({url}));
+    assert.equal(calls.length,2);
+    await r.drain();
+    assert.equal(JSON.parse(r.finish()).values.status,200);
+    assert.equal(createBrowserRuntime({}, {}, [],null).GM.xmlHttpRequest,undefined);
+  }finally{globalThis.fetch=oldFetch;if(oldLocation===undefined)delete globalThis.location;else globalThis.location=oldLocation;}
+});
+test("legacy GM request exposes error and abort without granting wildcard hosts",async()=>{
+  const oldLocation=globalThis.location;
+  globalThis.location={href:"https://example.com/"};
+  try{
+    const r=createBrowserRuntime({}, {connect:["*"]}, ["GM_xmlhttpRequest"],null);
+    let error;
+    const handle=r.legacy.GM_xmlhttpRequest({url:"https://example.net/",onerror:v=>error=v});
+    assert.equal(typeof handle.abort,"function");
+    await r.drain();assert.equal(error.status,0);assert.match(error.statusText,/@connect/);r.finish();
+  }finally{if(oldLocation===undefined)delete globalThis.location;else globalThis.location=oldLocation;}
+});
+
+test("GM value listeners are local, grant-gated, isolated and atomic",async()=>{
+  const r=createBrowserRuntime({x:1},{},["GM_addValueChangeListener","GM_removeValueChangeListener","GM_setValue","GM_setValues","GM_deleteValue","GM.addValueChangeListener","GM.removeValueChangeListener"],null);
+  const events=[];
+  const id=r.legacy.GM_addValueChangeListener("x",(...args)=>events.push(args));
+  r.legacy.GM_setValue("x",2);r.legacy.GM_setValue("x",2);
+  assert.deepEqual(events,[["x",1,2,false]]);
+  assert.throws(()=>r.legacy.GM_setValues({x:3,big:"z".repeat(33000)}),/quota/);
+  assert.equal(events.length,1);
+  r.legacy.GM_setValues({x:4,y:5});
+  assert.deepEqual(events[1],["x",2,4,false]);
+  r.legacy.GM_removeValueChangeListener(id);
+  r.legacy.GM_deleteValue("x");assert.equal(events.length,2);
+  const asyncId=await r.GM.addValueChangeListener("y",()=>{});
+  await r.GM.removeValueChangeListener(asyncId);
+  assert.equal(createBrowserRuntime({}, {}, [],null).legacy.GM_addValueChangeListener,undefined);
+  r.finish();
+  assert.throws(()=>r.legacy.GM_addValueChangeListener("x",()=>{}),/Execution ended/);
+});
