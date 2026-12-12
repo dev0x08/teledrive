@@ -73,9 +73,11 @@ test('URL import uses shared validators and cancels stale downloads', () => {
   assert.ok(native.includes('[trim hasPrefix:@"<"]'));
 });
 
-test('Files import uses one extension picker for archives and folders', () => {
-  assert.ok(native.includes('script?@[UTTypeData]:@[UTTypeData,UTTypeFolder]'));
-  assert.ok(native.includes('initForOpeningContentTypes:types asCopy:script'));
+test('Files import separates archive copy and folder open modes', () => {
+  assert.ok(native.includes('[types addObject:UTTypeZIP]'));
+  assert.ok(native.includes('if(folder)[types addObject:UTTypeFolder]'));
+  assert.ok(native.includes('typeWithFilenameExtension:@"crx" conformingToType:UTTypeData'));
+  assert.ok(native.includes('initForOpeningContentTypes:types asCopy:!folder'));
   assert.ok(native.includes('coordinateReadingItemAtURL:url'));
   assert.ok(native.includes('Hãy chọn tệp .js hoặc .user.js.'));
   assert.ok(native.includes('Hãy chọn tệp .zip, .crx hoặc thư mục Extension.'));
@@ -540,4 +542,16 @@ test('URL editing expands the same field across the toolbar and restores control
   assert.ok(cancel.includes('[self.address resignFirstResponder]'));
   assert.ok(!/loadRequest|navigateAddress|closeBrowser/.test(cancel+layout));
   assert.ok(native.includes('width.priority=999'));
+});
+
+test('extension archive import has distinct file and folder actions, with clear unsupported-runtime reporting',()=>{
+  const choice=part('- (void)showPackageImportChoices:(NSString *)kind {','- (void)showImportedFiles:');
+  assert.ok(choice.includes('script?2:3'));
+  assert.ok(choice.includes('[o pickImport:kind folder:YES]'));
+  assert.ok(choice.includes('[o pickImport:kind]'));
+  const picker=part('- (void)pickImport:(NSString *)kind folder:(BOOL)folder {','- (void)cancelFileImport {');
+  assert.ok(picker.includes('asCopy:!folder'));
+  assert.ok(picker.includes('UTTypeZIP')&&picker.includes('UTTypeFolder'));
+  assert.ok(native.includes('m[@"background"]||[permissions containsObject:@"userScripts"]'));
+  assert.ok(native.includes('Import a .user.js file directly instead.'));
 });
