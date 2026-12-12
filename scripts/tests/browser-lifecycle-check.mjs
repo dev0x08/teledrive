@@ -512,3 +512,32 @@ test('Cyber Neon is native browser chrome and a local blank-tab start page, not 
   assert.ok(native.includes('[self createTab:self.homepageURL]'));
   assert.ok(native.includes('modal.overrideUserInterfaceStyle=UIUserInterfaceStyleDark'));
 });
+
+test('URL clear button clears the draft only and keeps local recent suggestions',()=>{
+  const clear=part('- (BOOL)textFieldShouldClear:(UITextField *)field {','- (void)textFieldDidEndEditing:');
+  assert.ok(native.includes('self.address.clearButtonMode=UITextFieldViewModeWhileEditing'));
+  assert.ok(!native.includes('self.address.clearButtonMode=UITextFieldViewModeNever'));
+  assert.ok(native.includes('self.address.tintColor=TDCyberInk()'));
+  assert.ok(native.includes('@[self.address,reloadButton]'));
+  assert.ok(clear.includes('field.text=@""'));
+  assert.ok(clear.includes('self.addressShowingRecent=YES'));
+  assert.ok(clear.includes('[self updateAddressSuggestions]'));
+  assert.ok(!/loadRequest|navigateAddress|resignFirstResponder|removeAllObjects|closeBrowser/.test(clear));
+});
+
+test('URL editing expands the same field across the toolbar and restores controls on dismissal',()=>{
+  const layout=part('- (void)setAddressExpanded:(BOOL)expanded {','- (void)cancelAddressEditing {');
+  const cancel=part('- (void)cancelAddressEditing {','- (BOOL)textFieldShouldClear:');
+  const end=part('- (void)textFieldDidEndEditing:(UITextField *)field {','- (void)textFieldDidBeginEditing:');
+  const begin=part('- (void)textFieldDidBeginEditing:(UITextField *)field {','- (BOOL)textFieldShouldReturn:');
+  for(const name of ['homeButton','toolsButton','recipeButton','reloadButton'])assert.ok(layout.includes('self.'+name+'.hidden=expanded'));
+  assert.ok(layout.includes('self.cancelAddressButton.hidden=!expanded'));
+  assert.ok(native.includes('cancelAddress.hidden=YES;self.cancelAddressButton=cancelAddress'));
+  assert.ok(native.includes('@[self.homeButton,addressSurface,self.toolsButton,self.recipeButton,cancelAddress]'));
+  assert.ok(begin.includes('[self setAddressExpanded:YES]'));
+  assert.ok(end.includes('[self setAddressExpanded:NO]'));
+  assert.ok(end.includes('tab.URL.absoluteString?:self.addressBeforeEditing'));
+  assert.ok(cancel.includes('[self.address resignFirstResponder]'));
+  assert.ok(!/loadRequest|navigateAddress|closeBrowser/.test(cancel+layout));
+  assert.ok(native.includes('width.priority=999'));
+});
