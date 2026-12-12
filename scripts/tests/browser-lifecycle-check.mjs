@@ -264,7 +264,7 @@ test('browser settings put homepage and search first and move history actions in
   const history=part('- (void)refreshHistory:(TDBrowserList *)history {','- (void)showDeleteDataFrom:(TDBrowserList *)list {');
   assert.ok(history.includes('@"action":@"save"'));
   assert.ok(history.includes('@"action":@"delete"'));
-  assert.ok(history.includes('[o refreshHistory:page];[o refreshBrowserSettings:weakSettings]'));
+  assert.ok(history.includes('[o refreshHistory:page]')&&history.includes('[o refreshBrowserSettings:weakSettings]'));
   assert.ok(history.includes('NSArray *seconds=@[@900,@86400,@604800,@0]'));
   assert.ok(!history.includes('clearWebsiteData:'));
   const data=part('- (void)showDeleteDataFrom:(TDBrowserList *)list {','- (void)clearWebsiteData:(BOOL)all from:(TDBrowserList *)list {');
@@ -354,7 +354,7 @@ test('navigation failure uses a native full browser content surface, not a statu
   const panel=part('- (void)refreshPageError {','- (void)clearPageFailure:');
   const failed=part('- (void)webView:(WKWebView *)web didFailProvisionalNavigation:(WKNavigation *)nav withError:(NSError *)error {\n    if(web==self.preloadingTab)', '- (void)webView:(WKWebView *)web didFailNavigation:');
   assert.ok(panel.includes('UIScrollView *scroll=[UIScrollView new]'));
-  assert.ok(panel.includes('scroll.backgroundColor=UIColor.systemBackgroundColor'));
+  assert.ok(panel.includes('scroll.backgroundColor=TDCyberBase()'));
   assert.ok(panel.includes('scroll.bottomAnchor constraintEqualToAnchor:self.webContainer.bottomAnchor'));
   assert.ok(panel.includes('self.web.accessibilityElementsHidden=YES'));
   assert.ok(panel.includes('Không thể truy cập trang web'));
@@ -494,4 +494,21 @@ test('browser-owned panels use centered content-sized modals, never tall bottom 
   assert.ok(center.includes('shouldRemovePresentersView {return NO;}'));
   const animator=part('@implementation TDCenteredAnimator','@interface TDCenteredTransition');
   assert.ok(animator.includes('view.alpha=showing?1:0')&&!animator.includes('translation'));
+});
+
+test('Cyber Neon is native browser chrome and a local blank-tab start page, not a website stylesheet',()=>{
+  const home=part('- (void)refreshCyberHome {','// Native error surface:');
+  assert.ok(native.includes('static UIColor *TDCyberInk(void)'));
+  assert.ok(native.includes('TDCyberOutline(addressSurface,8)'));
+  assert.ok(home.includes('tab&&!tab.URL&&!tab.loading'));
+  assert.ok(home.includes('![self.pendingGetURLs objectForKey:tab]'));
+  assert.ok(home.includes('![self.deferredURLs objectForKey:tab]'));
+  assert.ok(home.includes('![self.pageFailures objectForKey:tab]'));
+  assert.ok(home.includes('self.historyEnabled?[self addressMatches:@""]:@[]'));
+  assert.ok(home.includes('[weakSelf navigateAddress:url]'));
+  assert.ok(!home.includes('loadHTMLString')&&!home.includes('evaluateJavaScript'));
+  assert.ok(native.includes('[self.cyberHome removeFromSuperview];self.cyberHome=nil;\n    self.web=tab;'));
+  assert.ok(native.includes('if(web==self.web){[self.cyberHome removeFromSuperview];self.cyberHome=nil;}'));
+  assert.ok(native.includes('[self createTab:self.homepageURL]'));
+  assert.ok(native.includes('modal.overrideUserInterfaceStyle=UIUserInterfaceStyleDark'));
 });
