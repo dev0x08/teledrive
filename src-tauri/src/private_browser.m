@@ -2612,7 +2612,7 @@ static NSDictionary *TDMetadata(NSString *source) {
     NSString *header=[source substringWithRange:[match rangeAtIndex:1]];
     NSRegularExpression *line=[NSRegularExpression regularExpressionWithPattern:@"(?m)^[ \\t]*//[ \\t]*@([\\w:-]+)[ \\t]*(.*?)[ \\t]*$" options:0 error:NULL];
     NSMutableDictionary *result=[NSMutableDictionary dictionary];
-    NSSet *single=[NSSet setWithArray:@[@"name",@"version",@"namespace",@"description",@"run-at",@"teledrive-pause"]];
+    NSSet *single=[NSSet setWithArray:@[@"name",@"version",@"namespace",@"description",@"run-at",@"teledrive-pause",@"updateurl",@"downloadurl",@"homepageurl"]];
     NSSet *multi=[NSSet setWithArray:@[@"match",@"include",@"exclude",@"exclude-match",@"grant",@"connect",@"require",@"resource"]];
     for(NSTextCheckingResult *m in [line matchesInString:header options:0 range:NSMakeRange(0,header.length)]){
         NSString *key=[header substringWithRange:[m rangeAtIndex:1]].lowercaseString;
@@ -2620,10 +2620,91 @@ static NSDictionary *TDMetadata(NSString *source) {
         if([single containsObject:key])result[key]=value;
         else if([multi containsObject:key]&&value.length){
             NSMutableArray *values=result[key]?:[NSMutableArray array];
-            if(values.count<50)[values addObject:value];result[key]=values;
+            if(values.count<50)[values addObject:value];else result[@"metadataOverflow"]=@YES;result[key]=values;
         }
     }
     return result;
+}
+// Metadata only narrows the independently approved HTTPS origin.
+// Supported subset: WebExtension-style match patterns and literal glob includes/excludes.
+// Regex includes, malformed patterns and truncated metadata fail closed.
+static BOOL TDValidRule(NSString *rule, BOOL matchRule) {
+    if(![rule isKindOfClass:NSString.class]||!rule.length||rule.length>2048||
+       [rule rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location!=NSNotFound)return NO;
+    if(!matchRule)return ![rule hasPrefix:@"/"]&&![rule containsString:@"\\"]&&![rule containsString:@" "];
+    if([rule isEqual:@"<all_urls>"])return YES;
+    NSRange sep=[rule rangeOfString:@"://"];
+    if(sep.location==NSNotFound)return NO;
+    NSString *scheme=[rule substringToIndex:sep.location];
+    if(![@[@"https",@"http",@"*"] containsObject:scheme])return NO;
+    NSString *rest=[rule substringFromIndex:NSMaxRange(sep)];
+    NSRange slash=[rest rangeOfString:@"/"];
+    if(slash.location==NSNotFound)return NO;
+    NSString *host=[rest substringToIndex:slash.location];
+    if([host isEqual:@"*"])return YES;
+    if([host hasPrefix:@"*."])host=[host substringFromIndex:2];
+    NSRegularExpression *hostRule=[NSRegularExpression regularExpressionWithPattern:@"^[A-Za-z0-9.-]+(?::[0-9]{1,5})?$" options:0 error:NULL];
+    return host.length&&![host hasPrefix:@"."]&&![host hasSuffix:@"."]&&![host containsString:@".."]&&
+        [hostRule numberOfMatchesInString:host options:0 range:NSMakeRange(0,host.length)]==1;
+}
+static BOOL TDGlobMatches(NSString *pattern, NSString *value) {
+    // Linear-space wildcard matching with bounded input; no user-supplied regex.
+    if(value.length>8192)return NO;
+    NSUInteger p=0,v=0,star=NSNotFound,retry=0;
+    while(v<value.length){
+        if(p<pattern.length&&[pattern characterAtIndex:p]=='*'){star=p++;retry=v;continue;}
+        if(p<pattern.length&&[pattern characterAtIndex:p]==[value characterAtIndex:v]){p++;v++;continue;}
+        if(star!=NSNotFound){p=star+1;v=++retry;continue;}
+        return NO;
+    }
+    while(p<pattern.length&&[pattern characterAtIndex:p]=='*')p++;
+    return p==pattern.length;
+}
+static BOOL TDMetadataRulesValid(NSDictionary *meta) {
+    if([meta[@"metadataOverflow"] boolValue])return NO;
+    for(NSString *key in @[@"match",@"exclude-match",@"include",@"exclude"])
+        for(NSString *rule in meta[key]?:@[])
+            if(!TDValidRule(rule,[key isEqual:@"match"]||[key isEqual:@"exclude-match"]))return NO;
+    return YES;
+}
+static BOOL TDMatchRule(NSString *rule, NSURL *url) {
+    if([rule isEqual:@"<all_urls>"])return YES;
+    NSRange sep=[rule rangeOfString:@"://"];
+    NSString *scheme=[rule substringToIndex:sep.location];
+    if(![scheme isEqual:@"*"]&&![scheme isEqual:url.scheme.lowercaseString])return NO;
+    NSString *rest=[rule substringFromIndex:NSMaxRange(sep)];
+    NSRange slash=[rest rangeOfString:@"/"];
+    NSString *host=[[rest substringToIndex:slash.location] lowercaseString];
+    NSString *actual=url.host.lowercaseString;
+    if([host containsString:@":"]){
+        NSRange colon=[host rangeOfString:@":" options:NSBackwardsSearch];
+        NSString *port=[host substringFromIndex:colon.location+1];
+        if(port.integerValue!=(url.port?:@443).integerValue)return NO;
+        host=[host substringToIndex:colon.location];
+    }
+    BOOL hostOK=[host isEqual:@"*"]||[host isEqual:actual];
+    if([host hasPrefix:@"*."]){
+        NSString *suffix=[host substringFromIndex:2];
+        hostOK=[actual isEqual:suffix]||[actual hasSuffix:[@"." stringByAppendingString:suffix]];
+    }
+    if(!hostOK)return NO;
+    NSURLComponents *parts=[NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
+    NSString *path=parts.percentEncodedPath.length?parts.percentEncodedPath:@"/";
+    if(parts.percentEncodedQuery!=nil)path=[path stringByAppendingFormat:@"?%@",parts.percentEncodedQuery];
+    return TDGlobMatches([rest substringFromIndex:slash.location],path);
+}
+static BOOL TDRecordAllowsURL(NSDictionary *record, NSURL *url) {
+    if(!url||![record[@"origin"] isEqual:TDOrigin(url)]||url.absoluteString.length>8192)return NO;
+    NSDictionary *meta=TDMetadata(record[@"source"]);
+    if(!TDMetadataRulesValid(meta))return NO;
+    BOOL positive=[meta[@"match"] count]||[meta[@"include"] count];
+    BOOL allowed=!positive;
+    for(NSString *rule in meta[@"match"]?:@[])if(TDMatchRule(rule,url))allowed=YES;
+    for(NSString *rule in meta[@"include"]?:@[])if(TDGlobMatches(rule,url.absoluteString))allowed=YES;
+    if(!allowed)return NO;
+    for(NSString *rule in meta[@"exclude-match"]?:@[])if(TDMatchRule(rule,url))return NO;
+    for(NSString *rule in meta[@"exclude"]?:@[])if(TDGlobMatches(rule,url.absoluteString))return NO;
+    return YES;
 }
 // Keep diagnostics and execution on the same grant allowlist.
 static NSSet<NSString *> *TDSupportedScriptGrants(void) {
@@ -3018,10 +3099,12 @@ static BOOL TDHasNetworkGrant(NSDictionary *meta) {
     list.title=[self label:@"Tương thích Userscript" en:@"Userscript compatibility"];
     list.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:list action:@selector(done)];
     NSMutableArray *rows=[NSMutableArray array],*titles=[NSMutableArray array],*lengths=[NSMutableArray array];
-    [titles addObject:[self label:@"Thông tin và phạm vi" en:@"Information and scope"]];[lengths addObject:@3];
+    [titles addObject:[self label:@"Thông tin và phạm vi" en:@"Information and scope"]];[lengths addObject:@4];
     [rows addObject:@{@"title":record[@"name"],@"detail":meta[@"version"]?:@"—",@"icon":@"doc.text",@"packageRow":@YES,@"disabled":@YES}];
     [rows addObject:@{@"title":[self label:@"Website được cấp phạm vi" en:@"Approved website"],@"detail":record[@"origin"],@"icon":@"globe",@"packageRow":@YES,@"disabled":@YES}];
     [rows addObject:@{@"title":[self label:@"Thời điểm chạy yêu cầu" en:@"Requested timing"],@"detail":meta[@"run-at"]?:[self label:@"Không khai báo" en:@"Not declared"],@"icon":@"clock",@"packageRow":@YES,@"disabled":@YES}];
+    BOOL ruleOK=TDMetadataRulesValid(meta),pageOK=TDRecordAllowsURL(record,self.web.URL);
+    [rows addObject:@{@"title":[self label:@"URL của tab hiện tại" en:@"Current tab URL"],@"detail":!ruleOK?[self label:@"Quy tắc không hợp lệ hoặc chưa hỗ trợ" en:@"Invalid or unsupported rules"]:pageOK?[self label:@"Khớp phạm vi" en:@"Matches scope"]:[self label:@"Không khớp phạm vi" en:@"Outside scope"],@"titleColor":pageOK?UIColor.systemGreenColor:UIColor.systemOrangeColor,@"packageRow":@YES,@"disabled":@YES}];
     [titles addObject:[self label:@"API yêu cầu" en:@"Requested APIs"]];NSUInteger before=rows.count;
     for(NSString *grant in meta[@"grant"]?:@[]){
         BOOL supported=[TDSupportedScriptGrants() containsObject:grant];
@@ -3039,7 +3122,8 @@ static BOOL TDHasNetworkGrant(NSDictionary *meta) {
         NSArray *values=meta[key];if(!values.count)continue;
         [rows addObject:@{@"title":[@"@" stringByAppendingString:key],@"detail":[values componentsJoinedByString:@"\n"],@"packageRow":@YES,@"disabled":@YES}];
     }
-    if(unsupported.count||[meta[@"require"] count]||[meta[@"resource"] count]||([meta[@"connect"] count]&&!network))
+    for(NSString *key in @[@"updateurl",@"downloadurl",@"homepageurl"]){NSString *value=meta[key];if(value.length)[rows addObject:@{@"title":[@"@" stringByAppendingString:key],@"detail":value,@"packageRow":@YES,@"disabled":@YES}];}
+    if(!ruleOK||unsupported.count||[meta[@"require"] count]||[meta[@"resource"] count]||([meta[@"connect"] count]&&!network))
         [rows addObject:@{@"title":[self label:@"Có yêu cầu chưa hỗ trợ" en:@"Unsupported requirements"],@"detail":[self label:@"Không thể chạy cho đến khi tương thích." en:@"Cannot execute until compatible."],@"titleColor":UIColor.systemRedColor,@"packageRow":@YES,@"disabled":@YES}];
     [lengths addObject:@(rows.count-before)];list.rows=rows;list.sectionTitles=titles;list.sectionLengths=lengths;
     __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakList=list;
@@ -3113,7 +3197,7 @@ static BOOL TDHasNetworkGrant(NSDictionary *meta) {
             o.scriptID=record[@"id"];o.scriptSource=record[@"source"];o.scriptName=record[@"name"];o.scriptOrigin=record[@"origin"];[o confirmScript];
         }];
     }];
-    run.enabled=enabled&&!self.scriptInFlight&&[record[@"origin"] isEqualToString:TDOrigin(self.web.URL)]&&!self.web.loading;if(run.enabled)[menu addAction:run];
+    run.enabled=enabled&&!self.scriptInFlight&&TDRecordAllowsURL(record,self.web.URL)&&!self.web.loading;if(run.enabled)[menu addAction:run];
     TDMenuAction *toggle=[TDMenuAction actionWithTitle:enabled?[self label:@"Tắt" en:@"Disable"]:[self label:@"Bật" en:@"Enable"] icon:@"power" style:UIAlertActionStyleDefault handler:^(TDMenuAction *a){
         (void)a;TDPrivateBrowser *o=weakSelf;if(!o||o.closed||o.foregroundInactive)return;
         if(enabled){[o setScriptEnabled:NO record:record];return;}
@@ -3470,20 +3554,14 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     NSDictionary *meta=TDMetadata(record[@"source"]);
     // Unsupported grants and network grants cannot be queued automatically.
     if(TDUnsupportedScriptGrants(meta).count||TDHasNetworkGrant(meta))return NO;
-    // Automatic execution is limited to reviewed scripts with a single exact-origin scope.
-    // Path exclusions, broader includes and early injection are not silently ignored.
-    if([record[@"extensionManifest"] count])return [record[@"automaticEligible"] isEqual:@YES]&&TDHTTPS(record[@"origin"])!=nil;
-    if([meta[@"include"] count]||[meta[@"exclude"] count]||[meta[@"exclude-match"] count]||
-       [meta[@"require"] count]||[meta[@"resource"] count]||[meta[@"connect"] count])return NO;
+    // Metadata may narrow but never enlarge the separately approved origin.
+    if(!TDMetadataRulesValid(meta)||!TDHTTPS(record[@"origin"]))return NO;
+    if([meta[@"require"] count]||[meta[@"resource"] count]||[meta[@"connect"] count])return NO;
+    if([record[@"extensionManifest"] count])return [record[@"automaticEligible"] isEqual:@YES];
     NSString *timing=meta[@"run-at"];
     if(timing.length&&![@[@"document-end",@"document-idle"] containsObject:timing])return NO;
-    NSURL *origin=TDHTTPS(record[@"origin"]);
-    if(!origin)return NO;
-    NSString *host=origin.host.lowercaseString;
-    NSString *scope=[NSString stringWithFormat:@"https://%@%@/*",host,origin.port&&origin.port.integerValue!=443?[NSString stringWithFormat:@":%@",origin.port]:@""];
-    NSArray *matches=meta[@"match"];
-    return matches.count==1&&([matches.firstObject isEqualToString:scope]||
-       [matches.firstObject isEqualToString:[record[@"origin"] stringByAppendingString:@"/*"]]);
+    // Keep auto opt-in conservative: a declared positive rule is required.
+    return [meta[@"match"] count]>0||[meta[@"include"] count]>0;
 }
 - (void)queueAutomaticScriptsForWeb:(WKWebView *)web {
     self.autoScriptQueue=nil;
@@ -3494,7 +3572,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     self.autoScriptQueue=[NSMutableArray array];
     for(NSDictionary *record in self.scriptLibrary){
         if([record[@"enabled"] boolValue]&&[record[@"automatic"] boolValue]&&
-           [record[@"origin"] isEqualToString:TDOrigin(web.URL)]&&[self scriptSupportsAutomaticRun:record])
+           TDRecordAllowsURL(record,web.URL)&&[self scriptSupportsAutomaticRun:record])
             [self.autoScriptQueue addObject:record[@"id"]];
     }
     [self runNextAutomaticScript];
@@ -3508,7 +3586,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
         NSString *identifier=self.autoScriptQueue.firstObject;[self.autoScriptQueue removeObjectAtIndex:0];
         for(NSDictionary *record in self.scriptLibrary){
             if([record[@"id"] isEqual:identifier]&&[record[@"enabled"] boolValue]&&[record[@"automatic"] boolValue]&&
-               [record[@"origin"] isEqualToString:TDOrigin(self.web.URL)]&&[self scriptSupportsAutomaticRun:record]){
+               TDRecordAllowsURL(record,self.web.URL)&&[self scriptSupportsAutomaticRun:record]){
                 [self executeScriptRecord:record web:self.web epoch:self.autoScriptEpoch automatic:YES];
                 return;
             }
@@ -3521,6 +3599,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     NSDictionary *record=nil;
     for(NSDictionary *item in self.scriptLibrary)if([item[@"id"] isEqual:self.scriptID]){record=item;break;}
     if(!record||![record[@"enabled"] boolValue]||![record[@"source"] isEqual:self.scriptSource])return;
+    if(!TDRecordAllowsURL(record,self.web.URL)){[self notice:[self label:@"URL hiện tại không khớp quy tắc của Userscript." en:@"Current URL does not match userscript rules."]];return;}
     WKWebView *tab=self.web;NSUInteger epoch=self.documentEpoch;
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:[self label:@"Chạy Userscript?" en:@"Run Userscript?"]
         message:[NSString stringWithFormat:@"%@\n%@\n%@",self.scriptName,self.scriptOrigin,[self label:@"Chỉ chạy mã đã kiểm tra trên trang được phép. API mạng dùng HTTPS và CORS của WebKit, không gửi cookie." en:@"Only run reviewed code on authorized sites. Network APIs use WebKit HTTPS and CORS without cookies."]] preferredStyle:UIAlertControllerStyleAlert];
@@ -3537,6 +3616,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
        o.web!=tab||tab.loading||o.documentEpoch!=epoch||![record[@"origin"] isEqualToString:TDOrigin(tab.URL)]||
        ![o.scriptLibrary containsObject:record]||![record[@"enabled"] boolValue]||
        ![[NSUUID alloc] initWithUUIDString:record[@"id"]]||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
+    if(!TDRecordAllowsURL(record,tab.URL))return;
     if(automatic&&(![record[@"automatic"] boolValue]||![o scriptSupportsAutomaticRun:record]))return;
     NSString *source=record[@"source"],*origin=record[@"origin"];
     NSDictionary *meta=TDMetadata(source);NSArray *grants=meta[@"grant"]?:@[];
