@@ -950,7 +950,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     if(CGRectIsNull(frame)||frame.size.width<100||frame.size.height<100){[self hideRegion];return NO;}
     self.view.frame=frame;self.regionVisible=YES;self.view.hidden=NO;
     [self startPageProgress];[self refreshPageProgress];
-    [self startTabSyncControlTimer];
+    [self startTabSyncControlTimer];[self refreshTabSyncButton];
     [self scheduleSavedHomePreload];
     return YES;
 }
@@ -1002,7 +1002,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     self.forwardButton.accessibilityLabel=[self label:@"Tiến tới" en:@"Forward"];
     self.addTabButton.accessibilityLabel=[self label:@"Tab mới" en:@"New tab"];
     self.displayedPageFailure=nil;[self refreshPageError];
-    [self refreshTabs];
+    [self refreshTabs];[self refreshTabSyncButton];
 }
 - (void)refreshTabs {
     [self.tabPicker setTitle:[NSString stringWithFormat:@" %lu",(unsigned long)self.tabs.count] forState:UIControlStateNormal];
@@ -1158,7 +1158,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self refreshPageProgress];
 }
 - (void)refreshStatus {
-    [self refreshPageError];
+    [self refreshPageError];[self refreshTabSyncButton];
     // The strip is exclusively for live recipe progress, never notices or errors.
     BOOL progress=(self.running||self.paused)&&(!self.web||![self.pageFailures objectForKey:self.web]);
     self.status.hidden=!progress;
@@ -1257,6 +1257,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     if(!web)return;
     [self.pageFailures removeObjectForKey:web];[self.failedPageURLs removeObjectForKey:web];web.accessibilityElementsHidden=NO;
     if(web==self.web)[self refreshPageError];
+    [self refreshTabSyncButton];
 }
 - (void)recordPageFailure:(NSError *)error web:(WKWebView *)web retryURL:(NSURL *)retryURL {
     if(!web||![self.tabs containsObject:web]||self.closed||self.clearingBrowserData)return;
@@ -1489,11 +1490,32 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self refreshTabSyncButton];
 }
 - (void)refreshTabSyncButton {
-    BOOL enabled=self.tabSync.isActive,leader=self.tabSync.leader&&self.web==self.tabSync.leader&&self.tabSync.targetCount>0;
-    self.syncButton.backgroundColor=enabled?[self.view.tintColor colorWithAlphaComponent:0.16]:UIColor.clearColor;
-    self.syncButton.accessibilityValue=!enabled?[self label:@"Tắt" en:@"Off"]:leader?[self label:@"Đang đồng bộ" en:@"On"]:[self label:@"Đang bật · chờ tab chính và tab phụ" en:@"On · waiting for leader and followers"];
-    UIImage *image=enabled?[UIImage systemImageNamed:leader?@"checkmark.circle.fill":@"pause.circle"]:[UIImage systemImageNamed:@"rectangle.2.swap"];
-    [self.syncButton setImage:image?:[UIImage systemImageNamed:@"arrow.triangle.2.circlepath"] forState:UIControlStateNormal];
+    BOOL enabled=self.tabSync.isActive;
+    WKWebView *leader=self.tabSync.leader;
+    NSUInteger followers=self.tabSync.targetCount;
+    NSUInteger groupCount=followers+(leader?1:0);
+    // Enabled is the user's persistent group toggle, not an individual mirror event.
+    BOOL ready=enabled&&leader&&self.web==leader&&followers>0&&![self.pageFailures objectForKey:leader];
+    UIColor *activeColor=[UIColor colorWithRed:0.09 green:0.47 blue:0.28 alpha:1];
+    UIColor *waitingColor=[UIColor colorWithRed:0.57 green:0.33 blue:0.06 alpha:1];
+    self.syncButton.backgroundColor=enabled?(ready?activeColor:waitingColor):UIColor.clearColor;
+    self.syncButton.tintColor=enabled?UIColor.whiteColor:self.view.tintColor;
+    [self.syncButton setTitleColor:enabled?UIColor.whiteColor:self.view.tintColor forState:UIControlStateNormal];
+    [self.syncButton setTitle:enabled?[NSString stringWithFormat:@" %lu",(unsigned long)groupCount]:@"" forState:UIControlStateNormal];
+    self.syncButton.titleLabel.font=[UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightSemibold];
+    NSString *symbol=!enabled?@"rectangle.2.swap":ready?@"rectangle.2.swap":@"pause.circle";
+    UIImageSymbolConfiguration *config=[UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIImageSymbolWeightMedium];
+    UIImage *image=[UIImage systemImageNamed:symbol withConfiguration:config]?:[UIImage systemImageNamed:@"arrow.triangle.2.circlepath" withConfiguration:config];
+    [self.syncButton setImage:[image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate] forState:UIControlStateNormal];
+    NSString *status=!enabled?[self label:@"Đã tắt" en:@"Off"]:
+      !leader?[self label:@"Đang bật · chưa chọn tab chính" en:@"On · no leader"]:
+      !followers?[self label:@"Đang bật · chưa có tab phụ" en:@"On · no followers"]:
+      self.web!=leader?[self label:@"Đang bật · trở về tab chính" en:@"On · return to leader"]:
+      [self.pageFailures objectForKey:leader]?[self label:@"Đang bật · tab chính gặp lỗi" en:@"On · leader page failed"]:
+      [self label:@"Đang bật · sẵn sàng đồng bộ" en:@"On · ready to synchronize"];
+    self.syncButton.accessibilityValue=enabled?[NSString stringWithFormat:@"%@ · %lu %@",status,(unsigned long)groupCount,[self label:@"tab" en:@"tabs"]]:status;
+    if(enabled)self.syncButton.accessibilityTraits|=UIAccessibilityTraitSelected;
+    else self.syncButton.accessibilityTraits&=~UIAccessibilityTraitSelected;
 }
 - (void)mirrorTabAction:(TDTabSyncAction)action URL:(NSURL *)url {
     if(![self canSyncTabs])return;
@@ -1511,16 +1533,18 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     NSUInteger leader=[self.tabs indexOfObjectIdenticalTo:self.tabSync.leader];
     NSString *leaderText=leader==NSNotFound?@"—":[NSString stringWithFormat:@"Tab %lu · %@",(unsigned long)leader+1,self.tabSync.leader.URL.host?:@"—"];
     BOOL active=self.tabSync.isActive;
+    NSUInteger groupCount=self.tabSync.targetCount+(self.tabSync.leader?1:0);
     BOOL canStart=self.tabSync.targetCount>0&&self.tabSync.leader==self.web&&!self.running&&!self.paused&&!self.scriptInFlight&&!self.tabOverview;
     NSString *status=active?(!self.tabSync.leader?[self label:@"Đang bật · chọn tab chính" en:@"On · choose leader"]:!self.tabSync.targetCount?[self label:@"Đang bật · thêm tab phụ" en:@"On · add followers"]:self.web==self.tabSync.leader?[self label:@"Đang bật" en:@"On"]:[self label:@"Đang bật · trở về tab chính để tiếp tục" en:@"On · return to leader to continue"]):
       !self.tabSync.targetCount?[self label:@"Chưa chọn tab phụ" en:@"No followers selected"]:
       self.tabSync.leader!=self.web?[self label:@"Hãy mở tab chính trước" en:@"Open the leader first"]:
       !canStart?[self label:@"Dừng tác vụ hoặc đóng quản lý tab trước" en:@"Stop tasks or close tab overview first"]:
       [self label:@"Đã chọn tab · chưa bật đồng bộ" en:@"Tabs selected · synchronization off"];
+    if(active)status=[NSString stringWithFormat:@"%@ · %lu %@",status,(unsigned long)groupCount,[self label:@"tab trong nhóm" en:@"tabs in group"]];
     NSMutableArray *rows=[NSMutableArray arrayWithArray:@[
       @{@"title":[self label:@"Tab điều khiển" en:@"Leader tab"],@"detail":leaderText,@"disabled":@YES},
       @{@"title":[self label:@"Dùng tab hiện tại làm chính" en:@"Make current tab leader"],@"action":@"leader",@"disabled":@(self.tabSync.leader==self.web)},
-      @{@"title":[self label:@"Đồng bộ nhóm" en:@"Group synchronization"],@"detail":status,@"toggle":@(active),@"action":@"toggle",@"disabled":@(!active&&!canStart)}
+      @{@"title":[self label:@"Đồng bộ nhóm" en:@"Group synchronization"],@"detail":status,@"detailColor":active?UIColor.systemGreenColor:UIColor.secondaryLabelColor,@"toggle":@(active),@"action":@"toggle",@"disabled":@(!active&&!canStart)}
     ]];
     NSMutableArray *selectedRows=[NSMutableArray array],*availableRows=[NSMutableArray array];
     for(WKWebView *tab in self.tabs){
