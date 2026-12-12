@@ -1048,7 +1048,9 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     // The address and reload action share one continuous 44pt pill.
     // A real stack, rather than a UITextField rightView with its own constraints,
     // preserves a predictable text width and centered reload hit target.
-    self.address.clearButtonMode=UITextFieldViewModeNever;
+    // Keep the native clear (×) inside the editing field; reload stays separate.
+    self.address.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
+    self.address.tintColor=TDCyberInk();
     [self.address setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     [self.address setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     UIStackView *addressSurface=[[UIStackView alloc] initWithArrangedSubviews:@[self.address,reloadButton]];
@@ -3931,6 +3933,15 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
         [rows.trailingAnchor constraintEqualToAnchor:panel.contentLayoutGuide.trailingAnchor],
         [rows.widthAnchor constraintEqualToAnchor:panel.frameLayoutGuide.widthAnchor]
     ]];
+}
+- (BOOL)textFieldShouldClear:(UITextField *)field {
+    if(field!=self.address)return YES;
+    if(self.closed||self.foregroundInactive||!self.regionVisible||self.clearingBrowserData)return NO;
+    // Clear the draft only, retain focus and the existing WebKit document.
+    field.text=@"";
+    self.addressShowingRecent=YES;
+    [self updateAddressSuggestions];
+    return NO; // Already cleared; avoid a second UIKit edit.
 }
 - (void)textFieldDidEndEditing:(UITextField *)field {
     if(field==self.address){self.addressShowingRecent=NO;[self hideAddressSuggestions];}
