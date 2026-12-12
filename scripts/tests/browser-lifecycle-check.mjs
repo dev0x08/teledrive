@@ -53,7 +53,7 @@ test('embedded control synchronization scripts parse as JavaScript', () => {
 });
 
 test('URL package downloads are isolated, bounded and HTTPS-only', () => {
-  assert.ok(native.includes('raw.length<=4096?TDHTTPS(raw):nil'));
+  assert.ok(native.includes('NSURL *url=TDPackageHTTPS(raw)'));
   assert.ok(native.includes('!TDHTTPS(request.URL.absoluteString)'));
   assert.ok(native.includes('++self.redirects>5'));
   assert.ok(native.includes('config.HTTPShouldSetCookies=NO;config.HTTPCookieStorage=nil;config.URLCredentialStorage=nil'));
@@ -63,13 +63,13 @@ test('URL package downloads are isolated, bounded and HTTPS-only', () => {
   assert.ok(native.includes('[mime isEqual:@"text/html"]'));
 });
 test('URL import uses shared validators and cancels stale downloads', () => {
-  assert.ok(native.includes('showURLImport:@"script"'));
-  assert.ok(native.includes('showURLImport:@"extension"'));
+  assert.ok(native.includes('showPackageImportChoices:scriptImport?@"script":@"extension"'));
+  assert.ok(native.includes('[o showURLImport:kind]'));
   assert.ok(native.includes('[owner importExtensionData:data origin:origin]'));
   assert.ok(native.includes('[owner saveImportedScript:scriptData name:url.lastPathComponent'));
   assert.ok(native.includes('owner.web!=tab||owner.documentEpoch!=epoch'));
   assert.ok(native.includes('if(web==self.web){[self cancelURLImport];[self cancelFileImport];self.documentEpoch++'));
-  assert.ok(native.includes('self.foregroundInactive=YES;[self stopPageProgress];\n    [self cancelURLImport]'));
+  assert.ok(native.includes('self.foregroundInactive=YES;[self stopPageProgress];[self.noticeQueue removeAllObjects];\n    [self cancelURLImport]'));
   assert.ok(native.includes('[trim hasPrefix:@"<"]'));
 });
 
@@ -93,10 +93,11 @@ test('Files callback retains selection until dismissal and foreground activation
 });
 
 test('import results and pending task scheduling are scoped', () => {
-  assert.ok(native.includes('owner.lastTaskStatus=nil;'));
-  assert.ok(native.includes('[owner notice:message];[owner showFileImportResult]'));
-  assert.ok(native.includes('if(owner.lastTaskStatus.length)[owner showFileImportResult]'));
-  assert.ok(native.includes('o.web!=tab||o.documentEpoch!=epoch||![o.lastTaskStatus isEqual:message]'));
+  assert.ok(native.includes('[owner notice:message];return;'));
+  assert.ok(!native.includes('showFileImportResult'));
+  assert.ok(native.includes('owner.web!=tab||owner.documentEpoch!=epoch'));
+  assert.ok(native.includes('self.noticeQueue.firstObject[@"epoch"]'));
+  assert.ok(native.includes('presenter.presentedViewController.isBeingDismissed'));
   assert.ok(native.includes('self.importPicker||self.pendingImportURL||self.fileReadInFlight||self.packageDownload||self.extensionLoading||self.scriptInFlight'));
 });
 test('extension activation and source editing revalidate state', () => {
@@ -305,4 +306,126 @@ test('encrypted DNS modes are mutually exclusive with legacy proxy',()=>{
   assert.ok(native.includes('@"action":@"encryptedDNS"'));
   assert.ok(native.includes('td_browser_dns_stop();'));
   assert.ok(native.includes('@"encryptedDNS":@(self.encryptedDNSMode)'));
+});
+
+
+test('package manager opens dedicated source selection modals',()=>{
+  const manager=part('- (void)showExtensionManager {','- (void)showPackageImportChoices:(NSString *)kind {');
+  const choice=part('- (void)showPackageImportChoices:(NSString *)kind {','- (void)showImportedFiles:');
+  for(const heading of ['Nhập Userscript','Nhập Extension','Userscript đã nhập','Extension đã nhập'])
+    assert.ok(manager.includes(heading));
+  for(const action of ['importScript','importExtension','scriptRecord','extensionRecord'])
+    assert.ok(manager.includes('@"action":@"'+action+'"'));
+  assert.ok(manager.includes('list.sectionLengths=lengths;list.sectionTitles=titles'));
+  assert.ok(manager.includes('if(self.scriptInFlight){'));
+  assert.ok(manager.includes('converted?extensions:scripts'));
+  assert.ok(manager.includes('canImportPackage:scriptImport?@"script":@"extension"'));
+  assert.ok(manager.includes('[o.scriptLibrary containsObject:record]'));
+  assert.ok(manager.includes('[o.extensionLibrary containsObject:record]'));
+  assert.ok(!manager.includes('index-5'));
+  assert.ok(!manager.includes('@"action":@"file"'));
+  assert.ok(manager.includes('showPackageImportChoices:'));
+  assert.ok(choice.includes('UIModalPresentationFormSheet'));
+  assert.ok(choice.includes('o.documentEpoch!=epoch'));
+  assert.ok(choice.includes('[o pickImport:kind]')&&choice.includes('[o showURLImport:kind]'));
+  assert.ok(manager.includes('Chưa có Userscript')&&manager.includes('Chưa có Extension'));
+});
+test('recipe manager groups actions and hides unavailable task controls',()=>{
+  const rows=part('- (void)refreshRecipeLibrary:(TDBrowserList *)list {','- (BOOL)canSyncTabs {');
+  const actions=part('- (void)showRecipeEditor {','- (void)showRecipeRecord:');
+  assert.ok(rows.includes('if(stoppable){')&&rows.includes('if(resumable)'));
+  assert.ok(rows.includes('if(selected)')&&rows.includes('if(selected&&!stoppable)'));
+  assert.ok(rows.includes('list.sectionLengths=lengths;list.sectionTitles=titles'));
+  assert.ok(actions.includes('page.rows[index]')&&!actions.includes('index-6'));
+});
+test('CSS manifests include Safari description and retain real validation',()=>{
+  const diagnostics=part('- (void)runNativeCSS:(NSDictionary *)files {','- (void)checkCSS:');
+  const activation=part('- (void)activateExtension:(NSDictionary *)record {','- (void)applicationResigned:');
+  assert.ok(diagnostics.includes('manifest[@"description"]'));
+  assert.ok(diagnostics.includes('for(NSError *issue in extension.errors)'));
+  assert.ok(diagnostics.includes('extension.requestedPermissions.count'));
+  assert.ok(activation.includes('@"description":@"TeleDrive imported CSS extension"'));
+  assert.ok(activation.includes('extension.errors.count||extension.requestedPermissions.count'));
+  assert.ok(native.includes('getComputedStyle(document.getElementById'));
+});
+
+
+test('navigation failure uses a native full browser content surface, not a status strip or HTML injection',()=>{
+  const panel=part('- (void)refreshPageError {','- (void)clearPageFailure:');
+  const failed=part('- (void)webView:(WKWebView *)web didFailProvisionalNavigation:(WKNavigation *)nav withError:(NSError *)error {\n    if(web==self.preloadingTab)', '- (void)webView:(WKWebView *)web didFailNavigation:');
+  assert.ok(panel.includes('UIScrollView *scroll=[UIScrollView new]'));
+  assert.ok(panel.includes('scroll.backgroundColor=UIColor.systemBackgroundColor'));
+  assert.ok(panel.includes('scroll.bottomAnchor constraintEqualToAnchor:self.webContainer.bottomAnchor'));
+  assert.ok(panel.includes('self.web.accessibilityElementsHidden=YES'));
+  assert.ok(panel.includes('Không thể truy cập trang web'));
+  assert.ok(panel.includes('NSURLErrorCannotFindHost')&&panel.includes('NSURLErrorNotConnectedToInternet'));
+  assert.ok(panel.includes('NSURLErrorSecureConnectionFailed'));
+  assert.ok(!panel.includes('loadHTMLString'));
+  assert.ok(failed.includes('NSURLErrorCancelled')&&failed.includes('[self recordPageFailure:error web:web retryURL:pendingGet]'));
+});
+test('error state is per tab, preserves failed address, retries GET only and clears on navigation',()=>{
+  const record=part('- (void)recordPageFailure:(NSError *)error web:(WKWebView *)web retryURL:(NSURL *)retryURL {','- (void)retryFailedPage {');
+  const reload=part('- (void)reload {','// Local omnibox suggestions.');
+  assert.ok(native.includes('self.pageFailures=[NSMapTable weakToStrongObjectsMapTable]'));
+  assert.ok(record.includes('forKey:web')&&record.includes('self.address.text=target.absoluteString'));
+  assert.ok(native.includes('NSString *failedAddress=[self.pageFailures objectForKey:tab]'));
+  assert.ok(native.includes('[self clearPageFailure:web];'));
+  assert.ok(reload.includes('requestWithURL:failedURL'));
+  assert.ok(reload.includes('else if([self.pageFailures objectForKey:self.web])[self goHome]'));
+  assert.ok(native.includes('self.web&&![self.pageFailures objectForKey:self.web]&&self.tabSync.isActive'));
+  assert.ok(native.includes('[self.pageFailures removeAllObjects]'));
+});
+
+test('pasted HTTP package URLs are upgraded before any network request, never downgraded',()=>{
+  const normalize=part('static NSURL *TDPackageHTTPS(NSString *raw) {','// Explicit user-requested package download.');
+  assert.ok(normalize.includes('parts.scheme=@"https";parts.port=nil'));
+  assert.ok(normalize.includes('parts.port.integerValue!=80'));
+  assert.ok(normalize.includes('parts.fragment!=nil'));
+  assert.ok(normalize.includes('TDHTTPS(parts.URL.absoluteString'));
+  assert.ok(native.includes('if(!TDHTTPS(url.absoluteString))'));
+  assert.ok(native.includes('!TDHTTPS(request.URL.absoluteString)'));
+  assert.ok(native.includes('NSURLSessionAuthChallengePerformDefaultHandling'));
+});
+test('browser notices use one queued native popup and never the URL status strip',()=>{
+  const notice=part('- (void)notice:(NSString *)message {','- (void)showSubmenu:');
+  const status=part('- (void)refreshStatus {','// Native error surface:');
+  assert.ok(notice.includes('UIAlertControllerStyleAlert'));
+  assert.ok(notice.includes('self.noticeQueue.lastObject'));
+  assert.ok(notice.includes('[presenter isKindOfClass:UIAlertController.class]'));
+  assert.ok(!notice.includes('lastTaskStatus'));
+  assert.ok(status.includes('BOOL progress=(self.running||self.paused)'));
+  assert.ok(status.includes('self.status.hidden=!progress'));
+  assert.ok(!native.includes('self.lastTaskStatus=message'));
+  assert.ok(!native.includes('showFileImportResult'));
+  assert.ok(native.includes('[self.noticeQueue removeAllObjects]'));
+  assert.ok(native.includes('[self recordPageFailure:error web:web retryURL:pendingGet]'));
+});
+
+test('browser tools use grouped native bottom sheet and only available task actions',()=>{
+  const tools=part('- (void)showTools {','- (void)notice:');
+  assert.ok(tools.includes('UITableViewStyleInsetGrouped'));
+  assert.ok(tools.includes('UIModalPresentationPageSheet'));
+  assert.ok(tools.includes('mediumDetent')&&tools.includes('largeDetent'));
+  assert.ok(tools.includes('prefersGrabberVisible=YES'));
+  assert.ok(tools.includes('list.sectionLengths=lengths;list.sectionTitles=titles'));
+  assert.ok(!tools.includes('UIAlertControllerStyleActionSheet'));
+  assert.ok(tools.includes('if(canStart)')&&tools.includes('if(canPause)')&&tools.includes('if(canResume)')&&tools.includes('if(canStop)')&&tools.includes('if(canStopScript)'));
+  assert.ok(tools.includes('o.documentEpoch!=epoch')&&tools.includes('o.web!=weakTab'));
+  assert.ok(tools.includes('dismissViewControllerAnimated:YES completion:'));
+  assert.ok(tools.includes('[o showExtensionManager]'));
+  assert.ok(tools.includes('failedAddress.length?failedAddress:tab.URL.absoluteString'));
+  assert.ok(!native.includes('toolsPopup'));
+});
+
+test('sync toolbar shows persistent group activation and member count without changing the toggle',()=>{
+  const button=part('- (void)refreshTabSyncButton {','- (void)mirrorTabAction:');
+  assert.ok(button.includes('BOOL enabled=self.tabSync.isActive'));
+  assert.ok(button.includes('NSUInteger groupCount=followers+(leader?1:0)'));
+  assert.ok(button.includes('enabled?(ready?activeColor:waitingColor):UIColor.clearColor'));
+  assert.ok(button.includes('setTitle:enabled?'));
+  assert.ok(button.includes('self.web==leader&&followers>0'));
+  assert.ok(button.includes('UIAccessibilityTraitSelected'));
+  assert.ok(!button.includes('[self.tabSync pause]')&&!button.includes('[self.tabSync start]'));
+  assert.ok(native.includes('if(active)status=[NSString stringWithFormat'));
+  assert.ok(native.includes('[self refreshPageError];[self refreshTabSyncButton];'));
 });

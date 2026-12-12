@@ -20,6 +20,18 @@ static NSURL *TDHTTPS(NSString *raw) {
        parts.user.length || parts.password.length) return nil;
     return parts.URL;
 }
+// Accept pasted HTTP links only by upgrading to HTTPS before any network request.
+// Never fetch executable packages over plaintext or downgrade a redirect.
+static NSURL *TDPackageHTTPS(NSString *raw) {
+    if(!raw.length||raw.length>4096)return nil;
+    NSURLComponents *parts=[NSURLComponents componentsWithString:raw];
+    if(!parts.host.length||parts.user.length||parts.password.length||parts.fragment!=nil)return nil;
+    if([parts.scheme.lowercaseString isEqualToString:@"http"]){
+        if(parts.port&&parts.port.integerValue!=80)return nil;
+        parts.scheme=@"https";parts.port=nil;
+    }
+    return TDHTTPS(parts.URL.absoluteString?:@"");
+}
 // Explicit user-requested package download. Separate from the browsing profile:
 // no website cookies, credentials, cached authenticated responses or script execution.
 @interface TDPackageDownload : NSObject <NSURLSessionDataDelegate>
@@ -35,6 +47,7 @@ static NSURL *TDHTTPS(NSString *raw) {
 @implementation TDPackageDownload
 - (void)start:(NSURL *)url limit:(NSUInteger)limit completion:(void (^)(NSData *,NSString *,NSString *))completion {
     self.limit=limit;self.bytes=[NSMutableData data];self.completion=completion;
+    if(!TDHTTPS(url.absoluteString)){[self finish:nil name:nil reason:@"redirect"];return;}
     NSURLSessionConfiguration *config=NSURLSessionConfiguration.ephemeralSessionConfiguration;
     config.HTTPShouldSetCookies=NO;config.HTTPCookieStorage=nil;config.URLCredentialStorage=nil;config.URLCache=nil;
     config.requestCachePolicy=NSURLRequestReloadIgnoringLocalCacheData;
@@ -84,7 +97,14 @@ static NSURL *TDHTTPS(NSString *raw) {
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
     (void)session;if(!self.completion)return;
     NSData *data=(!error&&self.bytes.length)?[self.bytes copy]:nil;
-    [self finish:data name:task.response.suggestedFilename reason:data?nil:@"network"];
+    NSString *reason=@"network";
+    if([error.domain isEqual:NSURLErrorDomain]){
+        if(error.code==NSURLErrorSecureConnectionFailed||error.code==NSURLErrorServerCertificateUntrusted||error.code==NSURLErrorServerCertificateHasBadDate||error.code==NSURLErrorServerCertificateHasUnknownRoot||error.code==NSURLErrorServerCertificateNotYetValid)reason=@"tls";
+        else if(error.code==NSURLErrorTimedOut)reason=@"timeout";
+        else if(error.code==NSURLErrorCannotFindHost||error.code==NSURLErrorDNSLookupFailed)reason=@"dns";
+        else if(error.code==NSURLErrorCannotConnectToHost)reason=@"connect";
+    }
+    [self finish:data name:task.response.suggestedFilename reason:data?nil:reason];
 }
 @end
 
@@ -210,6 +230,22 @@ static UIViewController *TDPresenter(void) {
     if([row[@"destructive"] boolValue])cell.textLabel.textColor=UIColor.systemRedColor;
     if([row[@"titleColor"] isKindOfClass:UIColor.class])cell.textLabel.textColor=row[@"titleColor"];
     if([row[@"detailColor"] isKindOfClass:UIColor.class])cell.detailTextLabel.textColor=row[@"detailColor"];
+    // Optional symbols are used only by the package manager; other native lists are unchanged.
+    if([row[@"icon"] isKindOfClass:NSString.class]){
+        UIImageSymbolConfiguration *symbol=[UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightRegular];
+        UIImage *image=[UIImage systemImageNamed:row[@"icon"] withConfiguration:symbol];
+        UIColor *tint=[row[@"iconColor"] isKindOfClass:UIColor.class]?row[@"iconColor"]:self.view.tintColor;
+        if([row[@"disabled"] boolValue]&&!row[@"titleColor"])tint=UIColor.tertiaryLabelColor;
+        cell.imageView.image=[image imageWithTintColor:tint renderingMode:UIImageRenderingModeAlwaysOriginal];
+    }
+    if([row[@"packageRow"] boolValue]){
+        cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+        cell.detailTextLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+        cell.textLabel.adjustsFontForContentSizeCategory=YES;
+        cell.detailTextLabel.adjustsFontForContentSizeCategory=YES;
+        cell.detailTextLabel.numberOfLines=0;
+        if([row[@"disabled"] boolValue]&&!row[@"titleColor"])cell.textLabel.textColor=UIColor.secondaryLabelColor;
+    }
     if(row[@"toggle"]){
         UISwitch *toggle=[UISwitch new];toggle.on=[row[@"toggle"] boolValue];toggle.enabled=![row[@"disabled"] boolValue];
         toggle.onTintColor=self.view.tintColor;
@@ -279,19 +315,22 @@ static UIViewController *TDPresenter(void) {
 - (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
 - (void)interrupted:(NSNotification *)note {(void)note;if(self.testing){[self record:@"Session" status:@"SKIP" detail:[self tr:@"Ứng dụng đã xuống nền." en:@"App entered background."]];[self finishTest];}}
 - (void)refreshReport {
-    NSMutableArray *rows=[NSMutableArray array];
-    [rows addObject:@{@"title":self.testing?[self tr:@"Đang kiểm thử…" en:@"Testing…"]:[self tr:@"Chạy cả 3 cấp độ" en:@"Run all 3 levels"],@"titleColor":UIColor.systemGreenColor,@"disabled":@(self.testing)}];
-    [rows addObject:@{@"title":[self tr:@"Sao chép báo cáo" en:@"Copy report"],@"disabled":@(self.results.count==0||self.testing)}];
-    [rows addObject:@{@"title":[self tr:@"Trang thử nội bộ · không dùng mạng" en:@"Local fixture · no network"],@"detail":[self tr:@"Không sửa thư viện hoặc tab hiện có." en:@"Existing library and tabs are unchanged."],@"disabled":@YES}];
-    if(self.results.count){
-        NSUInteger pass=0,fail=0,skip=0;for(NSDictionary *r in self.results){if([r[@"status"] isEqual:@"PASS"])pass++;else if([r[@"status"] isEqual:@"FAIL"])fail++;else skip++;}
-        [rows addObject:@{@"title":[NSString stringWithFormat:@"%lu PASS · %lu FAIL · %lu SKIP",(unsigned long)pass,(unsigned long)fail,(unsigned long)skip],@"titleColor":fail?UIColor.systemRedColor:skip?UIColor.systemOrangeColor:UIColor.systemGreenColor,@"disabled":@YES}];
+    NSMutableArray *rows=[NSMutableArray array],*lengths=[NSMutableArray array],*titles=[NSMutableArray array];
+    [titles addObject:[self tr:@"Kiểm thử" en:@"Test"]];[lengths addObject:@2];
+    [rows addObject:@{@"title":self.testing?[self tr:@"Đang kiểm thử…" en:@"Testing…"]:[self tr:@"Chạy toàn bộ kiểm thử" en:@"Run all tests"],@"icon":@"play.circle",@"iconColor":UIColor.systemGreenColor,@"packageRow":@YES,@"disabled":@(self.testing)}];
+    [rows addObject:@{@"title":[self tr:@"Sao chép báo cáo" en:@"Copy report"],@"icon":@"doc.on.doc",@"packageRow":@YES,@"disabled":@(self.results.count==0||self.testing)}];
+    [titles addObject:[self tr:@"Tổng quan" en:@"Overview"]];[lengths addObject:@2];
+    NSUInteger pass=0,fail=0,skip=0;for(NSDictionary *result in self.results){if([result[@"status"] isEqual:@"PASS"])pass++;else if([result[@"status"] isEqual:@"FAIL"])fail++;else skip++;}
+    [rows addObject:@{@"title":[NSString stringWithFormat:@"%lu PASS · %lu FAIL · %lu SKIP",(unsigned long)pass,(unsigned long)fail,(unsigned long)skip],@"titleColor":fail?UIColor.systemRedColor:skip?UIColor.systemOrangeColor:UIColor.systemGreenColor,@"icon":@"chart.bar",@"packageRow":@YES,@"disabled":@YES}];
+    [rows addObject:@{@"title":[self tr:@"Kiểm thử nội bộ" en:@"Local fixture"],@"detail":[self tr:@"Không dùng mạng hoặc sửa tab hiện có." en:@"No network or existing tab changes."],@"packageRow":@YES,@"disabled":@YES}];
+    [titles addObject:[self tr:@"Kết quả chi tiết" en:@"Detailed results"]];[lengths addObject:@(MAX((NSUInteger)1,self.results.count))];
+    for(NSDictionary *result in self.results){
+        BOOL passed=[result[@"status"] isEqual:@"PASS"],failed=[result[@"status"] isEqual:@"FAIL"];
+        UIColor *color=passed?UIColor.systemGreenColor:failed?UIColor.systemRedColor:UIColor.systemOrangeColor;
+        [rows addObject:@{@"title":[NSString stringWithFormat:@"%@ · %@",result[@"status"],result[@"title"]],@"detail":result[@"message"],@"titleColor":color,@"icon":passed?@"checkmark.circle":failed?@"xmark.circle":@"minus.circle",@"iconColor":color,@"packageRow":@YES,@"disabled":@YES}];
     }
-    for(NSDictionary *r in self.results){
-        UIColor *color=[r[@"status"] isEqual:@"PASS"]?UIColor.systemGreenColor:[r[@"status"] isEqual:@"FAIL"]?UIColor.systemRedColor:UIColor.systemOrangeColor;
-        [rows addObject:@{@"title":[NSString stringWithFormat:@"%@ · %@",r[@"status"],r[@"title"]],@"detail":r[@"message"],@"titleColor":color,@"disabled":@YES}];
-    }
-    self.rows=rows;[self.tableView reloadData];
+    if(!self.results.count)[rows addObject:@{@"title":[self tr:@"Chưa có kết quả" en:@"No results yet"],@"packageRow":@YES,@"disabled":@YES}];
+    self.rows=rows;self.sectionLengths=lengths;self.sectionTitles=titles;[self.tableView reloadData];
 }
 - (void)record:(NSString *)name status:(NSString *)status detail:(NSString *)detail {
     [self.results addObject:@{@"title":name,@"status":status,@"message":detail?:@""}];[self refreshReport];
@@ -411,13 +450,24 @@ static UIViewController *TDPresenter(void) {
         NSURL *dir=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[@"td-selftest-" stringByAppendingString:NSUUID.UUID.UUIDString]] isDirectory:YES];
         self.fixtureDirectory=dir;
         BOOL ok=[NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:NO attributes:nil error:NULL];
-        if(ok)for(NSString *name in @[@"manifest.json",@"test.css"])if(![files[name] writeToURL:[dir URLByAppendingPathComponent:name] options:NSDataWritingAtomic error:NULL]){ok=NO;break;}
+        id original=[NSJSONSerialization JSONObjectWithData:files[@"manifest.json"] options:0 error:NULL];
+        if(![original isKindOfClass:NSDictionary.class])ok=NO;
+        NSMutableDictionary *manifest=ok?[original mutableCopy]:nil;
+        manifest[@"description"]=@"TeleDrive local CSS self-test";
+        NSData *manifestData=manifest?[NSJSONSerialization dataWithJSONObject:manifest options:0 error:NULL]:nil;
+        if(ok)ok=manifestData&&[manifestData writeToURL:[dir URLByAppendingPathComponent:@"manifest.json"] options:NSDataWritingAtomic error:NULL]&&[files[@"test.css"] writeToURL:[dir URLByAppendingPathComponent:@"test.css"] options:NSDataWritingAtomic error:NULL];
         if(!ok){[self record:@"3C · WebKit CSS" status:@"FAIL" detail:@"Fixture write failed"];[self finishTest];return;}
         __weak typeof(self) weakSelf=self;
         [WKWebExtension extensionWithResourceBaseURL:dir completionHandler:^(WKWebExtension *extension,NSError *error){
             dispatch_async(dispatch_get_main_queue(),^{
                 TDPackageSelfTest *o=weakSelf;if(!o.testing||o.generation!=token)return;
-                if(error||!extension||extension.errors.count||extension.requestedPermissions.count){[o record:@"3C · WebKit CSS" status:@"FAIL" detail:error.localizedDescription?:@"WebExtension validation failed"];[o finishTest];return;}
+                if(error||!extension||extension.errors.count||extension.requestedPermissions.count){
+                    NSMutableArray *messages=[NSMutableArray array];
+                    if(error)[messages addObject:[NSString stringWithFormat:@"%@ (%@ %ld)",error.localizedDescription,error.domain,(long)error.code]];
+                    for(NSError *issue in extension.errors)[messages addObject:[NSString stringWithFormat:@"%@ (%@ %ld)",issue.localizedDescription,issue.domain,(long)issue.code]];
+                    if(extension.requestedPermissions.count)[messages addObject:[NSString stringWithFormat:@"Unexpected API permissions: %@",extension.requestedPermissions]];
+                    [o record:@"3C · WebKit CSS" status:@"FAIL" detail:messages.count?[messages componentsJoinedByString:@"\n"]:@"WebKit returned no extension"];[o finishTest];return;
+                }
                 WKWebExtensionContext *context=[[WKWebExtensionContext alloc] initForExtension:extension];
                 context.hasAccessToPrivateData=YES;
                 for(WKWebExtensionMatchPattern *pattern in extension.allRequestedMatchPatterns)[context setPermissionStatus:WKWebExtensionContextPermissionStatusGrantedExplicitly forMatchPattern:pattern];
@@ -503,6 +553,14 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,weak) UIButton *backButton;
 @property(nonatomic,weak) UIButton *forwardButton;
 @property(nonatomic,strong) NSMapTable<WKWebView *,NSURL *> *failedPageURLs;
+@property(nonatomic,strong) NSMapTable<WKWebView *,NSDictionary *> *pageFailures;
+@property(nonatomic,strong) UIScrollView *pageErrorView;
+@property(nonatomic,weak) WKWebView *pageErrorTab;
+@property(nonatomic,strong) NSDictionary *displayedPageFailure;
+- (void)refreshPageError;
+- (void)clearPageFailure:(WKWebView *)web;
+- (void)recordPageFailure:(NSError *)error web:(WKWebView *)web retryURL:(NSURL *)retryURL;
+- (void)retryFailedPage;
 @property(nonatomic,strong) NSMapTable<WKWebView *,NSURL *> *pendingGetURLs;
 - (void)updateLanguage:(BOOL)vietnamese;
 @property(nonatomic,strong) UIView *webContainer;
@@ -578,7 +636,12 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,weak) UIAlertController *fileReadProgress;
 - (void)cancelFileImport;
 - (void)completeFileImport;
-- (void)showFileImportResult;
+@property(nonatomic,strong) NSMutableArray<NSDictionary *> *noticeQueue;
+@property(nonatomic,assign) BOOL noticeScheduled;
+@property(nonatomic,weak) UIAlertController *noticeAlert;
+- (void)notice:(NSString *)message;
+- (void)drainNotices;
+- (void)scheduleNotices;
 @property(nonatomic,strong) TDPackageDownload *packageDownload;
 @property(nonatomic,weak) UIAlertController *packageProgress;
 - (void)showURLImport:(NSString *)kind;
@@ -625,6 +688,7 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,weak) WKWebView *executingScriptWeb;
 @property(nonatomic,strong) NSHashTable<WKWebView *> *suppressAutomaticOnce;
 - (void)showExtensionManager;
+- (void)showPackageImportChoices:(NSString *)kind;
 - (void)showImportedFiles:(NSDictionary *)record;
 @property(nonatomic,strong) NSMutableArray<NSString *> *autoScriptQueue;
 @property(nonatomic,assign) NSUInteger autoScriptEpoch;
@@ -648,7 +712,6 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,assign) NSTimeInterval waitRemaining;
 @property(nonatomic,assign) BOOL waiting;
 @property(nonatomic,assign) BOOL paused;
-@property(nonatomic,strong) UIAlertController *toolsPopup;
 @property(nonatomic,copy) NSString *lastTaskStatus;
 @property(nonatomic,strong) NSURL *initialURL;
 @property(nonatomic,copy) NSArray<NSDictionary *> *steps;
@@ -729,6 +792,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     self.tabPreviews=[NSMapTable weakToStrongObjectsMapTable];self.previewRequests=[NSMapTable weakToStrongObjectsMapTable];
     self.cardProgress=[NSMapTable weakToStrongObjectsMapTable];self.cardPlaceholder=[NSMapTable weakToStrongObjectsMapTable];
     self.failedPageURLs=[NSMapTable weakToStrongObjectsMapTable];
+    self.pageFailures=[NSMapTable weakToStrongObjectsMapTable];
     self.pendingGetURLs=[NSMapTable weakToStrongObjectsMapTable];
     self.restorableURLs=[NSMapTable weakToStrongObjectsMapTable];
     self.deferredURLs=[NSMapTable weakToStrongObjectsMapTable];
@@ -785,7 +849,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self.address.heightAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;
     self.status=[UILabel new];self.status.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     self.status.textColor=UIColor.secondaryLabelColor;self.status.numberOfLines=2;
-    self.status.text=[self label:@"Trình duyệt riêng tư" en:@"Private browser"];
+    self.status.hidden=YES;self.status.text=nil;
     self.homeButton=[self toolbarIcon:@"house" fallback:@"house" action:@selector(goHome) filled:YES];
     self.toolsButton=[self toolbarIcon:@"puzzlepiece.extension" fallback:@"puzzlepiece" action:@selector(showTools) filled:YES];
     self.recipeButton=[self toolbarIcon:@"list.bullet.rectangle" fallback:@"list.bullet" action:@selector(showRecipeEditor) filled:YES];
@@ -886,7 +950,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     if(CGRectIsNull(frame)||frame.size.width<100||frame.size.height<100){[self hideRegion];return NO;}
     self.view.frame=frame;self.regionVisible=YES;self.view.hidden=NO;
     [self startPageProgress];[self refreshPageProgress];
-    [self startTabSyncControlTimer];
+    [self startTabSyncControlTimer];[self refreshTabSyncButton];
     [self scheduleSavedHomePreload];
     return YES;
 }
@@ -937,7 +1001,8 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     self.backButton.accessibilityLabel=[self label:@"Quay lại" en:@"Back"];
     self.forwardButton.accessibilityLabel=[self label:@"Tiến tới" en:@"Forward"];
     self.addTabButton.accessibilityLabel=[self label:@"Tab mới" en:@"New tab"];
-    [self refreshTabs];
+    self.displayedPageFailure=nil;[self refreshPageError];
+    [self refreshTabs];[self refreshTabSyncButton];
 }
 - (void)refreshTabs {
     [self.tabPicker setTitle:[NSString stringWithFormat:@" %lu",(unsigned long)self.tabs.count] forState:UIControlStateNormal];
@@ -970,12 +1035,12 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
         UILabel *placeholder=[self.cardPlaceholder objectForKey:tab];
         if(placeholder)placeholder.text=tab.loading?[self label:@"Đang tải…" en:@"Loading…"]:
           [self.deferredURLs objectForKey:tab]?[self label:@"Chưa mở" en:@"Not opened"]:
-          [self.failedPageURLs objectForKey:tab]?[self label:@"Không tải được trang" en:@"Page load failed"]:
+          [self.pageFailures objectForKey:tab]?[self label:@"Không tải được trang" en:@"Page load failed"]:
           [self label:@"Chưa có ảnh xem trước" en:@"No preview yet"];
     }
 }
 - (void)capturePreview:(WKWebView *)tab {
-    if(self.closed||self.foregroundInactive||!self.regionVisible||!tab||tab.hidden||tab.loading||!tab.URL||CGRectIsEmpty(tab.bounds))return;
+    if(self.closed||self.foregroundInactive||!self.regionVisible||!tab||tab.hidden||tab.loading||!tab.URL||[self.pageFailures objectForKey:tab]||CGRectIsEmpty(tab.bounds))return;
     NSURL *url=tab.URL;NSObject *request=[NSObject new];[self.previewRequests setObject:request forKey:tab];
     WKSnapshotConfiguration *config=[WKSnapshotConfiguration new];config.snapshotWidth=@240;
     __weak typeof(self) weakSelf=self;
@@ -988,7 +1053,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     }];
 }
 - (void)hideTabOverview {
-    [self.tabOverview removeFromSuperview];self.tabOverview=nil;[self.cardProgress removeAllObjects];[self.cardPlaceholder removeAllObjects];[self refreshPageProgress];
+    [self.tabOverview removeFromSuperview];self.tabOverview=nil;[self.cardProgress removeAllObjects];[self.cardPlaceholder removeAllObjects];[self refreshPageError];[self refreshPageProgress];
 }
 - (void)showTabOverview {
     if(self.closed||self.foregroundInactive||self.clearingBrowserData)return;
@@ -1093,13 +1158,129 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self refreshPageProgress];
 }
 - (void)refreshStatus {
-    if(self.running||self.paused){
-        self.status.hidden=NO;
-        self.status.text=self.lastTaskStatus?:[self label:@"Đang chạy" en:@"Running"];
-    }else{
-        self.status.hidden=!self.lastTaskStatus.length;
-        self.status.text=self.lastTaskStatus;
+    [self refreshPageError];[self refreshTabSyncButton];
+    // The strip is exclusively for live recipe progress, never notices or errors.
+    BOOL progress=(self.running||self.paused)&&(!self.web||![self.pageFailures objectForKey:self.web]);
+    self.status.hidden=!progress;
+    self.status.text=progress?(self.lastTaskStatus?:[self label:@"Đang chạy" en:@"Running"]):nil;
+}
+// Native error surface: never inject error HTML into the website's document or history.
+- (void)refreshPageError {
+    NSDictionary *failure=self.web?[self.pageFailures objectForKey:self.web]:nil;
+    if(self.closed||self.clearingBrowserData)failure=nil;
+    if(!failure){
+        [self.pageErrorView removeFromSuperview];self.pageErrorView=nil;self.pageErrorTab=nil;self.displayedPageFailure=nil;
+        if(self.web)self.web.accessibilityElementsHidden=NO;
+        return;
     }
+    if(self.pageErrorView&&self.pageErrorTab==self.web&&self.displayedPageFailure==failure){
+        self.pageErrorView.hidden=self.tabOverview!=nil;
+        if(!self.tabOverview&&!self.addressSuggestions)[self.webContainer bringSubviewToFront:self.pageErrorView];
+        return;
+    }
+    [self.pageErrorView removeFromSuperview];
+    self.pageErrorTab=self.web;self.displayedPageFailure=failure;
+    self.web.accessibilityElementsHidden=YES;
+    UIScrollView *scroll=[UIScrollView new];scroll.translatesAutoresizingMaskIntoConstraints=NO;
+    scroll.backgroundColor=UIColor.systemBackgroundColor;scroll.alwaysBounceVertical=NO;
+    scroll.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
+    scroll.accessibilityViewIsModal=YES;
+    self.pageErrorView=scroll;
+    [self.webContainer addSubview:scroll];
+    [NSLayoutConstraint activateConstraints:@[
+        [scroll.leadingAnchor constraintEqualToAnchor:self.webContainer.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:self.webContainer.trailingAnchor],
+        [scroll.topAnchor constraintEqualToAnchor:self.webContainer.topAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:self.webContainer.bottomAnchor]
+    ]];
+    UIView *content=[UIView new];content.translatesAutoresizingMaskIntoConstraints=NO;[scroll addSubview:content];
+    [NSLayoutConstraint activateConstraints:@[
+        [content.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor],
+        [content.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor],
+        [content.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor],
+        [content.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor],
+        [content.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor]
+    ]];
+    NSInteger code=[failure[@"code"] integerValue];BOOL network=[failure[@"domain"] isEqual:NSURLErrorDomain];
+    NSString *heading=[self label:@"Không thể truy cập trang web" en:@"This site can’t be reached"];
+    NSString *reason=[self label:@"Không thể kết nối đến máy chủ." en:@"Could not connect to the server."];
+    NSString *symbol=@"doc.text.magnifyingglass";
+    if(network)switch(code){
+        case NSURLErrorNotConnectedToInternet:
+            heading=[self label:@"Không có kết nối Internet" en:@"No internet connection"];reason=[self label:@"Kiểm tra Wi-Fi hoặc dữ liệu di động." en:@"Check Wi-Fi or mobile data."];symbol=@"wifi.slash";break;
+        case NSURLErrorCannotFindHost:case NSURLErrorDNSLookupFailed:
+            reason=[self label:@"Không tìm thấy địa chỉ máy chủ (DNS)." en:@"The server address could not be found (DNS)."];break;
+        case NSURLErrorTimedOut:
+            reason=[self label:@"Máy chủ phản hồi quá lâu." en:@"The server took too long to respond."];break;
+        case NSURLErrorNetworkConnectionLost:
+            reason=[self label:@"Kết nối mạng bị gián đoạn." en:@"The network connection was interrupted."];break;
+        case NSURLErrorSecureConnectionFailed:case NSURLErrorServerCertificateHasBadDate:case NSURLErrorServerCertificateUntrusted:case NSURLErrorServerCertificateHasUnknownRoot:case NSURLErrorServerCertificateNotYetValid:
+            heading=[self label:@"Kết nối không an toàn" en:@"Connection is not secure"];reason=[self label:@"Không thể xác minh kết nối bảo mật với máy chủ." en:@"The secure connection to the server could not be verified."];symbol=@"lock.shield";break;
+        default:break;
+    }
+    else if([failure[@"domain"] isEqual:WKErrorDomain]&&code==WKErrorWebContentProcessTerminated){
+        heading=[self label:@"Trang web đã dừng" en:@"Page stopped"];reason=[self label:@"Tiến trình hiển thị trang đã kết thúc." en:@"The web content process terminated."];
+    }
+    UIImageView *icon=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:38 weight:UIImageSymbolWeightRegular]]];
+    icon.tintColor=UIColor.secondaryLabelColor;icon.contentMode=UIViewContentModeScaleAspectFit;
+    icon.isAccessibilityElement=NO;
+    UIView *iconRow=[UIView new];icon.translatesAutoresizingMaskIntoConstraints=NO;[iconRow addSubview:icon];
+    [NSLayoutConstraint activateConstraints:@[[icon.leadingAnchor constraintEqualToAnchor:iconRow.leadingAnchor],[icon.topAnchor constraintEqualToAnchor:iconRow.topAnchor],[icon.bottomAnchor constraintEqualToAnchor:iconRow.bottomAnchor],[icon.widthAnchor constraintEqualToConstant:48],[icon.heightAnchor constraintEqualToConstant:48]]];
+    UILabel *(^label)(NSString *,UIFontTextStyle,UIColor *)=^UILabel *(NSString *value,UIFontTextStyle style,UIColor *color){
+        UILabel *l=[UILabel new];l.text=value;l.font=[UIFont preferredFontForTextStyle:style];l.adjustsFontForContentSizeCategory=YES;l.textColor=color;l.numberOfLines=0;l.lineBreakMode=NSLineBreakByWordWrapping;return l;
+    };
+    UILabel *title=label(heading,UIFontTextStyleTitle1,UIColor.labelColor);title.accessibilityTraits|=UIAccessibilityTraitHeader;
+    NSString *host=failure[@"host"]?:@"";
+    UILabel *site=label(host,UIFontTextStyleHeadline,UIColor.labelColor);site.hidden=!host.length;
+    UILabel *message=label(reason,UIFontTextStyleBody,UIColor.secondaryLabelColor);
+    UILabel *detail=label([NSString stringWithFormat:@"%@: %ld",[self label:@"Mã lỗi" en:@"Error code"],(long)code],UIFontTextStyleFootnote,UIColor.secondaryLabelColor);
+    BOOL retry=[self.failedPageURLs objectForKey:self.web]!=nil;
+    UIButtonConfiguration *buttonConfig=[UIButtonConfiguration filledButtonConfiguration];
+    buttonConfig.title=retry?[self label:@"Tải lại" en:@"Reload"]:[self label:@"Về trang chủ" en:@"Go to homepage"];
+    buttonConfig.baseBackgroundColor=UIColor.systemBlueColor;buttonConfig.cornerStyle=UIButtonConfigurationCornerStyleCapsule;
+    buttonConfig.contentInsets=NSDirectionalEdgeInsetsMake(12,24,12,24);
+    UIButton *button=[UIButton buttonWithConfiguration:buttonConfig primaryAction:nil];
+    [button addTarget:self action:@selector(retryFailedPage) forControlEvents:UIControlEventTouchUpInside];
+    UIView *buttonRow=[UIView new];button.translatesAutoresizingMaskIntoConstraints=NO;[buttonRow addSubview:button];
+    [NSLayoutConstraint activateConstraints:@[[button.trailingAnchor constraintEqualToAnchor:buttonRow.trailingAnchor],[button.leadingAnchor constraintGreaterThanOrEqualToAnchor:buttonRow.leadingAnchor],[button.topAnchor constraintEqualToAnchor:buttonRow.topAnchor],[button.bottomAnchor constraintEqualToAnchor:buttonRow.bottomAnchor],[button.heightAnchor constraintGreaterThanOrEqualToConstant:44]]];
+    UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[iconRow,title,site,message,detail,buttonRow]];
+    stack.axis=UILayoutConstraintAxisVertical;stack.spacing=12;stack.translatesAutoresizingMaskIntoConstraints=NO;
+    [stack setCustomSpacing:24 afterView:iconRow];[stack setCustomSpacing:28 afterView:detail];
+    [content addSubview:stack];
+    NSLayoutConstraint *width=[stack.widthAnchor constraintEqualToAnchor:content.widthAnchor constant:-64];width.priority=UILayoutPriorityDefaultHigh;
+    [NSLayoutConstraint activateConstraints:@[[stack.topAnchor constraintEqualToAnchor:content.topAnchor constant:64],[stack.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-40],[stack.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],[stack.leadingAnchor constraintGreaterThanOrEqualToAnchor:content.leadingAnchor constant:24],[stack.trailingAnchor constraintLessThanOrEqualToAnchor:content.trailingAnchor constant:-24],[stack.widthAnchor constraintLessThanOrEqualToConstant:480],width]];
+    scroll.hidden=self.tabOverview!=nil;
+    if(self.tabOverview)[self.webContainer bringSubviewToFront:self.tabOverview];
+    if(self.addressSuggestions)[self.webContainer bringSubviewToFront:self.addressSuggestions];
+}
+- (void)clearPageFailure:(WKWebView *)web {
+    if(!web)return;
+    [self.pageFailures removeObjectForKey:web];[self.failedPageURLs removeObjectForKey:web];web.accessibilityElementsHidden=NO;
+    if(web==self.web)[self refreshPageError];
+    [self refreshTabSyncButton];
+}
+- (void)recordPageFailure:(NSError *)error web:(WKWebView *)web retryURL:(NSURL *)retryURL {
+    if(!web||![self.tabs containsObject:web]||self.closed||self.clearingBrowserData)return;
+    NSURL *reported=error.userInfo[NSURLErrorFailingURLErrorKey];
+    if(![reported isKindOfClass:NSURL.class])reported=nil;
+    NSURL *target=TDHTTPS(reported.absoluteString?:@"")?:retryURL?:TDHTTPS(web.URL.absoluteString?:@"");
+    if(retryURL)[self.failedPageURLs setObject:retryURL forKey:web];
+    else [self.failedPageURLs removeObjectForKey:web];
+    [self.pageFailures setObject:@{@"host":target.host?:@"",@"url":target.absoluteString?:@"",@"domain":error.domain?:@"",@"code":@(error.code)} forKey:web];
+    [self.tabPreviews removeObjectForKey:web];[self.previewRequests removeObjectForKey:web];
+    if(web==self.web){
+        [self.tabSync invalidateControlCapture];self.autoScriptQueue=nil;
+        if(!self.address.isFirstResponder&&target)self.address.text=target.absoluteString;
+        self.lastTaskStatus=nil;[self refreshStatus];
+        if(!self.tabOverview&&!self.address.isFirstResponder)UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification,self.pageErrorView);
+    }
+    if(self.tabOverview)[self rebuildTabOverview];
+    [self refreshPageProgress];
+}
+- (void)retryFailedPage {
+    if(self.closed||self.foregroundInactive||self.clearingBrowserData||!self.regionVisible||!self.web||self.pageErrorTab!=self.web||![self.pageFailures objectForKey:self.web])return;
+    if([self.failedPageURLs objectForKey:self.web])[self reload];
+    else [self goHome];
 }
 // Automatically prepare previously opened homepages sequentially using their
 // retained WebViews and the standard HTTP cache. No speculative URL crawling,
@@ -1170,13 +1351,13 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     }else if(self.running||self.paused)[self stopRecipe];
     self.documentEpoch++;
     if(!self.running&&!self.paused){
-        NSURL *failedURL=[self.failedPageURLs objectForKey:tab];
-        self.lastTaskStatus=failedURL?[self label:@"Không tải được trang" en:@"Page load failed"]:nil;
+        self.lastTaskStatus=nil;
     }
     self.web=tab;
     for(WKWebView *view in self.tabs)view.hidden=view!=tab;
     NSURL *deferred=[self.deferredURLs objectForKey:tab];
-    self.address.text=(deferred?:tab.URL?:promotedURL).absoluteString?:@"";
+    NSString *failedAddress=[self.pageFailures objectForKey:tab][@"url"];
+    self.address.text=failedAddress.length?failedAddress:(deferred?:tab.URL?:promotedURL).absoluteString?:@"";
     [self refreshTabs];[self refreshStatus];[self refreshPageProgress];[self refreshTabSyncButton];
     if(deferred){[self.deferredURLs removeObjectForKey:tab];[tab loadRequest:[NSURLRequest requestWithURL:deferred]];}
     [self saveTabSession];[self scheduleSavedHomePreload];
@@ -1234,7 +1415,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     if(tab==self.preloadingTab){self.preloadingTab=nil;self.preloadingURL=nil;}
     [tab stopLoading];tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab removeFromSuperview];
     [self.tabPreviews removeObjectForKey:tab];[self.previewRequests removeObjectForKey:tab];
-    [self.failedPageURLs removeObjectForKey:tab];
+    [self clearPageFailure:tab];
     [self.pendingGetURLs removeObjectForKey:tab];
     [self.restorableURLs removeObjectForKey:tab];[self.deferredURLs removeObjectForKey:tab];
     [self.tabSync removeTab:tab];[self.tabSync invalidateControlCapture];
@@ -1259,24 +1440,34 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     NSString *origin=TDOrigin(self.web.URL);
     NSUInteger index=[self.tabs indexOfObjectIdenticalTo:self.web];
     list.title=[NSString stringWithFormat:@"%@ · %lu",[self label:@"Kịch bản tab" en:@"Tab recipes"],(unsigned long)(index==NSNotFound?0:index+1)];
-    NSMutableArray *rows=[NSMutableArray arrayWithArray:@[
-        @{@"title":self.web.URL.host?:[self label:@"Chưa mở website" en:@"No website"],@"detail":origin,@"disabled":@YES},
-        @{@"title":[self label:@"Chỉnh sửa Automation tab này" en:@"Edit this tab's automation"],
-          @"detail":[self selectedRecipe]?[NSString stringWithFormat:@"%@ · %lu %@",[self selectedRecipe][@"name"],(unsigned long)[[self selectedRecipe][@"steps"] count],[self label:@"bước" en:@"steps"]]:[self label:@"Chưa gán kịch bản · Tạo mới" en:@"No assigned recipe · Create one"],
-          @"disabled":@(!origin.length||!self.libraryURL||self.scriptInFlight)},
-        @{@"title":[self label:@"Tạo kịch bản mới" en:@"New recipe"],@"disabled":@(!origin.length||self.recipeLibrary.count>=50||!self.libraryURL)},
-        @{@"title":[self label:@"Chạy kịch bản đã gán" en:@"Run assigned recipe"],@"detail":[self selectedRecipe][@"name"]?:@"—",@"disabled":@(![self selectedRecipe]||self.scriptInFlight||self.web.loading)},
-        @{@"title":[self label:@"Tiếp tục tác vụ tab này" en:@"Resume this tab"],@"disabled":@(!(self.paused&&self.recipeWeb==self.web)&&![self.pausedRecipes objectForKey:self.web])},
-        @{@"title":[self label:@"Dừng tác vụ tab này" en:@"Stop this tab"],@"destructive":@YES,@"disabled":@(!(self.recipeWeb==self.web&&(self.running||self.paused))&&![self.pausedRecipes objectForKey:self.web])}
-    ]];
-    for(NSDictionary *record in self.recipeLibrary){
-        BOOL selected=[record[@"id"] isEqual:[self.tabRecipes objectForKey:self.web]];
-        [rows addObject:@{@"title":record[@"name"],@"detail":[NSString stringWithFormat:@"%@ · %lu %@",record[@"origin"],(unsigned long)[record[@"steps"] count],[self label:@"bước" en:@"steps"]],@"checked":@(selected)}];
+    NSDictionary *selected=[self selectedRecipe];
+    BOOL resumable=(self.paused&&self.recipeWeb==self.web)||[self.pausedRecipes objectForKey:self.web]!=nil;
+    BOOL stoppable=(self.recipeWeb==self.web&&(self.running||self.paused))||resumable;
+    NSMutableArray *rows=[NSMutableArray array],*lengths=[NSMutableArray array],*titles=[NSMutableArray array];
+    [titles addObject:[self label:@"Tab hiện tại" en:@"Current tab"]];[lengths addObject:@1];
+    [rows addObject:@{@"title":self.web.URL.host?:[self label:@"Chưa mở website" en:@"No website"],@"detail":selected?[NSString stringWithFormat:@"%@ · %lu %@",selected[@"name"],(unsigned long)[selected[@"steps"] count],[self label:@"bước" en:@"steps"]]:[self label:@"Chưa gán kịch bản" en:@"No assigned recipe"],@"icon":@"globe",@"packageRow":@YES,@"disabled":@YES}];
+    [titles addObject:[self label:@"Kịch bản" en:@"Recipe"]];NSUInteger before=rows.count;
+    if(selected)[rows addObject:@{@"title":[self label:@"Chỉnh sửa kịch bản" en:@"Edit recipe"],@"icon":@"pencil",@"packageRow":@YES,@"action":@"edit",@"disabled":@(!origin.length||!self.libraryURL||self.scriptInFlight)}];
+    [rows addObject:@{@"title":[self label:@"Tạo kịch bản mới" en:@"New recipe"],@"icon":@"plus.circle",@"packageRow":@YES,@"action":@"new",@"disabled":@(!origin.length||self.recipeLibrary.count>=50||!self.libraryURL||self.scriptInFlight)}];
+    if(selected&&!stoppable)[rows addObject:@{@"title":[self label:@"Chạy kịch bản" en:@"Run recipe"],@"icon":@"play.circle",@"iconColor":UIColor.systemGreenColor,@"packageRow":@YES,@"action":@"run",@"disabled":@(self.scriptInFlight||self.web.loading)}];
+    [lengths addObject:@(rows.count-before)];
+    if(stoppable){
+        [titles addObject:[self label:@"Tác vụ" en:@"Task"]];before=rows.count;
+        if(resumable)[rows addObject:@{@"title":[self label:@"Tiếp tục" en:@"Resume"],@"icon":@"play.circle",@"packageRow":@YES,@"action":@"resume"}];
+        [rows addObject:@{@"title":[self label:@"Dừng tác vụ" en:@"Stop task"],@"icon":@"stop.circle",@"iconColor":UIColor.systemRedColor,@"packageRow":@YES,@"destructive":@YES,@"action":@"stop"}];
+        [lengths addObject:@(rows.count-before)];
     }
-    list.rows=rows;[list.tableView reloadData];
+    [titles addObject:[NSString stringWithFormat:@"%@ (%lu)",[self label:@"Kịch bản đã lưu" en:@"Saved recipes"],(unsigned long)self.recipeLibrary.count]];
+    [lengths addObject:@(MAX((NSUInteger)1,self.recipeLibrary.count))];
+    for(NSDictionary *record in self.recipeLibrary){
+        BOOL assigned=[record[@"id"] isEqual:[self.tabRecipes objectForKey:self.web]];
+        [rows addObject:@{@"title":record[@"name"],@"detail":[NSString stringWithFormat:@"%@ · %lu %@",record[@"origin"],(unsigned long)[record[@"steps"] count],[self label:@"bước" en:@"steps"]],@"icon":@"list.bullet.rectangle",@"packageRow":@YES,@"checked":@(assigned),@"action":@"record",@"record":record}];
+    }
+    if(!self.recipeLibrary.count)[rows addObject:@{@"title":[self label:@"Chưa có kịch bản" en:@"No saved recipes"],@"icon":@"tray",@"packageRow":@YES,@"disabled":@YES}];
+    list.rows=rows;list.sectionLengths=lengths;list.sectionTitles=titles;[list.tableView reloadData];
 }
 - (BOOL)canSyncTabs {
-    return self.tabSync.isActive&&self.web==self.tabSync.leader&&self.tabSync.targetCount>0&&self.regionVisible&&!self.closed&&!self.foregroundInactive&&!self.clearingBrowserData&&
+    return self.web&&![self.pageFailures objectForKey:self.web]&&self.tabSync.isActive&&self.web==self.tabSync.leader&&self.tabSync.targetCount>0&&self.regionVisible&&!self.closed&&!self.foregroundInactive&&!self.clearingBrowserData&&
         !self.running&&!self.paused&&!self.scriptInFlight&&!self.importPicker&&!self.pendingImportURL&&!self.fileReadInFlight&&!self.packageDownload&&!self.extensionLoading&&!self.tabOverview&&!self.address.isFirstResponder&&![self activeBrowserModal]&&UIApplication.sharedApplication.applicationState==UIApplicationStateActive;
 }
 - (void)startTabSyncControlTimer {
@@ -1299,11 +1490,32 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self refreshTabSyncButton];
 }
 - (void)refreshTabSyncButton {
-    BOOL enabled=self.tabSync.isActive,leader=self.tabSync.leader&&self.web==self.tabSync.leader&&self.tabSync.targetCount>0;
-    self.syncButton.backgroundColor=enabled?[self.view.tintColor colorWithAlphaComponent:0.16]:UIColor.clearColor;
-    self.syncButton.accessibilityValue=!enabled?[self label:@"Tắt" en:@"Off"]:leader?[self label:@"Đang đồng bộ" en:@"On"]:[self label:@"Đang bật · chờ tab chính và tab phụ" en:@"On · waiting for leader and followers"];
-    UIImage *image=enabled?[UIImage systemImageNamed:leader?@"checkmark.circle.fill":@"pause.circle"]:[UIImage systemImageNamed:@"rectangle.2.swap"];
-    [self.syncButton setImage:image?:[UIImage systemImageNamed:@"arrow.triangle.2.circlepath"] forState:UIControlStateNormal];
+    BOOL enabled=self.tabSync.isActive;
+    WKWebView *leader=self.tabSync.leader;
+    NSUInteger followers=self.tabSync.targetCount;
+    NSUInteger groupCount=followers+(leader?1:0);
+    // Enabled is the user's persistent group toggle, not an individual mirror event.
+    BOOL ready=enabled&&leader&&self.web==leader&&followers>0&&![self.pageFailures objectForKey:leader];
+    UIColor *activeColor=[UIColor colorWithRed:0.09 green:0.47 blue:0.28 alpha:1];
+    UIColor *waitingColor=[UIColor colorWithRed:0.57 green:0.33 blue:0.06 alpha:1];
+    self.syncButton.backgroundColor=enabled?(ready?activeColor:waitingColor):UIColor.clearColor;
+    self.syncButton.tintColor=enabled?UIColor.whiteColor:self.view.tintColor;
+    [self.syncButton setTitleColor:enabled?UIColor.whiteColor:self.view.tintColor forState:UIControlStateNormal];
+    [self.syncButton setTitle:enabled?[NSString stringWithFormat:@" %lu",(unsigned long)groupCount]:@"" forState:UIControlStateNormal];
+    self.syncButton.titleLabel.font=[UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightSemibold];
+    NSString *symbol=!enabled?@"rectangle.2.swap":ready?@"rectangle.2.swap":@"pause.circle";
+    UIImageSymbolConfiguration *config=[UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIImageSymbolWeightMedium];
+    UIImage *image=[UIImage systemImageNamed:symbol withConfiguration:config]?:[UIImage systemImageNamed:@"arrow.triangle.2.circlepath" withConfiguration:config];
+    [self.syncButton setImage:[image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate] forState:UIControlStateNormal];
+    NSString *status=!enabled?[self label:@"Đã tắt" en:@"Off"]:
+      !leader?[self label:@"Đang bật · chưa chọn tab chính" en:@"On · no leader"]:
+      !followers?[self label:@"Đang bật · chưa có tab phụ" en:@"On · no followers"]:
+      self.web!=leader?[self label:@"Đang bật · trở về tab chính" en:@"On · return to leader"]:
+      [self.pageFailures objectForKey:leader]?[self label:@"Đang bật · tab chính gặp lỗi" en:@"On · leader page failed"]:
+      [self label:@"Đang bật · sẵn sàng đồng bộ" en:@"On · ready to synchronize"];
+    self.syncButton.accessibilityValue=enabled?[NSString stringWithFormat:@"%@ · %lu %@",status,(unsigned long)groupCount,[self label:@"tab" en:@"tabs"]]:status;
+    if(enabled)self.syncButton.accessibilityTraits|=UIAccessibilityTraitSelected;
+    else self.syncButton.accessibilityTraits&=~UIAccessibilityTraitSelected;
 }
 - (void)mirrorTabAction:(TDTabSyncAction)action URL:(NSURL *)url {
     if(![self canSyncTabs])return;
@@ -1321,16 +1533,18 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     NSUInteger leader=[self.tabs indexOfObjectIdenticalTo:self.tabSync.leader];
     NSString *leaderText=leader==NSNotFound?@"—":[NSString stringWithFormat:@"Tab %lu · %@",(unsigned long)leader+1,self.tabSync.leader.URL.host?:@"—"];
     BOOL active=self.tabSync.isActive;
+    NSUInteger groupCount=self.tabSync.targetCount+(self.tabSync.leader?1:0);
     BOOL canStart=self.tabSync.targetCount>0&&self.tabSync.leader==self.web&&!self.running&&!self.paused&&!self.scriptInFlight&&!self.tabOverview;
     NSString *status=active?(!self.tabSync.leader?[self label:@"Đang bật · chọn tab chính" en:@"On · choose leader"]:!self.tabSync.targetCount?[self label:@"Đang bật · thêm tab phụ" en:@"On · add followers"]:self.web==self.tabSync.leader?[self label:@"Đang bật" en:@"On"]:[self label:@"Đang bật · trở về tab chính để tiếp tục" en:@"On · return to leader to continue"]):
       !self.tabSync.targetCount?[self label:@"Chưa chọn tab phụ" en:@"No followers selected"]:
       self.tabSync.leader!=self.web?[self label:@"Hãy mở tab chính trước" en:@"Open the leader first"]:
       !canStart?[self label:@"Dừng tác vụ hoặc đóng quản lý tab trước" en:@"Stop tasks or close tab overview first"]:
       [self label:@"Đã chọn tab · chưa bật đồng bộ" en:@"Tabs selected · synchronization off"];
+    if(active)status=[NSString stringWithFormat:@"%@ · %lu %@",status,(unsigned long)groupCount,[self label:@"tab trong nhóm" en:@"tabs in group"]];
     NSMutableArray *rows=[NSMutableArray arrayWithArray:@[
       @{@"title":[self label:@"Tab điều khiển" en:@"Leader tab"],@"detail":leaderText,@"disabled":@YES},
       @{@"title":[self label:@"Dùng tab hiện tại làm chính" en:@"Make current tab leader"],@"action":@"leader",@"disabled":@(self.tabSync.leader==self.web)},
-      @{@"title":[self label:@"Đồng bộ nhóm" en:@"Group synchronization"],@"detail":status,@"toggle":@(active),@"action":@"toggle",@"disabled":@(!active&&!canStart)}
+      @{@"title":[self label:@"Đồng bộ nhóm" en:@"Group synchronization"],@"detail":status,@"detailColor":active?UIColor.systemGreenColor:UIColor.secondaryLabelColor,@"toggle":@(active),@"action":@"toggle",@"disabled":@(!active&&!canStart)}
     ]];
     NSMutableArray *selectedRows=[NSMutableArray array],*availableRows=[NSMutableArray array];
     for(WKWebView *tab in self.tabs){
@@ -1403,13 +1617,16 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     list.onSelect=^(NSUInteger index){
         TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;
         if(!o||!page||o.closed||o.foregroundInactive||o.web!=tab)return;
-        if(index==1&&TDOrigin(tab.URL).length&&!o.scriptInFlight)[o editRecipe:[o selectedRecipe] from:page tabOnly:YES];
-        else if(index==2&&TDOrigin(tab.URL).length&&o.recipeLibrary.count<50)[o editRecipe:nil from:page];
-        else if(index==3&&[o selectedRecipe]){
+        if(index>=page.rows.count)return;
+        NSDictionary *row=page.rows[index];NSString *action=row[@"action"];
+        if([row[@"disabled"] boolValue])return;
+        if([action isEqual:@"edit"]&&[o selectedRecipe]&&TDOrigin(tab.URL).length&&!o.scriptInFlight)[o editRecipe:[o selectedRecipe] from:page tabOnly:YES];
+        else if([action isEqual:@"new"]&&TDOrigin(tab.URL).length&&o.recipeLibrary.count<50&&!o.scriptInFlight)[o editRecipe:nil from:page];
+        else if([action isEqual:@"run"]&&[o selectedRecipe]){
             [o discardTabRecipe];[page.navigationController dismissViewControllerAnimated:YES completion:^{if(o.web==tab)[o startRecipe];}];
-        }else if(index==4){[page.navigationController dismissViewControllerAnimated:YES completion:^{if(o.web==tab)[o resumeTabRecipe];}];}
-        else if(index==5){[o discardTabRecipe];[o refreshRecipeLibrary:page];}
-        else if(index>=6&&index-6<o.recipeLibrary.count)[o showRecipeRecord:o.recipeLibrary[index-6] from:page];
+        }else if([action isEqual:@"resume"]){[page.navigationController dismissViewControllerAnimated:YES completion:^{if(o.web==tab)[o resumeTabRecipe];}];}
+        else if([action isEqual:@"stop"]){[o discardTabRecipe];[o refreshRecipeLibrary:page];}
+        else if([action isEqual:@"record"]&&[o.recipeLibrary containsObject:row[@"record"]])[o showRecipeRecord:row[@"record"] from:page];
     };
     [self refreshRecipeLibrary:list];
     UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
@@ -1976,7 +2193,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
         [self hideTabOverview];
         for(WKWebView *tab in self.tabs){tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab stopLoading];[tab removeFromSuperview];}
         [self.tabs removeAllObjects];[self.tabRecipes removeAllObjects];[self.pausedRecipes removeAllObjects];self.executingScriptWeb=nil;self.web=nil;self.address.text=@"";
-        [self.restorableURLs removeAllObjects];[self.deferredURLs removeAllObjects];[self.pendingGetURLs removeAllObjects];[self.failedPageURLs removeAllObjects];[self.tabPreviews removeAllObjects];
+        [self.restorableURLs removeAllObjects];[self.deferredURLs removeAllObjects];[self.pendingGetURLs removeAllObjects];[self.failedPageURLs removeAllObjects];[self.pageFailures removeAllObjects];[self refreshPageError];[self.tabPreviews removeAllObjects];
         if(self.tabSessionURL)[NSFileManager.defaultManager removeItemAtURL:self.tabSessionURL error:NULL];
     }
     __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakList=list;
@@ -1997,40 +2214,97 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     }];
 }
 - (void)showTools {
-    if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||[self activeBrowserModal])return;
-    UIAlertController *menu=[UIAlertController alertControllerWithTitle:[self label:@"Tiện ích mở rộng" en:@"Extensions"]
-        message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-    self.toolsPopup=menu;
-    __weak typeof(self) weakSelf=self;
-    void(^add)(NSString *,UIAlertActionStyle,BOOL,void(^)(TDPrivateBrowser *))=^(NSString *title,UIAlertActionStyle style,BOOL enabled,void(^run)(TDPrivateBrowser *)){
-        UIAlertAction *action=[UIAlertAction actionWithTitle:title style:style handler:^(UIAlertAction *a){
-            (void)a;TDPrivateBrowser *owner=weakSelf;owner.toolsPopup=nil;if(owner&&!owner.closed&&run){
-                // Action-sheet dismissal must finish before opening a second native modal.
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,400*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
-                    if(!owner.closed&&![owner activeBrowserModal])run(owner);
-                });
-            }
+    if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||!self.web||[self activeBrowserModal])return;
+    TDBrowserList *list=[[TDBrowserList alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    list.title=[self label:@"Tiện ích mở rộng" en:@"Extensions and tools"];
+    list.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:list action:@selector(done)];
+    list.view.tintColor=self.view.tintColor;
+    NSMutableArray<NSDictionary *> *rows=[NSMutableArray array];
+    NSMutableArray<NSNumber *> *lengths=[NSMutableArray array];
+    NSMutableArray<NSString *> *titles=[NSMutableArray array];
+    [titles addObject:[self label:@"Tiện ích" en:@"Add-ons"]];[lengths addObject:@1];
+    [rows addObject:@{@"title":[self label:@"Quản lý tiện ích" en:@"Manage add-ons"],@"detail":@"Userscript & Extension",@"icon":@"puzzlepiece.extension",@"iconColor":UIColor.systemBlueColor,@"packageRow":@YES,@"action":@"manage"}];
+    WKWebView *tab=self.web;NSUInteger epoch=self.documentEpoch;
+    BOOL failed=[self.pageFailures objectForKey:tab]!=nil;
+    BOOL canStart=!failed&&!self.running&&!self.paused&&!self.scriptInFlight&&!self.extensionLoading&&!tab.loading&&[self selectedRecipe]!=nil;
+    BOOL canPause=self.running&&self.waiting&&self.recipeWeb==tab;
+    BOOL canResume=!failed&&((self.paused&&self.recipeWeb==tab)||(!self.running&&!self.paused&&!self.scriptInFlight&&!tab.loading&&[self.pausedRecipes objectForKey:tab]!=nil));
+    BOOL canStop=(self.recipeWeb==tab&&(self.running||self.paused))||[self.pausedRecipes objectForKey:tab]!=nil;
+    BOOL canStopScript=self.scriptInFlight&&self.executingScriptWeb==tab;
+    NSUInteger before=rows.count;
+    if(canStart)[rows addObject:@{@"title":[self label:@"Chạy Auto" en:@"Run Auto"],@"icon":@"play.circle",@"iconColor":UIColor.systemGreenColor,@"packageRow":@YES,@"action":@"run"}];
+    if(canPause)[rows addObject:@{@"title":[self label:@"Tạm dừng" en:@"Pause"],@"icon":@"pause.circle",@"iconColor":UIColor.systemOrangeColor,@"packageRow":@YES,@"action":@"pause"}];
+    if(canResume)[rows addObject:@{@"title":[self label:@"Tiếp tục" en:@"Resume"],@"icon":@"play.circle",@"iconColor":UIColor.systemGreenColor,@"packageRow":@YES,@"action":@"resume"}];
+    if(canStop)[rows addObject:@{@"title":[self label:@"Dừng tác vụ" en:@"Stop task"],@"icon":@"stop.circle",@"iconColor":UIColor.systemRedColor,@"destructive":@YES,@"packageRow":@YES,@"action":@"stop"}];
+    if(canStopScript)[rows addObject:@{@"title":[self label:@"Dừng JavaScript" en:@"Stop JavaScript"],@"icon":@"stop.circle",@"iconColor":UIColor.systemRedColor,@"destructive":@YES,@"packageRow":@YES,@"action":@"stopScript"}];
+    if(rows.count>before){[titles addObject:[self label:@"Tác vụ" en:@"Tasks"]];[lengths addObject:@(rows.count-before)];}
+    NSString *failedAddress=[self.pageFailures objectForKey:tab][@"url"];
+    NSString *address=failedAddress.length?failedAddress:tab.URL.absoluteString;
+    if(address.length){
+        [titles addObject:[self label:@"Trang web" en:@"Web page"]];[lengths addObject:@1];
+        [rows addObject:@{@"title":[self label:@"Sao chép địa chỉ" en:@"Copy page address"],@"icon":@"doc.on.doc",@"packageRow":@YES,@"action":@"copy"}];
+    }
+    list.rows=rows;list.sectionLengths=lengths;list.sectionTitles=titles;
+    __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakList=list;__weak WKWebView *weakTab=tab;
+    list.onClose=^{[weakList.navigationController dismissViewControllerAnimated:YES completion:nil];};
+    list.onSelect=^(NSUInteger index){
+        TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;
+        if(!o||!page||o.closed||o.foregroundInactive||o.web!=weakTab||o.documentEpoch!=epoch||index>=page.rows.count)return;
+        NSString *action=page.rows[index][@"action"];
+        [page.navigationController dismissViewControllerAnimated:YES completion:^{
+            if(o.closed||o.foregroundInactive||!o.regionVisible||o.clearingBrowserData||o.web!=weakTab||o.documentEpoch!=epoch||[o activeBrowserModal])return;
+            if([action isEqual:@"manage"])[o showExtensionManager];
+            else if([action isEqual:@"run"])[o startRecipe];
+            else if([action isEqual:@"pause"]&&o.recipeWeb==weakTab)[o pauseRecipe];
+            else if([action isEqual:@"resume"])[o resumeTabRecipe];
+            else if([action isEqual:@"stop"])[o discardTabRecipe];
+            else if([action isEqual:@"stopScript"]&&o.scriptInFlight&&o.executingScriptWeb==weakTab)[o stopScriptExecution];
+            else if([action isEqual:@"copy"]&&address.length)UIPasteboard.generalPasteboard.string=address;
         }];
-        action.enabled=enabled;[menu addAction:action];
     };
-    BOOL canStart=!self.running&&!self.paused&&!self.scriptInFlight&&!self.web.loading&&[self selectedRecipe]!=nil;
-    add([self label:@"Chạy Auto" en:@"Run Auto"],UIAlertActionStyleDefault,canStart,^(TDPrivateBrowser *o){[o startRecipe];});
-    if(self.running)add([self label:@"Tạm dừng" en:@"Pause"],UIAlertActionStyleDefault,self.waiting,^(TDPrivateBrowser *o){[o pauseRecipe];});
-    if(self.paused||[self.pausedRecipes objectForKey:self.web])add([self label:@"Tiếp tục" en:@"Resume"],UIAlertActionStyleDefault,YES,^(TDPrivateBrowser *o){[o resumeTabRecipe];});
-    if(self.running||self.paused||[self.pausedRecipes objectForKey:self.web])add([self label:@"Dừng tác vụ" en:@"Stop task"],UIAlertActionStyleDestructive,YES,^(TDPrivateBrowser *o){[o discardTabRecipe];});
-    add([self label:@"Quản lý Extension & Userscript" en:@"Manage extensions & userscripts"],UIAlertActionStyleDefault,YES,^(TDPrivateBrowser *o){[o showExtensionManager];});
-    if(self.scriptInFlight)add([self label:@"Dừng JavaScript (tải lại tab)" en:@"Stop script (reload tab)"],UIAlertActionStyleDestructive,YES,^(TDPrivateBrowser *o){[o stopScriptExecution];});
-    add([self label:@"Sao chép địa chỉ" en:@"Copy page address"],UIAlertActionStyleDefault,self.web.URL!=nil,^(TDPrivateBrowser *o){
-        UIPasteboard.generalPasteboard.string=o.web.URL.absoluteString;
-    });
-    add([self label:@"Đóng" en:@"Close"],UIAlertActionStyleCancel,YES,nil);
-    UIPopoverPresentationController *popover=menu.popoverPresentationController;
-    if(popover){popover.sourceView=self.toolsButton;popover.sourceRect=self.toolsButton.bounds;}
-    [self presentBrowserModal:menu];
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
+    nav.modalPresentationStyle=UIModalPresentationPageSheet;
+    if(@available(iOS 15.0,*)){
+        UISheetPresentationController *sheet=nav.sheetPresentationController;
+        sheet.detents=@[UISheetPresentationControllerDetent.mediumDetent,UISheetPresentationControllerDetent.largeDetent];
+        sheet.prefersGrabberVisible=YES;
+        sheet.prefersScrollingExpandsWhenScrolledToEdge=YES;
+    }
+    [self presentBrowserModal:nav];
 }
 - (void)notice:(NSString *)message {
-    if(self.closed)return;
-    self.lastTaskStatus=message;[self refreshStatus];
+    if(self.closed||self.foregroundInactive||!self.regionVisible||!message.length)return;
+    if(!self.noticeQueue)self.noticeQueue=[NSMutableArray array];
+    NSDictionary *entry=@{@"message":[message copy],@"epoch":@(self.documentEpoch)};
+    if([self.noticeQueue.lastObject isEqual:entry]||[self.noticeAlert.message isEqual:message])return;
+    if(self.noticeQueue.count>=12)[self.noticeQueue removeObjectAtIndex:0];
+    [self.noticeQueue addObject:entry];[self scheduleNotices];
+}
+- (void)scheduleNotices {
+    if(self.noticeScheduled||!self.noticeQueue.count||self.closed)return;
+    self.noticeScheduled=YES;__weak typeof(self) weakSelf=self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,300*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+        TDPrivateBrowser *o=weakSelf;if(!o)return;o.noticeScheduled=NO;[o drainNotices];
+    });
+}
+- (void)drainNotices {
+    if(self.closed||self.foregroundInactive||!self.regionVisible||!self.embeddedHost){[self.noticeQueue removeAllObjects];return;}
+    while(self.noticeQueue.count&&[self.noticeQueue.firstObject[@"epoch"] unsignedIntegerValue]!=self.documentEpoch)[self.noticeQueue removeObjectAtIndex:0];
+    if(!self.noticeQueue.count)return;
+    // Do not stack alerts or interrupt system pickers/progress. Present over a stable
+    // app-owned settings/editor navigation controller if one is already open.
+    UIViewController *presenter=self.embeddedHost;
+    while(presenter.presentedViewController&&!presenter.presentedViewController.isBeingDismissed)presenter=presenter.presentedViewController;
+    if(presenter.isBeingPresented||presenter.isBeingDismissed||presenter.presentedViewController||
+       [presenter isKindOfClass:UIAlertController.class]||[presenter isKindOfClass:UIDocumentPickerViewController.class]||
+       self.importPicker||self.packageProgress||self.fileReadProgress||!presenter.view.window||
+       UIApplication.sharedApplication.applicationState!=UIApplicationStateActive){[self scheduleNotices];return;}
+    NSDictionary *entry=self.noticeQueue.firstObject;[self.noticeQueue removeObjectAtIndex:0];
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:[self label:@"Thông báo" en:@"Notice"] message:entry[@"message"] preferredStyle:UIAlertControllerStyleAlert];
+    self.noticeAlert=alert;__weak typeof(self) weakSelf=self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){(void)action;TDPrivateBrowser *o=weakSelf;o.noticeAlert=nil;[o scheduleNotices];}]];
+    if(presenter==self.embeddedHost)[self presentBrowserModal:alert];
+    else [presenter presentViewController:alert animated:YES completion:nil];
 }
 - (void)showSubmenu:(UIAlertController *)menu {
     if(self.closed||[self activeBrowserModal])return;
@@ -2236,47 +2510,93 @@ static NSDictionary *TDMetadata(NSString *source) {
 - (void)showExtensionManager {
     if(self.closed||self.foregroundInactive||!self.regionVisible||[self activeBrowserModal])return;
     TDBrowserList *list=[[TDBrowserList alloc] initWithStyle:UITableViewStyleInsetGrouped];
-    list.title=[self label:@"Quản lý tiện ích" en:@"Extension manager"];
+    list.title=[self label:@"Quản lý tiện ích" en:@"Manage add-ons"];
     list.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:list action:@selector(done)];
-    NSMutableArray *rows=[NSMutableArray array];NSMutableArray *entries=[NSMutableArray array];
+    list.view.tintColor=self.view.tintColor;
+    NSMutableArray<NSDictionary *> *rows=[NSMutableArray array];
+    NSMutableArray<NSNumber *> *lengths=[NSMutableArray array];
+    NSMutableArray<NSString *> *titles=[NSMutableArray array];
     BOOL scriptOK=[self canImportPackage:@"script"],extensionOK=[self canImportPackage:@"extension"];
-    [rows addObject:@{@"title":[self label:@"Nhập Userscript từ file" en:@"Import userscript from file"],@"detail":@".js / .user.js",@"disabled":@(!scriptOK)}];
-    [rows addObject:@{@"title":[self label:@"Nhập Userscript từ URL" en:@"Import userscript from URL"],@"detail":@"HTTPS · 256 KB",@"disabled":@(!scriptOK)}];
-    [rows addObject:@{@"title":[self label:@"Nhập Extension từ file" en:@"Import extension from file"],@"detail":[self label:@"ZIP / CRX / thư mục" en:@"ZIP / CRX / folder"],@"disabled":@(!extensionOK)}];
-    [rows addObject:@{@"title":[self label:@"Nhập Extension từ URL" en:@"Import extension from URL"],@"detail":@"HTTPS · ZIP / CRX · 8 MB",@"disabled":@(!extensionOK)}];
-    [rows addObject:@{@"title":[self label:@"Dừng JavaScript đang chạy" en:@"Stop running JavaScript"],@"detail":[self label:@"Tải lại tab để dừng ngữ cảnh script." en:@"Reload the tab to end the script context."],@"destructive":@YES,@"disabled":@(!self.scriptInFlight)}];
+    UIColor *scriptColor=UIColor.systemBlueColor,*extensionColor=UIColor.systemPurpleColor;
+    [titles addObject:[self label:@"Nhập tiện ích" en:@"Import add-ons"]];
+    [lengths addObject:@2];
+    [rows addObjectsFromArray:@[
+        @{@"title":[self label:@"Nhập Userscript" en:@"Import userscript"],@"icon":@"chevron.left.forwardslash.chevron.right",@"iconColor":scriptColor,@"packageRow":@YES,@"action":@"importScript",@"disabled":@(!scriptOK)},
+        @{@"title":[self label:@"Nhập Extension" en:@"Import extension"],@"icon":@"puzzlepiece.extension",@"iconColor":extensionColor,@"packageRow":@YES,@"action":@"importExtension",@"disabled":@(!extensionOK)}
+    ]];
+    if(self.scriptInFlight){
+        [titles addObject:[self label:@"Đang thực thi" en:@"Running"]];
+        [lengths addObject:@1];
+        [rows addObject:@{@"title":[self label:@"Dừng JavaScript" en:@"Stop JavaScript"],@"detail":[self label:@"Tải lại tab để dừng ngữ cảnh script." en:@"Reload the tab to end the script context."],@"icon":@"stop.circle",@"iconColor":UIColor.systemRedColor,@"packageRow":@YES,@"destructive":@YES,@"action":@"stop"}];
+    }
+    NSMutableArray<NSDictionary *> *scripts=[NSMutableArray array],*extensions=[NSMutableArray array];
     for(NSDictionary *record in self.scriptLibrary){
         BOOL enabled=[record[@"enabled"] boolValue],automatic=[record[@"automatic"] boolValue];
         BOOL executing=self.scriptInFlight&&[record[@"id"] isEqual:self.executingScriptID];
+        BOOL converted=record[@"extensionManifest"]!=nil;
         NSString *status=executing?(self.scriptPauseRequested?(self.scriptCheckpointPaused?[self label:@"Đã tạm dừng" en:@"Paused"]:[self label:@"Chờ checkpoint" en:@"Pause requested"]):[self label:@"Đang chạy" en:@"Running"]):enabled?(automatic?[self label:@"Đã bật · tự chạy" en:@"Enabled · auto"]:[self label:@"Đã bật · thủ công" en:@"Enabled · manual"]):[self label:@"Đã tắt" en:@"Disabled"];
-        UIColor *stateColor=executing&&self.scriptPauseRequested?UIColor.systemOrangeColor:(enabled?UIColor.systemGreenColor:UIColor.secondaryLabelColor);
-        [rows addObject:@{@"title":record[@"name"],@"detail":[NSString stringWithFormat:@"%@ · %@ · %@",record[@"extensionManifest"]?@"Extension JS":@"Userscript",status,record[@"origin"]],@"detailColor":stateColor}];
-        [entries addObject:@{@"kind":@"script",@"record":record}];
+        UIColor *stateColor=executing&&self.scriptPauseRequested?UIColor.systemOrangeColor:((executing||enabled)?UIColor.systemGreenColor:UIColor.secondaryLabelColor);
+        NSString *detail=[NSString stringWithFormat:@"%@ · %@\n%@",converted?@"Extension JS":@"Userscript",status,record[@"origin"]];
+        NSDictionary *row=@{@"title":record[@"name"],@"detail":detail,@"detailColor":stateColor,@"icon":converted?@"puzzlepiece.extension":@"chevron.left.forwardslash.chevron.right",@"iconColor":converted?extensionColor:scriptColor,@"packageRow":@YES,@"action":@"scriptRecord",@"record":record};
+        [(converted?extensions:scripts) addObject:row];
     }
     for(NSDictionary *record in self.extensionLibrary){
-        NSString *status=[record[@"id"] isEqual:self.activeExtensionID]?[self label:@"Đang bật" en:@"Active"]:[self label:@"Đã tắt" en:@"Disabled"];
-        [rows addObject:@{@"title":record[@"name"],@"detail":[NSString stringWithFormat:@"Extension CSS · %@ · %@",status,record[@"origin"]]}];
-        [entries addObject:@{@"kind":@"extension",@"record":record}];
+        BOOL active=[record[@"id"] isEqual:self.activeExtensionID];
+        NSString *status=active?[self label:@"Đang bật" en:@"Active"]:[self label:@"Đã tắt" en:@"Disabled"];
+        [extensions addObject:@{@"title":record[@"name"],@"detail":[NSString stringWithFormat:@"Extension CSS · %@\n%@",status,record[@"origin"]],@"detailColor":active?UIColor.systemGreenColor:UIColor.secondaryLabelColor,@"icon":@"puzzlepiece.extension",@"iconColor":extensionColor,@"packageRow":@YES,@"action":@"extensionRecord",@"record":record}];
     }
-    list.rows=rows;
+    [titles addObject:[NSString stringWithFormat:@"%@ (%lu)",[self label:@"Userscript đã nhập" en:@"Installed userscripts"],(unsigned long)scripts.count]];
+    [lengths addObject:@(MAX((NSUInteger)1,scripts.count))];
+    if(scripts.count)[rows addObjectsFromArray:scripts];
+    else [rows addObject:@{@"title":[self label:@"Chưa có Userscript" en:@"No userscripts"],@"icon":@"tray",@"packageRow":@YES,@"disabled":@YES}];
+    [titles addObject:[NSString stringWithFormat:@"%@ (%lu)",[self label:@"Extension đã nhập" en:@"Installed extensions"],(unsigned long)extensions.count]];
+    [lengths addObject:@(MAX((NSUInteger)1,extensions.count))];
+    if(extensions.count)[rows addObjectsFromArray:extensions];
+    else [rows addObject:@{@"title":[self label:@"Chưa có Extension" en:@"No extensions"],@"icon":@"tray",@"packageRow":@YES,@"disabled":@YES}];
+    list.rows=rows;list.sectionLengths=lengths;list.sectionTitles=titles;
     __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakList=list;
     list.onClose=^{[weakList.navigationController dismissViewControllerAnimated:YES completion:nil];};
     list.onSelect=^(NSUInteger index){
-        TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;if(!o||!page||o.closed||o.foregroundInactive)return;
-        if(index<4&&![o canImportPackage:index<2?@"script":@"extension"])return;
-        if(index>=5&&index-5>=entries.count)return;
+        TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;
+        if(!o||!page||o.closed||o.foregroundInactive||index>=page.rows.count)return;
+        NSDictionary *row=page.rows[index];NSString *action=row[@"action"];NSDictionary *record=row[@"record"];
+        if(!action||[row[@"disabled"] boolValue])return;
+        BOOL scriptImport=[action isEqual:@"importScript"];
+        BOOL extensionImport=[action isEqual:@"importExtension"];
+        if((scriptImport||extensionImport)&&![o canImportPackage:scriptImport?@"script":@"extension"])return;
         [page.navigationController dismissViewControllerAnimated:YES completion:^{
             if(o.closed||o.foregroundInactive||!o.regionVisible)return;
-            if(index==0)[o pickImport:@"script"];
-            else if(index==1)[o showURLImport:@"script"];
-            else if(index==2)[o pickImport:@"extension"];
-            else if(index==3)[o showURLImport:@"extension"];
-            else if(index==4)[o stopScriptExecution];
-            else{
-                NSDictionary *entry=entries[index-5],*record=entry[@"record"];
-                if([entry[@"kind"] isEqual:@"script"])[o showScriptRecord:record];
-                else [o showExtensionRecord:record];
-            }
+            if(scriptImport||extensionImport)[o showPackageImportChoices:scriptImport?@"script":@"extension"];
+            else if([action isEqual:@"stop"]&&o.scriptInFlight)[o stopScriptExecution];
+            else if([action isEqual:@"scriptRecord"]&&[o.scriptLibrary containsObject:record])[o showScriptRecord:record];
+            else if([action isEqual:@"extensionRecord"]&&[o.extensionLibrary containsObject:record])[o showExtensionRecord:record];
+        }];
+    };
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
+    nav.modalPresentationStyle=UIModalPresentationFormSheet;[self presentBrowserModal:nav];
+}
+- (void)showPackageImportChoices:(NSString *)kind {
+    if(![self canImportPackage:kind]||[self activeBrowserModal])return;
+    BOOL script=[kind isEqual:@"script"];
+    TDBrowserList *list=[[TDBrowserList alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    list.title=script?[self label:@"Nhập Userscript" en:@"Import userscript"]:[self label:@"Nhập Extension" en:@"Import extension"];
+    list.view.tintColor=self.view.tintColor;
+    list.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemCancel target:list action:@selector(done)];
+    list.rows=@[
+        @{@"title":[self label:@"Từ tệp" en:@"From file"],@"detail":script?@".js / .user.js · 256 KB":[self label:@"ZIP / CRX / thư mục" en:@"ZIP / CRX / folder"],@"icon":@"folder",@"packageRow":@YES,@"action":@"file"},
+        @{@"title":[self label:@"Từ URL" en:@"From URL"],@"detail":script?@"HTTP → HTTPS · 256 KB":@"HTTP → HTTPS · ZIP / CRX · 8 MB",@"icon":@"link",@"packageRow":@YES,@"action":@"url"}
+    ];
+    __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakList=list;__weak WKWebView *tab=self.web;
+    NSUInteger epoch=self.documentEpoch;
+    list.onClose=^{[weakList.navigationController dismissViewControllerAnimated:YES completion:^{TDPrivateBrowser *o=weakSelf;if(o&&o.web==tab&&o.documentEpoch==epoch)[o showExtensionManager];}];};
+    list.onSelect=^(NSUInteger index){
+        TDPrivateBrowser *o=weakSelf;TDBrowserList *page=weakList;
+        if(!o||!page||o.web!=tab||o.documentEpoch!=epoch||index>=page.rows.count||![o canImportPackage:kind])return;
+        NSString *action=page.rows[index][@"action"];
+        [page.navigationController dismissViewControllerAnimated:YES completion:^{
+            if(o.web!=tab||o.documentEpoch!=epoch||![o canImportPackage:kind])return;
+            if([action isEqual:@"file"])[o pickImport:kind];
+            else if([action isEqual:@"url"])[o showURLImport:kind];
         }];
     };
     UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
@@ -2325,7 +2645,7 @@ static NSDictionary *TDMetadata(NSString *source) {
             else{
                 [o.scriptLogs removeObjectForKey:record[@"id"]];
                 [page.navigationController dismissViewControllerAnimated:YES completion:nil];
-                [o notice:[o label:@"Đã lưu; tiện ích đã tắt. Tải lại trang và bật lại sau khi kiểm tra." en:@"Saved and disabled. Reload and review before enabling again."]];[o showFileImportResult];
+                [o notice:[o label:@"Đã lưu; tiện ích đã tắt. Tải lại trang và bật lại sau khi kiểm tra." en:@"Saved and disabled. Reload and review before enabling again."]];
                 return;
             }
         }
@@ -2545,7 +2865,7 @@ static NSDictionary *TDMetadata(NSString *source) {
     [self showSubmenu:menu];
 }
 - (BOOL)canImportPackage:(NSString *)kind {
-    if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.importPicker||self.pendingImportURL||self.fileReadInFlight||self.packageDownload||
+    if([self.pageFailures objectForKey:self.web]||self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.importPicker||self.pendingImportURL||self.fileReadInFlight||self.packageDownload||
        self.running||self.paused||self.scriptInFlight||self.extensionLoading||!self.libraryURL||!TDOrigin(self.web.URL).length)return NO;
     if([kind isEqual:@"script"])return self.scriptLibrary.count<12;
     return [kind isEqual:@"extension"]&&self.extensionController&&self.extensionLibrary.count<12;
@@ -2554,7 +2874,7 @@ static NSDictionary *TDMetadata(NSString *source) {
     if(![self canImportPackage:kind]||[self activeBrowserModal])return;
     BOOL script=[kind isEqual:@"script"];WKWebView *tab=self.web;NSUInteger epoch=self.documentEpoch;NSString *origin=TDOrigin(tab.URL);
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:script?[self label:@"Nhập Userscript từ URL" en:@"Import userscript from URL"]:[self label:@"Nhập Extension từ URL" en:@"Import extension from URL"]
-        message:[NSString stringWithFormat:@"%@\n%@",[self label:@"Dán liên kết HTTPS tải file trực tiếp. Tiện ích được lưu ở trạng thái tắt." en:@"Paste a direct HTTPS download URL. Imported code stays disabled."],origin] preferredStyle:UIAlertControllerStyleAlert];
+        message:[NSString stringWithFormat:@"%@\n%@",[self label:@"Dán liên kết tải tệp trực tiếp. HTTP sẽ được chuyển sang HTTPS. Tiện ích mặc định tắt." en:@"Paste a direct download URL. HTTP is upgraded to HTTPS. Imported code stays disabled."],origin] preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field){
         field.placeholder=script?@"https://example.com/script.user.js":@"https://example.com/extension.zip";
         field.keyboardType=UIKeyboardTypeURL;field.autocorrectionType=UITextAutocorrectionTypeNo;field.autocapitalizationType=UITextAutocapitalizationTypeNone;field.clearButtonMode=UITextFieldViewModeWhileEditing;
@@ -2564,8 +2884,8 @@ static NSDictionary *TDMetadata(NSString *source) {
     [alert addAction:[UIAlertAction actionWithTitle:[self label:@"Tải và nhập" en:@"Download and import"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
         (void)a;TDPrivateBrowser *o=weakSelf;
         NSString *raw=[weakAlert.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        NSURL *url=raw.length<=4096?TDHTTPS(raw):nil;
-        if(!url||url.fragment.length){[o notice:[o label:@"URL HTTPS không hợp lệ." en:@"Invalid HTTPS URL."]];[o showFileImportResult];return;}
+        NSURL *url=TDPackageHTTPS(raw);
+        if(!url){[o notice:[o label:@"Liên kết tải tệp không hợp lệ. Hãy dùng URL HTTP hoặc HTTPS trực tiếp, không kèm thông tin đăng nhập hoặc fragment." en:@"Invalid download link. Use a direct HTTP or HTTPS URL without credentials or a fragment."]];return;}
         [o afterSheet:^{[weakSelf beginURLImport:url kind:kind tab:tab epoch:epoch origin:origin];}];
     }]];
     [self presentBrowserModal:alert];
@@ -2589,14 +2909,21 @@ static NSDictionary *TDMetadata(NSString *source) {
         void (^finish)(void)=^{
             TDPrivateBrowser *owner=weakSelf;
             if(!owner||![owner canImportPackage:kind]||owner.web!=tab||owner.documentEpoch!=epoch||![origin isEqual:TDOrigin(tab.URL)])return;
-            owner.lastTaskStatus=nil;
+
             if(!data){
-                NSString *message=[reason isEqual:@"size"]?[owner label:@"File vượt dung lượng cho phép." en:@"Package exceeds size limit."]:[owner label:@"Không tải được file trực tiếp. Kiểm tra URL hoặc kết nối." en:@"Direct file download failed. Check URL or connection."];
-                [owner notice:message];[owner showFileImportResult];return;
+                NSString *message=[reason isEqual:@"size"]?[owner label:@"Tệp vượt dung lượng cho phép." en:@"Package exceeds size limit."]:
+                    [reason isEqual:@"redirect"]?[owner label:@"Máy chủ chuyển hướng không an toàn hoặc quá nhiều lần. Chỉ cho phép HTTPS." en:@"Unsafe or excessive redirects. Only HTTPS is allowed."]:
+                    [reason isEqual:@"response"]?[owner label:@"Liên kết không trả về tệp tải trực tiếp (HTTP lỗi hoặc trang HTML)." en:@"The URL did not return a direct file (HTTP error or HTML page)."]:
+                    [reason isEqual:@"tls"]?[owner label:@"Không xác minh được chứng chỉ HTTPS của máy chủ." en:@"Could not verify the server HTTPS certificate."]:
+                    [reason isEqual:@"dns"]?[owner label:@"Không tìm thấy tên miền máy chủ tải tệp." en:@"Could not resolve the download host."]:
+                    [reason isEqual:@"timeout"]?[owner label:@"Tải tệp quá thời gian chờ." en:@"File download timed out."]:
+                    [reason isEqual:@"connect"]?[owner label:@"Không kết nối được máy chủ qua HTTPS. Nếu máy chủ chỉ hỗ trợ HTTP, hãy lấy tệp từ nguồn tin cậy và nhập từ Tệp." en:@"Could not connect over HTTPS. If the host only supports HTTP, obtain the file from a trusted source and import from Files."]:
+                    [owner label:@"Không tải được tệp qua HTTPS. Kiểm tra URL hoặc kết nối." en:@"HTTPS download failed. Check the URL or connection."];
+                [owner notice:message];return;
             }
             if(script)[owner saveImportedScript:data name:name.length?name:url.lastPathComponent origin:origin];
             else [owner importExtensionData:data origin:origin];
-            if(owner.lastTaskStatus.length)[owner showFileImportResult];
+
         };
         if(modal.presentingViewController||modal.isBeingPresented)[modal dismissViewControllerAnimated:YES completion:finish];else finish();
     }];
@@ -2649,7 +2976,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     if(controller!=self.importPicker||self.closed)return;
     NSURL *url=urls.firstObject;
-    if(!url.isFileURL){[self cancelFileImport];[self notice:[self label:@"Không nhận được tệp từ Files." en:@"No file received from Files."]];[self showFileImportResult];return;}
+    if(!url.isFileURL){[self cancelFileImport];[self notice:[self label:@"Không nhận được tệp từ Files." en:@"No file received from Files."]];return;}
     // The Files provider may deliver its callback before UIApplication becomes active.
     // Keep the selection and security scope until the browser is active again.
     self.pendingImportURL=url;self.pendingImportReady=NO;self.pendingImportScope=[url startAccessingSecurityScopedResource];
@@ -2671,9 +2998,8 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(self.closed||!self.regionVisible||self.clearingBrowserData||self.running||self.paused||self.scriptInFlight||self.extensionLoading||
        !tab||self.web!=tab||![origin isEqualToString:TDOrigin(tab.URL)]){
         if(scoped)[url stopAccessingSecurityScopedResource];
-        [self notice:[self label:@"Đã đổi trang hoặc trình duyệt đang bận. Hãy nhập lại tệp." en:@"Page changed or browser busy. Import the file again."]];[self showFileImportResult];return;
+        [self notice:[self label:@"Đã đổi trang hoặc trình duyệt đang bận. Hãy nhập lại tệp." en:@"Page changed or browser busy. Import the file again."]];return;
     }
-    self.lastTaskStatus=nil;
     [self.tabSync invalidateControlCapture];[self cancelSavedHomePreload];
     self.fileReadInFlight=YES;NSUInteger generation=++self.fileReadGeneration,epoch=self.documentEpoch;
     NSFileCoordinator *coordinator=[[NSFileCoordinator alloc] initWithFilePresenter:nil];self.fileReadCoordinator=coordinator;
@@ -2731,7 +3057,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
                     if(!owner||owner.fileReadGeneration!=generation||owner.closed||!owner.regionVisible||owner.foregroundInactive||
                        owner.clearingBrowserData||owner.running||owner.paused||owner.scriptInFlight||owner.extensionLoading||
                        owner.web!=tab||owner.documentEpoch!=epoch||![origin isEqual:TDOrigin(tab.URL)])return;
-                    owner.lastTaskStatus=nil;
+
                     if(failure){
                         NSString *message=[failure isEqual:@"js"]?[owner label:@"Hãy chọn tệp .js hoặc .user.js." en:@"Select a .js or .user.js file."]:
                             [failure isEqual:@"extension"]?[owner label:@"Hãy chọn tệp .zip, .crx hoặc thư mục Extension." en:@"Select a .zip, .crx or extension folder."]:
@@ -2740,22 +3066,12 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
                         [owner notice:message];
                     }else if([kind isEqual:@"script"])[owner saveImportedScript:scriptData name:url.lastPathComponent origin:origin];
                     else if(files)[owner importExtensionManifest:files[@"manifest.json"] readFile:^NSData *(NSString *file){return files[file];} origin:origin];
-                    if(owner.lastTaskStatus.length)[owner showFileImportResult];
+
                 };
                 if(modal.presentingViewController&&!modal.isBeingDismissed)[modal dismissViewControllerAnimated:YES completion:finish];else finish();
             });
         }
     });
-}
-- (void)showFileImportResult {
-    NSString *message=[self.lastTaskStatus copy];if(!message.length)return;
-    __weak typeof(self) weakSelf=self;__weak WKWebView *tab=self.web;NSUInteger epoch=self.documentEpoch;
-    [self afterSheet:^{
-        TDPrivateBrowser *o=weakSelf;if(!o||o.web!=tab||o.documentEpoch!=epoch||![o.lastTaskStatus isEqual:message])return;
-        UIAlertController *alert=[UIAlertController alertControllerWithTitle:[o label:@"Nhập tệp" en:@"Import file"] message:message preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
-        [o presentBrowserModal:alert];
-    }];
 }
 - (void)saveImportedScript:(NSData *)data name:(NSString *)name origin:(NSString *)origin {
     NSString *source=data.length<=262144&&data.length?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:nil;
@@ -2792,7 +3108,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 }
 - (void)queueAutomaticScriptsForWeb:(WKWebView *)web {
     self.autoScriptQueue=nil;
-    if(web!=self.web||self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.tabSync.isActive||self.tabOverview||
+    if([self.pageFailures objectForKey:web]||web!=self.web||self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.tabSync.isActive||self.tabOverview||
        self.importPicker||self.pendingImportURL||self.fileReadInFlight||self.packageDownload||self.extensionLoading||self.scriptInFlight||self.running||self.paused||self.address.isFirstResponder||[self activeBrowserModal]||
        UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
     self.autoScriptEpoch=self.documentEpoch;
@@ -2821,7 +3137,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     }
 }
 - (void)confirmScript {
-    if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.extensionLoading||self.running||self.paused||self.scriptInFlight||self.web.loading||!self.scriptSource.length||
+    if([self.pageFailures objectForKey:self.web]||self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.extensionLoading||self.running||self.paused||self.scriptInFlight||self.web.loading||!self.scriptSource.length||
        ![self.scriptOrigin isEqualToString:TDOrigin(self.web.URL)])return;
     NSDictionary *record=nil;
     for(NSDictionary *item in self.scriptLibrary)if([item[@"id"] isEqual:self.scriptID]){record=item;break;}
@@ -2885,9 +3201,9 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
                 NSUInteger index=[owner.scriptLibrary indexOfObject:record];if(index==NSNotFound)return;
                 NSMutableDictionary *updated=[record mutableCopy];updated[@"values"]=value[@"values"];owner.scriptLibrary[index]=updated;
                 if(![owner saveLibrary]){owner.scriptLibrary[index]=record;[owner notice:[owner label:@"Script chạy xong, nhưng không lưu được dữ liệu." en:@"Script finished, but storage write failed."]];}
-                else { [owner notice:[owner label:@"Script hoàn tất" en:@"Script finished"]];if(automatic)[owner runNextAutomaticScript]; }
+                else { if(automatic)[owner runNextAutomaticScript];else [owner notice:[owner label:@"Script hoàn tất" en:@"Script finished"]]; }
             }];
-        [o notice:[o label:@"Đang chạy script…" en:@"Running script…"]];
+        // Running status is displayed in the script manager; no blocking popup.
 }
 
 - (BOOL)removeExtension {
@@ -2970,7 +3286,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
             resources[file]=data;
         }
         if(!valid){[self notice:[self label:@"Gói không tương thích: cần CSS MV3 hoặc JS đơn giản để nhập thủ công; không hỗ trợ quyền nền/API Chrome." en:@"Unsupported package: requires MV3 CSS or standalone JS for manual import; no background/Chrome APIs."]];return;}
-        NSDictionary *clean=@{@"manifest_version":@3,@"name":name,@"version":version,@"content_scripts":@[@{@"matches":@[match],@"css":[css copy]}]};
+        NSDictionary *clean=@{@"manifest_version":@3,@"name":name,@"version":version,@"description":@"TeleDrive imported CSS extension",@"content_scripts":@[@{@"matches":@[match],@"css":[css copy]}]};
         NSMutableDictionary *styles=[NSMutableDictionary dictionary];
         for(NSString *file in resources)styles[file]=[resources[file] base64EncodedStringWithOptions:0];
         NSDictionary *record=@{@"id":NSUUID.UUID.UUIDString,@"name":name,@"origin":origin,@"enabled":@NO,@"manifest":clean,@"styles":styles};
@@ -3036,7 +3352,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 - (void)activateExtension:(NSDictionary *)record {
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
     if(@available(iOS 18.4,*)){
-        if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.running||self.paused||self.scriptInFlight||!self.extensionController||self.extensionContext||self.extensionLoading||
+        if([self.pageFailures objectForKey:self.web]||self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.running||self.paused||self.scriptInFlight||!self.extensionController||self.extensionContext||self.extensionLoading||
             ![self.extensionLibrary containsObject:record]||![record[@"origin"] isEqualToString:TDOrigin(self.web.URL)])return;
         NSString *origin=record[@"origin"],*name=record[@"name"];
         WKWebView *activationTab=self.web;NSUInteger activationEpoch=self.documentEpoch;
@@ -3059,7 +3375,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
             if(!data.length||data.length>65536||![[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding])return;
             resources[file]=data;
         }
-        NSDictionary *clean=@{@"manifest_version":@3,@"name":name,@"version":version,@"content_scripts":@[@{@"matches":@[match],@"css":[css copy]}]};
+        NSDictionary *clean=@{@"manifest_version":@3,@"name":name,@"version":version,@"description":@"TeleDrive imported CSS extension",@"content_scripts":@[@{@"matches":@[match],@"css":[css copy]}]};
         self.extensionLoading=YES;
         // Keep only validated resources, never recursively copy an untrusted directory.
         NSURL *target=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[@"td-extension-" stringByAppendingString:NSUUID.UUID.UUIDString]] isDirectory:YES];
@@ -3073,7 +3389,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
                 TDPrivateBrowser *o=weakSelf;
                 if(!o||o.closed||!o.regionVisible||o.foregroundInactive||o.clearingBrowserData||o.running||o.paused||o.scriptInFlight||![o.extensionLibrary containsObject:record]||error||!extension||extension.errors.count||extension.requestedPermissions.count||
                     o.web!=activationTab||o.documentEpoch!=activationEpoch||![origin isEqualToString:TDOrigin(o.web.URL)]){
-                    if(o){o.extensionLoading=NO;if(!o.closed)[o notice:[o label:@"Extension không hợp lệ hoặc trang đã thay đổi." en:@"Invalid extension or page changed."]];}[NSFileManager.defaultManager removeItemAtURL:target error:NULL];return;
+                    if(o){o.extensionLoading=NO;if(!o.closed)[o notice:error.localizedDescription?:extension.errors.firstObject.localizedDescription?:[o label:@"Extension không hợp lệ hoặc trang đã thay đổi." en:@"Invalid extension or page changed."]];}[NSFileManager.defaultManager removeItemAtURL:target error:NULL];return;
                 }
                 WKWebExtensionContext *context=[[WKWebExtensionContext alloc] initForExtension:extension];
                 context.hasAccessToPrivateData=YES;
@@ -3097,7 +3413,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     (void)notification;
     if(self.closed)return;
     [self saveTabSession];
-    self.foregroundInactive=YES;[self stopPageProgress];
+    self.foregroundInactive=YES;[self stopPageProgress];[self.noticeQueue removeAllObjects];
     [self cancelURLImport];
     if(self.fileReadInFlight)[self cancelFileImport];
     [self cancelSavedHomePreload];
@@ -3132,10 +3448,11 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 - (void)finish:(NSString *)message {
     self.running=NO;self.paused=NO;self.waiting=NO;self.generation++;
     [self.waitTimer invalidate];self.waitTimer=nil;self.waitRemaining=0;self.recipeWeb=nil;
-    self.lastTaskStatus=message;[self refreshStatus];
+    self.lastTaskStatus=nil;[self refreshStatus];
+    if(message.length)[self notice:message];
 }
 - (void)stopRecipe {
-    [self finish:[self label:@"Đã dừng" en:@"Stopped"]];
+    [self finish:nil]; // Internal cancellation/navigation must remain silent.
     if(!self.closed)[self.pendingConfirmation dismissViewControllerAnimated:NO completion:nil];self.pendingConfirmation=nil;
 }
 - (void)closeBrowser {
@@ -3145,11 +3462,12 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     [self cancelSavedHomePreload];
     [self cancelURLImport];
     [self pauseTabSync];[self.tabSync reset];
-    self.closed=YES;[self stopPageProgress];self.autoScriptQueue=nil;[self cancelPageDialog];self.scriptInFlight=NO;self.scriptRunToken++;[self stopRecipe];
-    self.toolsPopup=nil;[self cancelFileImport];
+    self.closed=YES;[self.noticeQueue removeAllObjects];[self stopPageProgress];self.autoScriptQueue=nil;[self cancelPageDialog];self.scriptInFlight=NO;self.scriptRunToken++;[self stopRecipe];
+    [self cancelFileImport];
     [self removeExtension];self.scriptID=nil;self.scriptSource=nil;self.scriptOrigin=nil;self.scriptName=nil;[self.scriptLogs removeAllObjects];
     for(WKWebView *tab in self.tabs){[tab stopLoading];tab.navigationDelegate=nil;tab.UIDelegate=nil;[tab removeFromSuperview];}
     [self hideTabOverview];[self.tabPreviews removeAllObjects];[self.previewRequests removeAllObjects];
+    [self.pageFailures removeAllObjects];[self.failedPageURLs removeAllObjects];[self refreshPageError];
     td_browser_dns_stop();
     [self stopSecureProxy];
     [self.tabs removeAllObjects];self.web=nil;self.dataStore=nil;self.processPool=nil;self.extensionController=nil;
@@ -3165,7 +3483,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     self.embeddedHost=nil;
 }
 - (void)stopForActiveNavigation {if(self.web==self.recipeWeb)[self stopRecipe];}
-- (void)back {[self cancelSavedHomePreload];[self.address resignFirstResponder];[self hideAddressSuggestions];[self stopForActiveNavigation];if(self.web.canGoBack){[self mirrorTabAction:TDTabSyncBack URL:nil];[self.web goBack];}}
+- (void)back {[self cancelSavedHomePreload];[self.address resignFirstResponder];[self hideAddressSuggestions];[self stopForActiveNavigation];if([self.pageFailures objectForKey:self.web]&&self.web.URL&&![self.web.URL.absoluteString isEqual:[self.pageFailures objectForKey:self.web][@"url"]]){[self clearPageFailure:self.web];self.address.text=self.web.URL.absoluteString;[self refreshStatus];return;}if(self.web.canGoBack){[self mirrorTabAction:TDTabSyncBack URL:nil];[self.web goBack];}}
 - (void)forward {[self cancelSavedHomePreload];[self.address resignFirstResponder];[self hideAddressSuggestions];[self stopForActiveNavigation];if(self.web.canGoForward){[self mirrorTabAction:TDTabSyncForward URL:nil];[self.web goForward];}}
 // FIX: A failed provisional load has no committed page for WebKit to reload.
 - (void)reload {
@@ -3176,6 +3494,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     [self.web stopLoading];
     NSURL *failedURL=[self.failedPageURLs objectForKey:self.web];
     if(failedURL)[self.web loadRequest:[NSURLRequest requestWithURL:failedURL]];
+    else if([self.pageFailures objectForKey:self.web])[self goHome]; // Never replay an unknown or POST request.
     else {[self mirrorTabAction:TDTabSyncReload URL:nil];[self.web reload];}
 }
 // Local omnibox suggestions. No network access, page injection or speculative navigation.
@@ -3356,7 +3675,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
        UIApplication.sharedApplication.applicationState==UIApplicationStateActive;
 }
 - (void)startRecipe {
-    if(self.running||self.paused||self.scriptInFlight||self.web.loading||self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.extensionLoading||self.tabOverview||[self activeBrowserModal])return;
+    if([self.pageFailures objectForKey:self.web]||self.running||self.paused||self.scriptInFlight||self.web.loading||self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.extensionLoading||self.tabOverview||[self activeBrowserModal])return;
     NSDictionary *recipe=[self selectedRecipe];if(!recipe||!TDValidRecipe(recipe[@"steps"]))return;
     [self.tabSync invalidateControlCapture];
     [self.pausedRecipes removeObjectForKey:self.web];self.steps=[recipe[@"steps"] copy];
@@ -3447,7 +3766,6 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(web==self.recipeWeb&&(action.targetFrame.isMainFrame||!action.targetFrame)){[self stopRecipe];}
     if(action.targetFrame.isMainFrame)[self.pausedRecipes removeObjectForKey:web];
     if(allowed&&action.targetFrame.isMainFrame){
-        [self.failedPageURLs removeObjectForKey:web];
         if([action.request.HTTPMethod isEqualToString:@"GET"])[self.pendingGetURLs setObject:url forKey:web];
         else [self.pendingGetURLs removeObjectForKey:web];
     }
@@ -3457,6 +3775,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     decisionHandler(allowed?WKNavigationActionPolicyAllow:WKNavigationActionPolicyCancel);
 }
 - (void)webView:(WKWebView *)web didStartProvisionalNavigation:(WKNavigation *)nav {
+    [self clearPageFailure:web];
     [self.tabPreviews removeObjectForKey:web];[self.previewRequests removeObjectForKey:web];
     if(self.tabOverview)[self rebuildTabOverview];[self refreshPageProgress];
     if(web==self.web){[self cancelURLImport];[self cancelFileImport];self.documentEpoch++;self.autoScriptQueue=nil;[self.tabSync invalidateControlCapture];}
@@ -3468,7 +3787,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 }
 - (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)nav {
     if(web==self.preloadingTab){self.preloadingTab=nil;self.preloadingURL=nil;}
-    [self.failedPageURLs removeObjectForKey:web];
+    [self clearPageFailure:web];
     // Only restore a successfully completed GET; never replay a POST body.
     if([self.pendingGetURLs objectForKey:web]){
         NSURL *url=TDHTTPS(web.URL.absoluteString?:@"");
@@ -3496,13 +3815,9 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     }
     if(error.code==NSURLErrorCancelled&&[error.domain isEqualToString:NSURLErrorDomain])return;
     NSURL *pendingGet=[self.pendingGetURLs objectForKey:web];
-    if(pendingGet)[self.failedPageURLs setObject:pendingGet forKey:web];
     [self.pendingGetURLs removeObjectForKey:web];
-    if(web==self.recipeWeb)[self finish:[self label:@"Không tải được trang" en:@"Page load failed"]];
-    else if(web==self.web&&!self.running&&!self.paused){
-        self.lastTaskStatus=[NSString stringWithFormat:@"%@ (%ld)",[self label:@"Không tải được trang" en:@"Page load failed"],(long)error.code];
-        [self refreshStatus];
-    }
+    if(web==self.recipeWeb)[self finish:nil]; // Native page error surface is the only navigation error UI.
+    [self recordPageFailure:error web:web retryURL:pendingGet];
 }
 - (void)webView:(WKWebView *)web didFailNavigation:(WKNavigation *)nav withError:(NSError *)error {
     [self webView:web didFailProvisionalNavigation:nav withError:error];
@@ -3510,14 +3825,15 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)web {
     if(web==self.preloadingTab){
         NSURL *retry=self.preloadingURL;self.preloadingTab=nil;self.preloadingURL=nil;
-        if(retry)[self.deferredURLs setObject:retry forKey:web];[self refreshTabs];
+        if(retry)[self.deferredURLs setObject:retry forKey:web];[self.pendingGetURLs removeObjectForKey:web];[self.suppressAutomaticOnce removeObject:web];[self refreshTabs];return;
     }
     if(web==self.web){[self cancelURLImport];[self cancelFileImport];[self cancelPageDialog];[self.tabSync invalidateControlCapture];self.documentEpoch++;self.autoScriptQueue=nil;}
     [self.suppressAutomaticOnce removeObject:web];[self.pendingGetURLs removeObjectForKey:web];[self.tabPreviews removeObjectForKey:web];[self.previewRequests removeObjectForKey:web];
     [self.pausedRecipes removeObjectForKey:web];
     if(web==self.executingScriptWeb){self.scriptRunToken++;self.scriptInFlight=NO;self.executingScriptWeb=nil;self.autoScriptQueue=nil;}
-    if(web==self.recipeWeb)[self finish:[self label:@"Trang đã dừng; hãy tải lại" en:@"Page stopped; reload to continue"]];
-    else if(web==self.web&&!self.running&&!self.paused){self.lastTaskStatus=[self label:@"Trang đã dừng; hãy tải lại" en:@"Page stopped; reload to continue"];[self refreshStatus];}
+    if(web==self.recipeWeb)[self finish:nil];
+    NSURL *lastGET=[self.restorableURLs objectForKey:web];
+    [self recordPageFailure:[NSError errorWithDomain:WKErrorDomain code:WKErrorWebContentProcessTerminated userInfo:nil] web:web retryURL:[lastGET isEqual:web.URL]?lastGET:nil];
 }
 // Always resolve a WebKit JavaScript dialog exactly once, including on lifecycle changes.
 - (void)resolvePageDialog:(BOOL)accepted dismiss:(BOOL)dismiss {
