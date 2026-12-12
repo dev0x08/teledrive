@@ -416,3 +416,16 @@ test('browser tools use grouped native bottom sheet and only available task acti
   assert.ok(tools.includes('failedAddress.length?failedAddress:tab.URL.absoluteString'));
   assert.ok(!native.includes('toolsPopup'));
 });
+
+test('sync toolbar shows persistent group activation and member count without changing the toggle',()=>{
+  const button=part('- (void)refreshTabSyncButton {','- (void)mirrorTabAction:');
+  assert.ok(button.includes('BOOL enabled=self.tabSync.isActive'));
+  assert.ok(button.includes('NSUInteger groupCount=followers+(leader?1:0)'));
+  assert.ok(button.includes('enabled?(ready?activeColor:waitingColor):UIColor.clearColor'));
+  assert.ok(button.includes('setTitle:enabled?'));
+  assert.ok(button.includes('self.web==leader&&followers>0'));
+  assert.ok(button.includes('UIAccessibilityTraitSelected'));
+  assert.ok(!button.includes('[self.tabSync pause]')&&!button.includes('[self.tabSync start]'));
+  assert.ok(native.includes('if(active)status=[NSString stringWithFormat'));
+  assert.ok(native.includes('[self refreshPageError];[self refreshTabSyncButton];'));
+});
