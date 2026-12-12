@@ -202,6 +202,15 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,copy) void (^onClose)(void);
 @end
 @implementation TDBrowserList
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGFloat height=ceil(self.tableView.contentSize.height);
+    if(height>0&&fabs(self.preferredContentSize.height-height)>2){
+        self.preferredContentSize=CGSizeMake(0,height);
+        UIViewController *owner=self.navigationController?:self;
+        [owner.presentationController.containerView setNeedsLayout];
+    }
+}
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.tableView.rowHeight=UITableViewAutomaticDimension;
@@ -268,6 +277,119 @@ static UIViewController *TDPresenter(void) {
 - (void)done {if(self.onClose)self.onClose();}
 @end
 
+
+// All browser-owned panels share one centered, content-sized presentation.
+@interface TDCenteredPresentation : UIPresentationController
+@property(nonatomic,strong) UIView *shade;
+@property(nonatomic,assign) CGRect keyboardFrame;
+@end
+@implementation TDCenteredPresentation
+- (CGRect)frameOfPresentedViewInContainerView {
+    UIView *container=self.containerView;
+    if(!container)return CGRectZero;
+    CGRect area=CGRectInset(UIEdgeInsetsInsetRect(container.bounds,container.safeAreaInsets),16,16);
+    if(!CGRectIsEmpty(self.keyboardFrame)){
+        CGRect keyboard=[container convertRect:self.keyboardFrame fromView:nil];
+        CGRect overlap=CGRectIntersection(area,keyboard);
+        if(!CGRectIsNull(overlap)&&CGRectGetWidth(overlap)>CGRectGetWidth(area)*0.6)
+            area.size.height=MAX(1,CGRectGetMinY(overlap)-CGRectGetMinY(area)-8);
+    }
+    CGFloat width=MAX(1,MIN(440,CGRectGetWidth(area)));
+    CGFloat cap=MAX(1,MIN(640,CGRectGetHeight(area)*0.85));
+    UIViewController *controller=self.presentedViewController;
+    UINavigationController *nav=[controller isKindOfClass:UINavigationController.class]?(UINavigationController *)controller:nil;
+    UIViewController *content=nav.topViewController?:controller;
+    CGFloat height=MIN(520,cap);
+    if([content isKindOfClass:TDBrowserList.class]){
+        TDBrowserList *list=(TDBrowserList *)content;
+        CGFloat estimated=56*list.rows.count+36*MAX((NSUInteger)1,list.sectionLengths.count)+24;
+        CGFloat measured=list.preferredContentSize.height;
+        if(measured>0&&list.isViewLoaded&&fabs(CGRectGetWidth(list.tableView.bounds)-width)<2)estimated=measured;
+        height=estimated+(nav?52:0)+12;
+    }else if(content.preferredContentSize.height>0){
+        height=content.preferredContentSize.height+(nav?52:0);
+    }
+    height=MIN(cap,MAX(MIN(180,cap),height));
+    return CGRectIntegral(CGRectMake(CGRectGetMidX(area)-width/2,CGRectGetMidY(area)-height/2,width,height));
+}
+- (BOOL)shouldRemovePresentersView {return NO;}
+- (BOOL)shouldPresentInFullscreen {return NO;}
+- (void)presentationTransitionWillBegin {
+    UIView *container=self.containerView;
+    self.shade=[[UIView alloc] initWithFrame:container.bounds];
+    self.shade.backgroundColor=[UIColor colorWithWhite:0 alpha:0.42];
+    self.shade.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+    self.shade.alpha=0;[container insertSubview:self.shade atIndex:0];
+    self.presentedView.layer.cornerRadius=22;self.presentedView.layer.cornerCurve=kCACornerCurveContinuous;
+    self.presentedView.clipsToBounds=YES;self.presentedView.accessibilityViewIsModal=YES;
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(keyboardChanged:) name:UIKeyboardWillChangeFrameNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(keyboardChanged:) name:UIKeyboardWillHideNotification object:nil];
+    id<UIViewControllerTransitionCoordinator> coordinator=self.presentedViewController.transitionCoordinator;
+    if(coordinator)[coordinator animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> context){self.shade.alpha=1;} completion:nil];
+    else self.shade.alpha=1;
+}
+- (void)keyboardChanged:(NSNotification *)note {
+    self.keyboardFrame=[note.name isEqual:UIKeyboardWillHideNotification]?CGRectZero:[note.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+    [self.containerView setNeedsLayout];
+    NSTimeInterval duration=[note.userInfo[UIKeyboardAnimationDurationUserInfoKey] doubleValue];
+    [UIView animateWithDuration:duration animations:^{[self.containerView layoutIfNeeded];}];
+}
+- (void)containerViewWillLayoutSubviews {
+    [super containerViewWillLayoutSubviews];
+    self.shade.frame=self.containerView.bounds;
+    self.presentedView.frame=self.frameOfPresentedViewInContainerView;
+}
+- (void)preferredContentSizeDidChangeForChildContentContainer:(id<UIContentContainer>)container {
+    [super preferredContentSizeDidChangeForChildContentContainer:container];
+    [self.containerView setNeedsLayout];
+}
+- (void)presentationTransitionDidEnd:(BOOL)completed {
+    if(!completed){[self.shade removeFromSuperview];[[NSNotificationCenter defaultCenter] removeObserver:self];}
+}
+- (void)dismissalTransitionWillBegin {
+    id<UIViewControllerTransitionCoordinator> coordinator=self.presentedViewController.transitionCoordinator;
+    if(coordinator)[coordinator animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> context){self.shade.alpha=0;} completion:nil];
+    else self.shade.alpha=0;
+}
+- (void)dismissalTransitionDidEnd:(BOOL)completed {
+    if(completed){[self.shade removeFromSuperview];[[NSNotificationCenter defaultCenter] removeObserver:self];}
+    else self.shade.alpha=1;
+}
+- (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
+@end
+@interface TDCenteredAnimator : NSObject <UIViewControllerAnimatedTransitioning>
+@property(nonatomic,assign) BOOL presenting;
+@end
+@implementation TDCenteredAnimator
+- (NSTimeInterval)transitionDuration:(id<UIViewControllerContextTransitioning>)context {(void)context;return UIAccessibilityIsReduceMotionEnabled()?0.15:0.22;}
+- (void)animateTransition:(id<UIViewControllerContextTransitioning>)context {
+    BOOL showing=self.presenting;
+    UIViewController *controller=[context viewControllerForKey:showing?UITransitionContextToViewControllerKey:UITransitionContextFromViewControllerKey];
+    UIView *view=[context viewForKey:showing?UITransitionContextToViewKey:UITransitionContextFromViewKey]?:controller.view;
+    if(showing){view.frame=[context finalFrameForViewController:controller];[context.containerView addSubview:view];view.alpha=0;}
+    [UIView animateWithDuration:[self transitionDuration:context] animations:^{view.alpha=showing?1:0;} completion:^(BOOL finished){
+        (void)finished;BOOL cancelled=context.transitionWasCancelled;
+        if(cancelled){view.alpha=1;if(showing)[view removeFromSuperview];}
+        else if(!showing)[view removeFromSuperview];
+        [context completeTransition:!cancelled];
+    }];
+}
+@end
+@interface TDCenteredTransition : NSObject <UIViewControllerTransitioningDelegate>
++ (instancetype)shared;
+@end
+@implementation TDCenteredTransition
++ (instancetype)shared {static TDCenteredTransition *delegate;static dispatch_once_t once;dispatch_once(&once,^{delegate=[self new];});return delegate;}
+- (UIPresentationController *)presentationControllerForPresentedViewController:(UIViewController *)presented presentingViewController:(UIViewController *)presenting sourceViewController:(UIViewController *)source {
+    (void)source;return [[TDCenteredPresentation alloc] initWithPresentedViewController:presented presentingViewController:presenting];
+}
+- (id<UIViewControllerAnimatedTransitioning>)animationControllerForPresentedController:(UIViewController *)presented presentingController:(UIViewController *)presenting sourceController:(UIViewController *)source {
+    (void)presented;(void)presenting;(void)source;TDCenteredAnimator *a=[TDCenteredAnimator new];a.presenting=YES;return a;
+}
+- (id<UIViewControllerAnimatedTransitioning>)animationControllerForDismissedController:(UIViewController *)dismissed {
+    (void)dismissed;TDCenteredAnimator *a=[TDCenteredAnimator new];a.presenting=NO;return a;
+}
+@end
 
 // Data-only menu actions; no private UIKit action handler access.
 @interface TDMenuAction : NSObject
@@ -1013,6 +1135,10 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self cancelSavedHomePreload];
     [self.address resignFirstResponder];[self hideAddressSuggestions];
     [self.tabSync invalidateControlCapture];
+    if(![modal isKindOfClass:UIAlertController.class]&&![modal isKindOfClass:UIDocumentPickerViewController.class]){
+        modal.modalPresentationStyle=UIModalPresentationCustom;
+        modal.transitioningDelegate=[TDCenteredTransition shared];
+    }
     self.browserModal=modal;
     [self.embeddedHost presentViewController:modal animated:YES completion:nil];
 }
@@ -1633,7 +1759,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     };
     [self refreshTabSync:list];
     UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
-    nav.modalPresentationStyle=UIModalPresentationFormSheet;[self presentBrowserModal:nav];
+    [self presentBrowserModal:nav];
 }
 - (void)showRecipeEditor {
     if(self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||[self activeBrowserModal])return;
@@ -1659,7 +1785,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     };
     [self refreshRecipeLibrary:list];
     UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
-    nav.modalPresentationStyle=UIModalPresentationFormSheet;[self presentBrowserModal:nav];
+    [self presentBrowserModal:nav];
 }
 - (void)showRecipeRecord:(NSDictionary *)record from:(TDBrowserList *)list {
     UIAlertController *menu=[UIAlertController alertControllerWithTitle:record[@"name"] message:record[@"origin"] preferredStyle:UIAlertControllerStyleAlert];
@@ -1910,7 +2036,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     };
     [self refreshBrowserSettings:list];
     UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
-    nav.modalPresentationStyle=UIModalPresentationFormSheet;
+    
     [self presentBrowserModal:nav];
 }
 - (void)refreshBrowserSettings:(TDBrowserList *)list {
@@ -2292,13 +2418,6 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
         }];
     };
     UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
-    nav.modalPresentationStyle=UIModalPresentationPageSheet;
-    if(@available(iOS 15.0,*)){
-        UISheetPresentationController *sheet=nav.sheetPresentationController;
-        sheet.detents=@[UISheetPresentationControllerDetent.mediumDetent,UISheetPresentationControllerDetent.largeDetent];
-        sheet.prefersGrabberVisible=YES;
-        sheet.prefersScrollingExpandsWhenScrolledToEdge=YES;
-    }
     [self presentBrowserModal:nav];
 }
 - (void)notice:(NSString *)message {
@@ -2376,12 +2495,6 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
         }];
     };
     UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
-    nav.modalPresentationStyle=UIModalPresentationPageSheet;
-    if(@available(iOS 15.0,*)){
-        UISheetPresentationController *sheet=nav.sheetPresentationController;
-        sheet.detents=@[UISheetPresentationControllerDetent.mediumDetent,UISheetPresentationControllerDetent.largeDetent];
-        sheet.prefersGrabberVisible=YES;sheet.prefersScrollingExpandsWhenScrolledToEdge=YES;
-    }
     [self presentBrowserModal:nav];
 }
 - (void)afterSheet:(void(^)(void))action {
@@ -2645,7 +2758,7 @@ static NSDictionary *TDMetadata(NSString *source) {
         }];
     };
     UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
-    nav.modalPresentationStyle=UIModalPresentationFormSheet;[self presentBrowserModal:nav];
+    [self presentBrowserModal:nav];
 }
 - (void)showPackageImportChoices:(NSString *)kind {
     if(![self canImportPackage:kind]||[self activeBrowserModal])return;
@@ -2674,7 +2787,7 @@ static NSDictionary *TDMetadata(NSString *source) {
         }];
     };
     UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
-    nav.modalPresentationStyle=UIModalPresentationFormSheet;[self presentBrowserModal:nav];
+    [self presentBrowserModal:nav];
 }
 - (void)showImportedFiles:(NSDictionary *)record {
     if(self.closed||self.extensionLoading||![self.extensionLibrary containsObject:record])return;
@@ -2726,7 +2839,7 @@ static NSDictionary *TDMetadata(NSString *source) {
         UIAlertController *alert=[UIAlertController alertControllerWithTitle:failure message:nil preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];[page presentViewController:alert animated:YES completion:nil];
     }] menu:nil];
-    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:editor];nav.modalPresentationStyle=UIModalPresentationFormSheet;nav.modalInPresentation=YES;
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:editor];nav.modalInPresentation=YES;
     [self presentBrowserModal:nav];
 }
 - (void)showScriptTools {
@@ -2802,7 +2915,7 @@ static NSDictionary *TDMetadata(NSString *source) {
         }
     };
     [self refreshRunningScriptPanel:list record:record];
-    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];nav.modalPresentationStyle=UIModalPresentationFormSheet;
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
     [self presentBrowserModal:nav];if(self.browserModal!=nav)return;
     self.scriptRunPanel=list;
     // Refresh in place; the one action changes label/color without dismissing the panel.
