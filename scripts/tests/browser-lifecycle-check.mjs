@@ -325,7 +325,7 @@ test('package manager opens dedicated source selection modals',()=>{
   assert.ok(!manager.includes('index-5'));
   assert.ok(!manager.includes('@"action":@"file"'));
   assert.ok(manager.includes('showPackageImportChoices:'));
-  assert.ok(choice.includes('UIModalPresentationFormSheet'));
+  assert.ok(choice.includes('[self presentBrowserModal:nav]'));
   assert.ok(choice.includes('o.documentEpoch!=epoch'));
   assert.ok(choice.includes('[o pickImport:kind]')&&choice.includes('[o showURLImport:kind]'));
   assert.ok(manager.includes('Chưa có Userscript')&&manager.includes('Chưa có Extension'));
@@ -404,9 +404,9 @@ test('browser notices use one queued native popup and never the URL status strip
 test('browser tools use grouped native bottom sheet and only available task actions',()=>{
   const tools=part('- (void)showTools {','- (void)notice:');
   assert.ok(tools.includes('UITableViewStyleInsetGrouped'));
-  assert.ok(tools.includes('UIModalPresentationPageSheet'));
-  assert.ok(tools.includes('mediumDetent')&&tools.includes('largeDetent'));
-  assert.ok(tools.includes('prefersGrabberVisible=YES'));
+  assert.ok(tools.includes('[self presentBrowserModal:nav]'));
+
+
   assert.ok(tools.includes('list.sectionLengths=lengths;list.sectionTitles=titles'));
   assert.ok(!tools.includes('UIAlertControllerStyleActionSheet'));
   assert.ok(tools.includes('if(canStart)')&&tools.includes('if(canPause)')&&tools.includes('if(canResume)')&&tools.includes('if(canStop)')&&tools.includes('if(canStopScript)'));
@@ -451,8 +451,8 @@ test('all browser add-on menus use public native grouped sheets instead of ancho
   assert.ok(!native.includes('popoverPresentationController'));
   const helper=part('- (void)showSubmenu:(TDMenu *)menu {','- (void)afterSheet:');
   assert.ok(helper.includes('UITableViewStyleInsetGrouped'));
-  assert.ok(helper.includes('UIModalPresentationPageSheet'));
-  assert.ok(helper.includes('mediumDetent')&&helper.includes('largeDetent'));
+  assert.ok(helper.includes('[self presentBrowserModal:nav]'));
+
   assert.ok(helper.includes('action.style==UIAlertActionStyleCancel'));
   assert.ok(helper.includes('Dữ liệu và gỡ bỏ'));
   assert.ok(helper.includes('!action.enabled||!action.handler'));
@@ -473,4 +473,25 @@ test('all browser add-on menus use public native grouped sheets instead of ancho
     assert.ok(menu.includes('[self showSubmenu:menu]'));
     assert.ok(!menu.includes('[menu addAction:[UIAlertAction'));
   }
+});
+
+test('browser-owned panels use centered content-sized modals, never tall bottom sheets',()=>{
+  assert.ok(!native.includes('UIModalPresentationPageSheet'));
+  assert.ok(!native.includes('UIModalPresentationFormSheet'));
+  assert.ok(!native.includes('sheetPresentationController'));
+  const presenter=part('- (void)presentBrowserModal:(UIViewController *)modal {','// FIX: Refresh native labels');
+  assert.ok(presenter.includes('UIModalPresentationCustom'));
+  assert.ok(presenter.includes('[TDCenteredTransition shared]'));
+  assert.ok(presenter.includes('![modal isKindOfClass:UIAlertController.class]'));
+  assert.ok(presenter.includes('![modal isKindOfClass:UIDocumentPickerViewController.class]'));
+  const center=part('@implementation TDCenteredPresentation','@interface TDCenteredAnimator');
+  assert.ok(center.includes('CGRectGetMidX(area)-width/2')&&center.includes('CGRectGetMidY(area)-height/2'));
+  assert.ok(center.includes('CGRectGetHeight(area)*0.85'));
+  assert.ok(center.includes('list.preferredContentSize.height'));
+  assert.ok(center.includes('nav.topViewController'));
+  assert.ok(center.includes('UIKeyboardWillChangeFrameNotification'));
+  assert.ok(center.includes('cornerRadius=22'));
+  assert.ok(center.includes('shouldRemovePresentersView {return NO;}'));
+  const animator=part('@implementation TDCenteredAnimator','@interface TDCenteredTransition');
+  assert.ok(animator.includes('view.alpha=showing?1:0')&&!animator.includes('translation'));
 });
