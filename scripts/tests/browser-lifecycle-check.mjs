@@ -445,3 +445,32 @@ test('newly imported add-ons enable without a second toggle but retain scope che
   assert.ok(activate.includes('o.extensionContext!=previousContext')&&activate.includes('BOOL rolledBack='));
   assert.ok(native.includes('updated[@"automatic"]=@NO;[updated removeObjectForKey:@"automaticEligible"]'));
 });
+
+test('all browser add-on menus use public native grouped sheets instead of anchored action sheets',()=>{
+  assert.ok(!native.includes('UIAlertControllerStyleActionSheet'));
+  assert.ok(!native.includes('popoverPresentationController'));
+  const helper=part('- (void)showSubmenu:(TDMenu *)menu {','- (void)afterSheet:');
+  assert.ok(helper.includes('UITableViewStyleInsetGrouped'));
+  assert.ok(helper.includes('UIModalPresentationPageSheet'));
+  assert.ok(helper.includes('mediumDetent')&&helper.includes('largeDetent'));
+  assert.ok(helper.includes('action.style==UIAlertActionStyleCancel'));
+  assert.ok(helper.includes('Dữ liệu và gỡ bỏ'));
+  assert.ok(helper.includes('!action.enabled||!action.handler'));
+  assert.ok(helper.includes('owner.web!=tab||owner.documentEpoch!=epoch'));
+  assert.ok(helper.includes('current.web==tab&&current.documentEpoch==epoch'));
+  assert.ok(helper.includes('UIAlertControllerStyleAlert'));
+  assert.ok(helper.includes('action.handler(action)'));
+  const methods=[
+    ['- (void)showImportedFiles:(NSDictionary *)record {','- (void)editImportedRecord:'],
+    ['- (void)showScriptTools {','- (void)setScriptEnabled:'],
+    ['- (void)showScriptRecord:(NSDictionary *)record {','- (void)showExtensionTools {'],
+    ['- (void)showExtensionTools {','- (void)showExtensionRecord:(NSDictionary *)record {'],
+    ['- (void)showExtensionRecord:(NSDictionary *)record {','- (BOOL)canImportPackage:']
+  ];
+  for(const [start,end] of methods){
+    const menu=part(start,end);
+    assert.ok(menu.includes('TDMenu *menu=[TDMenu menuWithTitle:'));
+    assert.ok(menu.includes('[self showSubmenu:menu]'));
+    assert.ok(!menu.includes('[menu addAction:[UIAlertAction'));
+  }
+});
