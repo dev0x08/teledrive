@@ -202,6 +202,11 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,copy) void (^onClose)(void);
 @end
 @implementation TDBrowserList
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    UIViewController *owner=self.navigationController?:self;
+    [owner.presentationController.containerView setNeedsLayout];
+}
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     CGFloat height=ceil(self.tableView.contentSize.height);
@@ -314,6 +319,7 @@ static UIViewController *TDPresenter(void) {
 }
 - (BOOL)shouldRemovePresentersView {return NO;}
 - (BOOL)shouldPresentInFullscreen {return NO;}
+- (UIModalPresentationStyle)adaptivePresentationStyle {return UIModalPresentationNone;}
 - (void)presentationTransitionWillBegin {
     UIView *container=self.containerView;
     self.shade=[[UIView alloc] initWithFrame:container.bounds];
