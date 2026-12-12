@@ -512,3 +512,15 @@ test('Cyber Neon is native browser chrome and a local blank-tab start page, not 
   assert.ok(native.includes('[self createTab:self.homepageURL]'));
   assert.ok(native.includes('modal.overrideUserInterfaceStyle=UIUserInterfaceStyleDark'));
 });
+
+test('URL clear button clears the draft only and keeps local recent suggestions',()=>{
+  const clear=part('- (BOOL)textFieldShouldClear:(UITextField *)field {','- (void)textFieldDidEndEditing:');
+  assert.ok(native.includes('self.address.clearButtonMode=UITextFieldViewModeWhileEditing'));
+  assert.ok(!native.includes('self.address.clearButtonMode=UITextFieldViewModeNever'));
+  assert.ok(native.includes('self.address.tintColor=TDCyberInk()'));
+  assert.ok(native.includes('@[self.address,reloadButton]'));
+  assert.ok(clear.includes('field.text=@""'));
+  assert.ok(clear.includes('self.addressShowingRecent=YES'));
+  assert.ok(clear.includes('[self updateAddressSuggestions]'));
+  assert.ok(!/loadRequest|navigateAddress|resignFirstResponder|removeAllObjects|closeBrowser/.test(clear));
+});
