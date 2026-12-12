@@ -919,6 +919,7 @@ static void TDCyberOutline(UIView *v,CGFloat radius){
 - (void)showScriptTools;
 - (void)showExtensionTools;
 - (void)pickImport:(NSString *)kind;
+- (void)pickImport:(NSString *)kind folder:(BOOL)folder;
 - (void)confirmScript;
 - (void)loadLibrary;
 - (BOOL)saveLibrary;
@@ -2861,13 +2862,15 @@ static NSDictionary *TDMetadata(NSString *source) {
     TDBrowserList *list=[[TDBrowserList alloc] initWithStyle:UITableViewStyleInsetGrouped];
     list.title=script?[self label:@"Nhập Userscript" en:@"Import userscript"]:[self label:@"Nhập Extension" en:@"Import extension"];
     list.sectionTitles=@[script?[self label:@"Nhập và bật · mã tương thích tự chạy khi tải lại" en:@"Import and enable · compatible code runs on next load"]:[self label:@"Nhập và bật · CSS mới thay CSS đang bật" en:@"Import and enable · new CSS replaces active CSS"]];
-    list.sectionLengths=@[@2];
+    list.sectionLengths=@[@(script?2:3)];
     list.view.tintColor=self.view.tintColor;
     list.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemCancel target:list action:@selector(done)];
-    list.rows=@[
-        @{@"title":[self label:@"Từ tệp" en:@"From file"],@"detail":script?@".js / .user.js · 256 KB":[self label:@"ZIP / CRX / thư mục" en:@"ZIP / CRX / folder"],@"icon":@"folder",@"packageRow":@YES,@"action":@"file"},
+    NSMutableArray *choices=[NSMutableArray arrayWithArray:@[
+        @{@"title":[self label:@"Từ tệp" en:@"From file"],@"detail":script?@".js / .user.js · 256 KB":@"ZIP / CRX · 8 MB",@"icon":@"folder",@"packageRow":@YES,@"action":@"file"},
         @{@"title":[self label:@"Từ URL" en:@"From URL"],@"detail":script?@"HTTP → HTTPS · 256 KB":@"HTTP → HTTPS · ZIP / CRX · 8 MB",@"icon":@"link",@"packageRow":@YES,@"action":@"url"}
-    ];
+    ]];
+    if(!script)[choices insertObject:@{@"title":[self label:@"Từ thư mục" en:@"From folder"],@"detail":@"manifest.json",@"icon":@"folder",@"packageRow":@YES,@"action":@"folder"} atIndex:1];
+    list.rows=choices;
     __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakList=list;__weak WKWebView *tab=self.web;
     NSUInteger epoch=self.documentEpoch;
     list.onClose=^{[weakList.navigationController dismissViewControllerAnimated:YES completion:^{TDPrivateBrowser *o=weakSelf;if(o&&o.web==tab&&o.documentEpoch==epoch)[o showExtensionManager];}];};
@@ -2878,6 +2881,7 @@ static NSDictionary *TDMetadata(NSString *source) {
         [page.navigationController dismissViewControllerAnimated:YES completion:^{
             if(o.web!=tab||o.documentEpoch!=epoch||![o canImportPackage:kind])return;
             if([action isEqual:@"file"])[o pickImport:kind];
+            else if([action isEqual:@"folder"])[o pickImport:kind folder:YES];
             else if([action isEqual:@"url"])[o showURLImport:kind];
         }];
     };
@@ -3216,14 +3220,25 @@ static NSDictionary *TDMetadata(NSString *source) {
     if(modal.presentingViewController&&!modal.isBeingDismissed)[modal dismissViewControllerAnimated:NO completion:nil];
 }
 - (void)pickImport:(NSString *)kind {
+    [self pickImport:kind folder:NO];
+}
+- (void)pickImport:(NSString *)kind folder:(BOOL)folder {
     if(![self canImportPackage:kind]||[self activeBrowserModal])return;
     BOOL script=[kind isEqual:@"script"];
+    if(script&&folder)return;
     [self.tabSync invalidateControlCapture];self.importKind=kind;self.importOrigin=TDOrigin(self.web.URL);self.fileImportTab=self.web;
-    // One picker for all extension inputs. Folder selection needs open-in-place
-    // mode; archives use the same scoped, coordinated reader, never write to the source.
-    // Scripts still use copy mode for compatibility with third-party Files providers.
-    NSArray *types=script?@[UTTypeData]:@[UTTypeData,UTTypeFolder];
-    UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc] initForOpeningContentTypes:types asCopy:script];
+    // Files from third-party providers may support copying but not open-in-place.
+    // Separate archive copy mode from folder open mode. Validate the actual bytes later.
+    NSMutableArray<UTType *> *types=[NSMutableArray array];
+    if(folder)[types addObject:UTTypeFolder];
+    else if(script)[types addObject:UTTypeData];
+    else {
+        [types addObject:UTTypeZIP];
+        UTType *crx=[UTType typeWithFilenameExtension:@"crx" conformingToType:UTTypeData];
+        if(crx)[types addObject:crx];
+        [types addObject:UTTypeData]; // Providers can expose archives with a generic UTI.
+    }
+    UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc] initForOpeningContentTypes:types asCopy:!folder];
     picker.allowsMultipleSelection=NO;picker.delegate=self;self.importPicker=picker;
     [self presentBrowserModal:picker];
     if(self.browserModal!=picker)[self cancelFileImport];
@@ -3545,6 +3560,13 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
         if(!page.host.length||(page.port&&page.port.integerValue!=443)){[self notice:[self label:@"Extension cần website HTTPS dùng cổng mặc định." en:@"Extension requires an HTTPS site on the default port."]];return;}
         NSString *match=[NSString stringWithFormat:@"https://%@/*",page.host.lowercaseString];
         id manifest=manifestData?[NSJSONSerialization JSONObjectWithData:manifestData options:0 error:NULL]:nil;
+        if([manifest isKindOfClass:NSDictionary.class]){
+            NSDictionary *m=manifest;
+            NSArray *permissions=[m[@"permissions"] isKindOfClass:NSArray.class]?m[@"permissions"]:@[];
+            if(m[@"background"]||[permissions containsObject:@"userScripts"]||[permissions containsObject:@"scripting"]){
+                [self notice:[self label:@"Extension này cần môi trường chạy nền hoặc API quản lý script của trình duyệt. TeleDrive hiện chỉ hỗ trợ Extension CSS và JavaScript nội dung giới hạn. Bạn có thể nhập trực tiếp tệp .user.js." en:@"This extension needs a background runtime or browser script-management APIs. TeleDrive currently supports CSS and limited content JavaScript extensions. Import a .user.js file directly instead."]];return;
+            }
+        }
         // A plain content-JS package can be imported as an explicitly reviewed manual userscript.
         // Do not enable background workers, automatic injection or privileged extension APIs.
         if([self offerManualContentPackage:manifest readFile:readFile origin:origin match:match])return;
