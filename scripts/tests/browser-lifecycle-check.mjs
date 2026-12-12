@@ -429,3 +429,19 @@ test('sync toolbar shows persistent group activation and member count without ch
   assert.ok(native.includes('if(active)status=[NSString stringWithFormat'));
   assert.ok(native.includes('[self refreshPageError];[self refreshTabSyncButton];'));
 });
+
+test('newly imported add-ons enable without a second toggle but retain scope checks',()=>{
+  const script=part('- (void)saveImportedScript:(NSData *)data name:(NSString *)name origin:(NSString *)origin {','- (BOOL)scriptSupportsAutomaticRun:');
+  const css=part('- (void)importExtensionManifest:(NSData *)manifestData readFile:(NSData *(^)(NSString *))readFile origin:(NSString *)origin {','- (BOOL)offerManualContentPackage:');
+  const js=part('- (BOOL)offerManualContentPackage:(id)manifest readFile:(NSData *(^)(NSString *))readFile origin:(NSString *)origin match:(NSString *)match {','- (void)activateExtension:(NSDictionary *)record {');
+  const activate=part('- (void)activateExtension:(NSDictionary *)record replacingActive:(BOOL)replace {','- (void)applicationResigned:');
+  assert.ok(script.includes('@"enabled":@YES')&&script.includes('record[@"automatic"]=@([self scriptSupportsAutomaticRun:record])'));
+  assert.ok(script.includes('if(![self saveLibrary])')&&!script.includes('executeScriptRecord:'));
+  assert.ok(css.includes('else [self activateExtension:record replacingActive:YES]'));
+  assert.ok(js.includes('@"enabled":@YES,@"automatic":@(automaticEligible)'));
+  assert.ok(js.includes('Nhập và bật')&&js.includes('owner.documentEpoch!=importEpoch'));
+  assert.ok(activate.includes('extension.errors.count||extension.requestedPermissions.count'));
+  assert.ok(activate.indexOf('loadExtensionContext:context error:&loadError')<activate.indexOf('unloadExtensionContext:previousContext error:&loadError'));
+  assert.ok(activate.includes('o.extensionContext!=previousContext')&&activate.includes('BOOL rolledBack='));
+  assert.ok(native.includes('updated[@"automatic"]=@NO;[updated removeObjectForKey:@"automaticEligible"]'));
+});
