@@ -456,6 +456,7 @@ static void TDCyberOutline(UIView *v,CGFloat radius){
 @end
 
 // Local, deterministic diagnostics. Never execute imported user code or use account storage.
+static BOOL TDRunRuleSelfTest(void);
 @interface TDPackageSelfTest : TDBrowserList <WKNavigationDelegate>
 @property(nonatomic,assign) BOOL vi;
 @property(nonatomic,assign) BOOL testing;
@@ -541,6 +542,7 @@ static void TDCyberOutline(UIView *v,CGFloat radius){
 - (void)beginTest {
     if(self.testing||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
     [self.results removeAllObjects];self.testing=YES;NSUInteger token=++self.generation;self.phase=1;
+    BOOL rulePass=TDRunRuleSelfTest();[self record:@"0 · Userscript URL rules" status:rulePass?@"PASS":@"FAIL" detail:rulePass?[self tr:@"Kiểm tra phạm vi, đường dẫn và quy tắc loại trừ đúng." en:@"Origin, path and exclusion checks passed."]:[self tr:@"Quy tắc phạm vi không đúng." en:@"Scope rule check failed."]];
     WKWebViewConfiguration *config=[WKWebViewConfiguration new];config.websiteDataStore=WKWebsiteDataStore.nonPersistentDataStore;
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
     if(@available(iOS 18.4,*)){
@@ -925,6 +927,9 @@ static void TDCyberOutline(UIView *v,CGFloat radius){
 - (BOOL)saveLibrary;
 - (void)showScriptRecord:(NSDictionary *)record;
 - (void)showScriptCompatibility:(NSDictionary *)record;
+- (void)checkScriptVersion:(NSDictionary *)record;
+- (BOOL)canCheckScriptVersion:(NSDictionary *)record;
+- (void)downloadScriptVersion:(NSDictionary *)record url:(NSURL *)url tab:(WKWebView *)tab epoch:(NSUInteger)epoch;
 - (void)setScriptAutomatic:(BOOL)automatic record:(NSDictionary *)record;
 - (void)showExtensionRecord:(NSDictionary *)record;
 - (void)activateExtension:(NSDictionary *)record;
@@ -2618,7 +2623,8 @@ static NSDictionary *TDMetadata(NSString *source) {
         NSString *key=[header substringWithRange:[m rangeAtIndex:1]].lowercaseString;
         NSString *value=[[header substringWithRange:[m rangeAtIndex:2]] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         if([single containsObject:key])result[key]=value;
-        else if([multi containsObject:key]&&value.length){
+        else if([multi containsObject:key]){
+            if(!value.length){result[@"metadataOverflow"]=@YES;continue;}
             NSMutableArray *values=result[key]?:[NSMutableArray array];
             if(values.count<50)[values addObject:value];else result[@"metadataOverflow"]=@YES;result[key]=values;
         }
@@ -2705,6 +2711,37 @@ static BOOL TDRecordAllowsURL(NSDictionary *record, NSURL *url) {
     for(NSString *rule in meta[@"exclude-match"]?:@[])if(TDMatchRule(rule,url))return NO;
     for(NSString *rule in meta[@"exclude"]?:@[])if(TDGlobMatches(rule,url.absoluteString))return NO;
     return YES;
+}
+static BOOL TDRunRuleSelfTest(void) {
+    NSString *source=@"// ==UserScript==\n// @match https://*.example.com/docs/*\n// @include https://example.com/special/*\n// @exclude-match https://example.com/docs/private/*\n// @exclude *secret*\n// ==/UserScript==\n";
+    NSDictionary *record=@{@"origin":@"https://example.com:443",@"source":source};
+    NSArray *fixtures=@[
+        @[@"https://example.com/docs/index",@YES],@[@"https://example.com/special/a",@YES],
+        @[@"https://example.com/docs/private/a",@NO],@[@"https://example.com/docs/x?secret=1",@NO],
+        @[@"https://example.com/else",@NO],@[@"https://sub.example.com/docs/index",@NO],
+        @[@"https://example.com:8443/docs/index",@NO],@[@"http://example.com/docs/index",@NO]
+    ];
+    for(NSArray *entry in fixtures)if(TDRecordAllowsURL(record,[NSURL URLWithString:entry[0]])!=[entry[1] boolValue])return NO;
+    NSString *regex=@"// ==UserScript==\n// @include /^https://example.com/\n// ==/UserScript==\n";
+    return !TDRecordAllowsURL(@{@"origin":record[@"origin"],@"source":regex},[NSURL URLWithString:@"https://example.com/"]);
+}
+static NSURL *TDVersionCheckURL(NSDictionary *meta) {
+    NSString *raw=[meta[@"updateurl"] length]?meta[@"updateurl"]:meta[@"downloadurl"];
+    NSURL *url=raw.length<=4096?TDHTTPS(raw?:@""):nil;
+    return url&&!url.fragment?url:nil;
+}
+// Compare only bounded dotted numeric versions. Other formats remain informational.
+static NSNumber *TDVersionOrder(NSString *current, NSString *remote) {
+    NSRegularExpression *regex=[NSRegularExpression regularExpressionWithPattern:@"^[0-9]{1,9}(\\.[0-9]{1,9}){0,7}$" options:0 error:NULL];
+    if(!current.length||!remote.length||current.length>79||remote.length>79||
+       ![regex numberOfMatchesInString:current options:0 range:NSMakeRange(0,current.length)]||
+       ![regex numberOfMatchesInString:remote options:0 range:NSMakeRange(0,remote.length)])return nil;
+    NSArray *a=[current componentsSeparatedByString:@"."],*b=[remote componentsSeparatedByString:@"."];
+    for(NSUInteger i=0;i<MAX(a.count,b.count);i++){
+        NSInteger x=i<a.count?[a[i] integerValue]:0,y=i<b.count?[b[i] integerValue]:0;
+        if(y!=x)return @(y>x?1:-1);
+    }
+    return @0;
 }
 // Keep diagnostics and execution on the same grant allowlist.
 static NSSet<NSString *> *TDSupportedScriptGrants(void) {
@@ -3090,6 +3127,57 @@ static BOOL TDHasNetworkGrant(NSDictionary *meta) {
     if(!automatic)[self.autoScriptQueue removeObject:record[@"id"]];
     [self showScriptRecord:updated];
 }
+- (BOOL)canCheckScriptVersion:(NSDictionary *)record {
+    return self.web&&!self.closed&&self.regionVisible&&!self.foregroundInactive&&!self.clearingBrowserData&&
+        !self.importPicker&&!self.pendingImportURL&&!self.fileReadInFlight&&!self.packageDownload&&
+        !self.running&&!self.paused&&!self.scriptInFlight&&!self.extensionLoading&&
+        [self.scriptLibrary containsObject:record]&&!record[@"extensionManifest"];
+}
+- (void)checkScriptVersion:(NSDictionary *)record {
+    if(![self canCheckScriptVersion:record]||[self activeBrowserModal])return;
+    NSURL *url=TDVersionCheckURL(TDMetadata(record[@"source"]));
+    if(!url)return;
+    __weak typeof(self) weakSelf=self;__weak WKWebView *tab=self.web;NSUInteger epoch=self.documentEpoch;
+    UIAlertController *confirm=[UIAlertController alertControllerWithTitle:[self label:@"Kiểm tra phiên bản" en:@"Check version"]
+        message:[NSString stringWithFormat:@"%@\n%@",url.absoluteString,[self label:@"Chỉ tải metadata để so sánh phiên bản. Không cài đặt hay chạy mã mới. Máy chủ có thể chuyển hướng HTTPS." en:@"Download only to compare metadata. No new code is installed or executed. HTTPS redirects may occur."]] preferredStyle:UIAlertControllerStyleAlert];
+    [confirm addAction:[UIAlertAction actionWithTitle:[self label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
+    [confirm addAction:[UIAlertAction actionWithTitle:[self label:@"Kiểm tra" en:@"Check"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+        (void)action;[weakSelf afterSheet:^{[weakSelf downloadScriptVersion:record url:url tab:tab epoch:epoch];}];
+    }]];
+    [self presentBrowserModal:confirm];
+}
+- (void)downloadScriptVersion:(NSDictionary *)record url:(NSURL *)url tab:(WKWebView *)tab epoch:(NSUInteger)epoch {
+    if(![self canCheckScriptVersion:record]||[self activeBrowserModal]||!tab||self.web!=tab||self.documentEpoch!=epoch||
+        ![url isEqual:TDVersionCheckURL(TDMetadata(record[@"source"]))])return;
+    [self.tabSync invalidateControlCapture];[self cancelSavedHomePreload];
+    TDPackageDownload *download=[TDPackageDownload new];self.packageDownload=download;
+    UIAlertController *progress=[UIAlertController alertControllerWithTitle:[self label:@"Đang kiểm tra…" en:@"Checking…"] message:url.host preferredStyle:UIAlertControllerStyleAlert];
+    __weak typeof(self) weakSelf=self;__weak TDPackageDownload *weakDownload=download;
+    [progress addAction:[UIAlertAction actionWithTitle:[self label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:^(UIAlertAction *a){(void)a;[weakSelf cancelURLImport];}]];
+    self.packageProgress=progress;[self presentBrowserModal:progress];
+    if(self.browserModal!=progress){[self cancelURLImport];return;}
+    [download start:url limit:262144 completion:^(NSData *data,NSString *name,NSString *reason){
+        (void)name;TDPrivateBrowser *o=weakSelf;if(!o||!weakDownload||o.packageDownload!=weakDownload)return;
+        UIAlertController *modal=o.packageProgress;o.packageProgress=nil;o.packageDownload=nil;
+        void (^finish)(void)=^{
+            TDPrivateBrowser *owner=weakSelf;
+            if(!owner||![owner canCheckScriptVersion:record]||owner.web!=tab||owner.documentEpoch!=epoch)return;
+            NSString *source=data.length?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:nil;
+            NSDictionary *local=TDMetadata(record[@"source"]),*remote=source?TDMetadata(source):@{};
+            NSString *old=local[@"version"],*next=remote[@"version"];
+            if(!old.length||!next.length||![local[@"name"] length]||![local[@"name"] isEqual:remote[@"name"]]||
+                ![(local[@"namespace"]?:@"") isEqual:(remote[@"namespace"]?:@"")]||[remote[@"metadataOverflow"] boolValue]){
+                [owner notice:data?[owner label:@"Không xác minh được tên, namespace hoặc phiên bản từ metadata trả về." en:@"Could not verify name, namespace or version from returned metadata."]:[owner label:@"Không tải được thông tin phiên bản qua HTTPS." en:@"Could not download version metadata over HTTPS."]];return;
+            }
+            NSNumber *order=TDVersionOrder(old,next);
+            NSString *status=[old isEqual:next]||(order&&order.integerValue==0)?[owner label:@"Đang dùng cùng phiên bản." en:@"Same version."]:
+                order?order.integerValue>0?[owner label:@"Có phiên bản mới hơn." en:@"A newer version is available."]:[owner label:@"Máy chủ cung cấp phiên bản cũ hơn." en:@"Server offers an older version."]:
+                [owner label:@"Phiên bản khác; không xác định thứ tự phiên bản." en:@"Different version; version ordering unknown."];
+            [owner notice:[NSString stringWithFormat:@"%@\n%@ → %@\n%@",status,old,next,[owner label:@"Chưa thay đổi mã đã cài." en:@"Installed code unchanged."]]];
+        };
+        if(modal.presentingViewController||modal.isBeingPresented)[modal dismissViewControllerAnimated:YES completion:finish];else finish();
+    }];
+}
 - (void)showScriptCompatibility:(NSDictionary *)record {
     if(self.closed||self.foregroundInactive||!self.regionVisible||[self activeBrowserModal]||![self.scriptLibrary containsObject:record])return;
     NSDictionary *meta=TDMetadata(record[@"source"]);
@@ -3221,6 +3309,11 @@ static BOOL TDHasNetworkGrant(NSDictionary *meta) {
     [menu addAction:[TDMenuAction actionWithTitle:[self label:@"Kiểm tra tương thích" en:@"Compatibility report"] icon:@"checkmark.shield" style:UIAlertActionStyleDefault handler:^(TDMenuAction *a){
         (void)a;[weakSelf afterSheet:^{[weakSelf showScriptCompatibility:record];}];
     }]];
+    if(!record[@"extensionManifest"]&&TDVersionCheckURL(metadata)){
+        [menu addAction:[TDMenuAction actionWithTitle:[self label:@"Kiểm tra phiên bản mới" en:@"Check for new version"] icon:@"arrow.clockwise" style:UIAlertActionStyleDefault handler:^(TDMenuAction *a){
+            (void)a;[weakSelf afterSheet:^{[weakSelf checkScriptVersion:record];}];
+        }]];
+    }
     BOOL autoMode=[record[@"automatic"] boolValue]&&[self scriptSupportsAutomaticRun:record];
     if(enabled&&[self scriptSupportsAutomaticRun:record]){
         [menu addAction:[TDMenuAction actionWithTitle:autoMode?[self label:@"Chuyển sang chạy thủ công" en:@"Switch to manual"]:[self label:@"Bật tự chạy" en:@"Enable automatic run"] icon:@"bolt.circle" style:UIAlertActionStyleDefault handler:^(TDMenuAction *a){
