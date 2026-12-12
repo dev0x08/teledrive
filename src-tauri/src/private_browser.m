@@ -110,10 +110,10 @@ static NSURL *TDPackageHTTPS(NSString *raw) {
 
 static NSString *TDUserscriptBody(NSString *source) {
     return [NSString stringWithFormat:@"%@\nconst __td=createBrowserRuntime(initial,meta,grants,isExtension?manifest:null);\n"
-            @"const {GM_getValue,GM_setValue,GM_deleteValue,GM_listValues,GM_log,GM_info,GM_getValues,GM_setValues,GM_deleteValues,GM_addStyle}=__td.legacy;\n"
+            @"const {GM_getValue,GM_setValue,GM_deleteValue,GM_listValues,GM_log,GM_info,GM_getValues,GM_setValues,GM_deleteValues,GM_addStyle,GM_xmlhttpRequest}=__td.legacy;\n"
             @"const GM=__td.GM, chrome=__td.chrome, browser=__td.chrome, TD=__td.TD;\n"
             @"if(cooperative)globalThis.__tdExecutionControl={token:runToken,control:__td.control};\n"
-            @"try { await (async function(){\n%@\n})(); return __td.finish(); } finally { if(globalThis.__tdExecutionControl?.token===runToken)delete globalThis.__tdExecutionControl; }",TD_BROWSER_GM_RUNTIME,source];
+            @"try { await (async function(){\n%@\n})(); await __td.drain(); return __td.finish(); } finally { __td.cancelRequests(); if(globalThis.__tdExecutionControl?.token===runToken)delete globalThis.__tdExecutionControl; }",TD_BROWSER_GM_RUNTIME,source];
 }
 
 static const NSUInteger TDMaxTabs=8;
@@ -3374,6 +3374,8 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 }
 - (BOOL)scriptSupportsAutomaticRun:(NSDictionary *)record {
     NSDictionary *meta=TDMetadata(record[@"source"]);
+    // Network grants must be run manually, including previously enabled scripts.
+    if([meta[@"grant"] containsObject:@"GM_xmlhttpRequest"]||[meta[@"grant"] containsObject:@"GM.xmlHttpRequest"])return NO;
     // Automatic execution is limited to reviewed scripts with a single exact-origin scope.
     // Path exclusions, broader includes and early injection are not silently ignored.
     if([record[@"extensionManifest"] count])return [record[@"automaticEligible"] isEqual:@YES]&&TDHTTPS(record[@"origin"])!=nil;
@@ -3427,7 +3429,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(!record||![record[@"enabled"] boolValue]||![record[@"source"] isEqual:self.scriptSource])return;
     WKWebView *tab=self.web;NSUInteger epoch=self.documentEpoch;
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:[self label:@"Chạy Userscript?" en:@"Run Userscript?"]
-        message:[NSString stringWithFormat:@"%@\n%@\n%@",self.scriptName,self.scriptOrigin,[self label:@"Chỉ chạy mã đã kiểm tra trên trang được phép." en:@"Only run reviewed code on authorized sites."]] preferredStyle:UIAlertControllerStyleAlert];
+        message:[NSString stringWithFormat:@"%@\n%@\n%@",self.scriptName,self.scriptOrigin,[self label:@"Chỉ chạy mã đã kiểm tra trên trang được phép. API mạng dùng HTTPS và CORS của WebKit, không gửi cookie." en:@"Only run reviewed code on authorized sites. Network APIs use WebKit HTTPS and CORS without cookies."]] preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:[self label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
     __weak typeof(self) weakSelf=self;
     [alert addAction:[UIAlertAction actionWithTitle:[self label:@"Chạy một lần" en:@"Run once"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
@@ -3447,11 +3449,12 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     NSSet *supported=[NSSet setWithArray:@[@"none",@"GM_getValue",@"GM_setValue",@"GM_deleteValue",@"GM_listValues",@"GM_log",@"GM_info",
         @"GM.getValue",@"GM.setValue",@"GM.deleteValue",@"GM.listValues",@"GM.log",@"GM.info",
         @"GM_getValues",@"GM_setValues",@"GM_deleteValues",@"GM_addStyle",
-        @"GM.getValues",@"GM.setValues",@"GM.deleteValues",@"GM.addStyle"]];
+        @"GM.getValues",@"GM.setValues",@"GM.deleteValues",@"GM.addStyle",@"GM_xmlhttpRequest",@"GM.xmlHttpRequest"]];
     for(NSString *grant in grants)if(![supported containsObject:grant]){
         [self notice:[NSString stringWithFormat:@"%@: %@",[self label:@"API chưa hỗ trợ" en:@"Unsupported API"],grant]];return;
     }
-    if([meta[@"require"] count]||[meta[@"resource"] count]||[meta[@"connect"] count]){
+    BOOL network=[grants containsObject:@"GM_xmlhttpRequest"]||[grants containsObject:@"GM.xmlHttpRequest"];
+    if([meta[@"require"] count]||[meta[@"resource"] count]||([meta[@"connect"] count]&&!network)){
         [self notice:[self label:@"Script yêu cầu tài nguyên/quyền mạng chưa hỗ trợ." en:@"Script requests unsupported resources/network privileges."]];return;
     }
     __weak typeof(self) weakSelf=self;
