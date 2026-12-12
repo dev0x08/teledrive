@@ -264,7 +264,7 @@ test('browser settings put homepage and search first and move history actions in
   const history=part('- (void)refreshHistory:(TDBrowserList *)history {','- (void)showDeleteDataFrom:(TDBrowserList *)list {');
   assert.ok(history.includes('@"action":@"save"'));
   assert.ok(history.includes('@"action":@"delete"'));
-  assert.ok(history.includes('[o refreshHistory:page];[o refreshBrowserSettings:weakSettings]'));
+  assert.ok(history.includes('[o refreshHistory:page]')&&history.includes('[o refreshBrowserSettings:weakSettings]'));
   assert.ok(history.includes('NSArray *seconds=@[@900,@86400,@604800,@0]'));
   assert.ok(!history.includes('clearWebsiteData:'));
   const data=part('- (void)showDeleteDataFrom:(TDBrowserList *)list {','- (void)clearWebsiteData:(BOOL)all from:(TDBrowserList *)list {');
@@ -325,7 +325,7 @@ test('package manager opens dedicated source selection modals',()=>{
   assert.ok(!manager.includes('index-5'));
   assert.ok(!manager.includes('@"action":@"file"'));
   assert.ok(manager.includes('showPackageImportChoices:'));
-  assert.ok(choice.includes('UIModalPresentationFormSheet'));
+  assert.ok(choice.includes('[self presentBrowserModal:nav]'));
   assert.ok(choice.includes('o.documentEpoch!=epoch'));
   assert.ok(choice.includes('[o pickImport:kind]')&&choice.includes('[o showURLImport:kind]'));
   assert.ok(manager.includes('Chưa có Userscript')&&manager.includes('Chưa có Extension'));
@@ -354,7 +354,7 @@ test('navigation failure uses a native full browser content surface, not a statu
   const panel=part('- (void)refreshPageError {','- (void)clearPageFailure:');
   const failed=part('- (void)webView:(WKWebView *)web didFailProvisionalNavigation:(WKNavigation *)nav withError:(NSError *)error {\n    if(web==self.preloadingTab)', '- (void)webView:(WKWebView *)web didFailNavigation:');
   assert.ok(panel.includes('UIScrollView *scroll=[UIScrollView new]'));
-  assert.ok(panel.includes('scroll.backgroundColor=UIColor.systemBackgroundColor'));
+  assert.ok(panel.includes('scroll.backgroundColor=TDCyberBase()'));
   assert.ok(panel.includes('scroll.bottomAnchor constraintEqualToAnchor:self.webContainer.bottomAnchor'));
   assert.ok(panel.includes('self.web.accessibilityElementsHidden=YES'));
   assert.ok(panel.includes('Không thể truy cập trang web'));
@@ -404,9 +404,9 @@ test('browser notices use one queued native popup and never the URL status strip
 test('browser tools use grouped native bottom sheet and only available task actions',()=>{
   const tools=part('- (void)showTools {','- (void)notice:');
   assert.ok(tools.includes('UITableViewStyleInsetGrouped'));
-  assert.ok(tools.includes('UIModalPresentationPageSheet'));
-  assert.ok(tools.includes('mediumDetent')&&tools.includes('largeDetent'));
-  assert.ok(tools.includes('prefersGrabberVisible=YES'));
+  assert.ok(tools.includes('[self presentBrowserModal:nav]'));
+
+
   assert.ok(tools.includes('list.sectionLengths=lengths;list.sectionTitles=titles'));
   assert.ok(!tools.includes('UIAlertControllerStyleActionSheet'));
   assert.ok(tools.includes('if(canStart)')&&tools.includes('if(canPause)')&&tools.includes('if(canResume)')&&tools.includes('if(canStop)')&&tools.includes('if(canStopScript)'));
@@ -428,4 +428,87 @@ test('sync toolbar shows persistent group activation and member count without ch
   assert.ok(!button.includes('[self.tabSync pause]')&&!button.includes('[self.tabSync start]'));
   assert.ok(native.includes('if(active)status=[NSString stringWithFormat'));
   assert.ok(native.includes('[self refreshPageError];[self refreshTabSyncButton];'));
+});
+
+test('newly imported add-ons enable without a second toggle but retain scope checks',()=>{
+  const script=part('- (void)saveImportedScript:(NSData *)data name:(NSString *)name origin:(NSString *)origin {','- (BOOL)scriptSupportsAutomaticRun:');
+  const css=part('- (void)importExtensionManifest:(NSData *)manifestData readFile:(NSData *(^)(NSString *))readFile origin:(NSString *)origin {','- (BOOL)offerManualContentPackage:');
+  const js=part('- (BOOL)offerManualContentPackage:(id)manifest readFile:(NSData *(^)(NSString *))readFile origin:(NSString *)origin match:(NSString *)match {','- (void)activateExtension:(NSDictionary *)record {');
+  const activate=part('- (void)activateExtension:(NSDictionary *)record replacingActive:(BOOL)replace {','- (void)applicationResigned:');
+  assert.ok(script.includes('@"enabled":@YES')&&script.includes('record[@"automatic"]=@([self scriptSupportsAutomaticRun:record])'));
+  assert.ok(script.includes('if(![self saveLibrary])')&&!script.includes('executeScriptRecord:'));
+  assert.ok(css.includes('else [self activateExtension:record replacingActive:YES]'));
+  assert.ok(js.includes('@"enabled":@YES,@"automatic":@(automaticEligible)'));
+  assert.ok(js.includes('Nhập và bật')&&js.includes('owner.documentEpoch!=importEpoch'));
+  assert.ok(activate.includes('extension.errors.count||extension.requestedPermissions.count'));
+  assert.ok(activate.indexOf('loadExtensionContext:context error:&loadError')<activate.indexOf('unloadExtensionContext:previousContext error:&loadError'));
+  assert.ok(activate.includes('o.extensionContext!=previousContext')&&activate.includes('BOOL rolledBack='));
+  assert.ok(native.includes('updated[@"automatic"]=@NO;[updated removeObjectForKey:@"automaticEligible"]'));
+});
+
+test('all browser add-on menus use public native grouped sheets instead of anchored action sheets',()=>{
+  assert.ok(!native.includes('UIAlertControllerStyleActionSheet'));
+  assert.ok(!native.includes('popoverPresentationController'));
+  const helper=part('- (void)showSubmenu:(TDMenu *)menu {','- (void)afterSheet:');
+  assert.ok(helper.includes('UITableViewStyleInsetGrouped'));
+  assert.ok(helper.includes('[self presentBrowserModal:nav]'));
+
+  assert.ok(helper.includes('action.style==UIAlertActionStyleCancel'));
+  assert.ok(helper.includes('Dữ liệu và gỡ bỏ'));
+  assert.ok(helper.includes('!action.enabled||!action.handler'));
+  assert.ok(helper.includes('owner.web!=tab||owner.documentEpoch!=epoch'));
+  assert.ok(helper.includes('current.web==tab&&current.documentEpoch==epoch'));
+  assert.ok(helper.includes('UIAlertControllerStyleAlert'));
+  assert.ok(helper.includes('action.handler(action)'));
+  const methods=[
+    ['- (void)showImportedFiles:(NSDictionary *)record {','- (void)editImportedRecord:'],
+    ['- (void)showScriptTools {','- (void)setScriptEnabled:'],
+    ['- (void)showScriptRecord:(NSDictionary *)record {','- (void)showExtensionTools {'],
+    ['- (void)showExtensionTools {','- (void)showExtensionRecord:(NSDictionary *)record {'],
+    ['- (void)showExtensionRecord:(NSDictionary *)record {','- (BOOL)canImportPackage:']
+  ];
+  for(const [start,end] of methods){
+    const menu=part(start,end);
+    assert.ok(menu.includes('TDMenu *menu=[TDMenu menuWithTitle:'));
+    assert.ok(menu.includes('[self showSubmenu:menu]'));
+    assert.ok(!menu.includes('[menu addAction:[UIAlertAction'));
+  }
+});
+
+test('browser-owned panels use centered content-sized modals, never tall bottom sheets',()=>{
+  assert.ok(!native.includes('UIModalPresentationPageSheet'));
+  assert.ok(!native.includes('UIModalPresentationFormSheet'));
+  assert.ok(!native.includes('sheetPresentationController'));
+  const presenter=part('- (void)presentBrowserModal:(UIViewController *)modal {','// FIX: Refresh native labels');
+  assert.ok(presenter.includes('UIModalPresentationCustom'));
+  assert.ok(presenter.includes('[TDCenteredTransition shared]'));
+  assert.ok(presenter.includes('![modal isKindOfClass:UIAlertController.class]'));
+  assert.ok(presenter.includes('![modal isKindOfClass:UIDocumentPickerViewController.class]'));
+  const center=part('@implementation TDCenteredPresentation','@interface TDCenteredAnimator');
+  assert.ok(center.includes('CGRectGetMidX(area)-width/2')&&center.includes('CGRectGetMidY(area)-height/2'));
+  assert.ok(center.includes('CGRectGetHeight(area)*0.85'));
+  assert.ok(center.includes('list.preferredContentSize.height'));
+  assert.ok(center.includes('nav.topViewController'));
+  assert.ok(center.includes('UIKeyboardWillChangeFrameNotification'));
+  assert.ok(center.includes('cornerRadius=22'));
+  assert.ok(center.includes('shouldRemovePresentersView {return NO;}'));
+  const animator=part('@implementation TDCenteredAnimator','@interface TDCenteredTransition');
+  assert.ok(animator.includes('view.alpha=showing?1:0')&&!animator.includes('translation'));
+});
+
+test('Cyber Neon is native browser chrome and a local blank-tab start page, not a website stylesheet',()=>{
+  const home=part('- (void)refreshCyberHome {','// Native error surface:');
+  assert.ok(native.includes('static UIColor *TDCyberInk(void)'));
+  assert.ok(native.includes('TDCyberOutline(addressSurface,8)'));
+  assert.ok(home.includes('tab&&!tab.URL&&!tab.loading'));
+  assert.ok(home.includes('![self.pendingGetURLs objectForKey:tab]'));
+  assert.ok(home.includes('![self.deferredURLs objectForKey:tab]'));
+  assert.ok(home.includes('![self.pageFailures objectForKey:tab]'));
+  assert.ok(home.includes('self.historyEnabled?[self addressMatches:@""]:@[]'));
+  assert.ok(home.includes('[weakSelf navigateAddress:url]'));
+  assert.ok(!home.includes('loadHTMLString')&&!home.includes('evaluateJavaScript'));
+  assert.ok(native.includes('[self.cyberHome removeFromSuperview];self.cyberHome=nil;\n    self.web=tab;'));
+  assert.ok(native.includes('if(web==self.web){[self.cyberHome removeFromSuperview];self.cyberHome=nil;}'));
+  assert.ok(native.includes('[self createTab:self.homepageURL]'));
+  assert.ok(native.includes('modal.overrideUserInterfaceStyle=UIUserInterfaceStyleDark'));
 });

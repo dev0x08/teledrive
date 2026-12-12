@@ -1058,3 +1058,56 @@ img, svg {
   opacity:0;
   font-size:16px;
 }
+
+
+/* Cyber Neon browser chrome only. Other Drive routes retain their chosen theme. */
+.td-shell.td-cyber-browser {
+  --td-cyber-ink:#50f5ff;
+  --td-cyber-base:#041016;
+  --td-cyber-panel:#08232b;
+  --td-cyber-muted:#82b6be;
+  color:#e6fbff;
+  background:#041016;
+}
+.td-cyber-browser .td-topbar {
+  background:radial-gradient(circle at 90% 0%,#104953 0%,transparent 68%),#041016;
+  border-bottom:1px solid #1c6570;
+}
+.td-cyber-browser .td-topbar .td-search {
+  background:linear-gradient(115deg,#071b22,#0a3038);
+  border:1px solid #40dbe8;
+  border-radius:9px;
+  box-shadow:inset 0 0 12px #0a58664d,0 0 8px #32e8f322;
+}
+.td-cyber-browser .td-topbar .td-search > button,
+.td-cyber-browser .td-topbar .td-search > button svg {color:var(--td-cyber-ink);}
+.td-cyber-browser .td-topbar .td-search > button:last-child {
+  border-color:#40dbe8;
+}
+.td-cyber-browser .td-bottom-nav {
+  background:linear-gradient(180deg,#08262d,#041016);
+  border-top:1px solid #2bafbd;
+  box-shadow:0 -2px 12px #14b8c21a;
+  backdrop-filter:none;
+}
+.td-cyber-browser .td-bottom-nav a {color:var(--td-cyber-muted);}
+.td-cyber-browser .td-bottom-nav a[aria-current="page"] {color:var(--td-cyber-ink);}
+.td-cyber-browser .td-bottom-nav a[aria-current="page"] > div {
+  color:var(--td-cyber-ink);
+  background:#103d46;
+  border:1px solid #50f5ff;
+  border-radius:7px;
+  box-shadow:0 0 10px #26dce44d,inset 0 0 10px #26dce42b;
+}
+.td-cyber-browser .td-browser-slot {
+  background:#041016;
+  color:#e6fbff;
+}
+.td-cyber-browser .td-browser-slot .td-browser-fallback {
+  color:#a5d2d8;
+}
+.td-cyber-browser .td-browser-slot .td-browser-fallback button {
+  color:#50f5ff;
+  background:#08232b;
+  border-color:#2bafbd;
+}

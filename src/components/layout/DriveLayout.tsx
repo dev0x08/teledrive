@@ -722,7 +722,7 @@ export default function DriveLayout() {
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className="td-shell flex flex-col h-[100dvh] overflow-hidden relative overscroll-none"
+      className={cn("td-shell flex flex-col h-[100dvh] overflow-hidden relative overscroll-none",browserRoute&&"td-cyber-browser")}
     >
       {/* Drag & Drop full screen overlay: Google Drive styled */}
       {isDragging && (
