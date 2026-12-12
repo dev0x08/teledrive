@@ -732,6 +732,7 @@ static UIViewController *TDPresenter(void) {
 - (void)showScriptRecord:(NSDictionary *)record;
 - (void)showExtensionRecord:(NSDictionary *)record;
 - (void)activateExtension:(NSDictionary *)record;
+- (void)activateExtension:(NSDictionary *)record replacingActive:(BOOL)replace;
 - (BOOL)offerManualContentPackage:(id)manifest readFile:(NSData *(^)(NSString *))readFile origin:(NSString *)origin match:(NSString *)match;
 - (void)importCSSFolder:(NSURL *)folder origin:(NSString *)origin;
 - (void)importExtensionArchive:(NSURL *)url origin:(NSString *)origin;
@@ -2580,6 +2581,8 @@ static NSDictionary *TDMetadata(NSString *source) {
     BOOL script=[kind isEqual:@"script"];
     TDBrowserList *list=[[TDBrowserList alloc] initWithStyle:UITableViewStyleInsetGrouped];
     list.title=script?[self label:@"Nhập Userscript" en:@"Import userscript"]:[self label:@"Nhập Extension" en:@"Import extension"];
+    list.sectionTitles=@[script?[self label:@"Nhập và bật · mã tương thích tự chạy khi tải lại" en:@"Import and enable · compatible code runs on next load"]:[self label:@"Nhập và bật · CSS mới thay CSS đang bật" en:@"Import and enable · new CSS replaces active CSS"]];
+    list.sectionLengths=@[@2];
     list.view.tintColor=self.view.tintColor;
     list.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemCancel target:list action:@selector(done)];
     list.rows=@[
@@ -2874,7 +2877,7 @@ static NSDictionary *TDMetadata(NSString *source) {
     if(![self canImportPackage:kind]||[self activeBrowserModal])return;
     BOOL script=[kind isEqual:@"script"];WKWebView *tab=self.web;NSUInteger epoch=self.documentEpoch;NSString *origin=TDOrigin(tab.URL);
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:script?[self label:@"Nhập Userscript từ URL" en:@"Import userscript from URL"]:[self label:@"Nhập Extension từ URL" en:@"Import extension from URL"]
-        message:[NSString stringWithFormat:@"%@\n%@",[self label:@"Dán liên kết tải tệp trực tiếp. HTTP sẽ được chuyển sang HTTPS. Tiện ích mặc định tắt." en:@"Paste a direct download URL. HTTP is upgraded to HTTPS. Imported code stays disabled."],origin] preferredStyle:UIAlertControllerStyleAlert];
+        message:[NSString stringWithFormat:@"%@\n%@",[self label:@"Dán liên kết tải tệp trực tiếp. HTTP sẽ được chuyển sang HTTPS. Tiện ích được bật sau khi nhập; mã tương thích tự chạy từ lần tải trang tiếp theo." en:@"Paste a direct download URL. HTTP is upgraded to HTTPS. Imported add-ons are enabled; compatible code runs on the next page load."],origin] preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field){
         field.placeholder=script?@"https://example.com/script.user.js":@"https://example.com/extension.zip";
         field.keyboardType=UIKeyboardTypeURL;field.autocorrectionType=UITextAutocorrectionTypeNo;field.autocapitalizationType=UITextAutocapitalizationTypeNone;field.clearButtonMode=UITextFieldViewModeWhileEditing;
@@ -3084,10 +3087,11 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     }
     NSDictionary *metadata=TDMetadata(source);NSString *title=metadata[@"name"]?:name;
     if(!title.length)title=@"Userscript";if(title.length>80)title=[title substringToIndex:80];
-    NSDictionary *record=@{@"id":NSUUID.UUID.UUIDString,@"name":title,@"source":source,@"origin":origin,@"enabled":@NO};
+    NSMutableDictionary *record=[@{@"id":NSUUID.UUID.UUIDString,@"name":title,@"source":source,@"origin":origin,@"enabled":@YES} mutableCopy];
+    record[@"automatic"]=@([self scriptSupportsAutomaticRun:record]);
     [self.scriptLibrary addObject:record];
     if(![self saveLibrary]){[self.scriptLibrary removeLastObject];[self notice:[self label:@"Không lưu được script" en:@"Could not save script"]];}
-    else [self notice:[self label:@"Đã lưu script. Bật và xác nhận trước khi chạy." en:@"Script saved. Enable and confirm before running."]];
+    else [self notice:[record[@"automatic"] boolValue]?[self label:@"Đã nhập và bật Userscript. Tải lại trang để tự chạy." en:@"Userscript imported and enabled. Reload to run automatically."]:[self label:@"Đã nhập và bật Userscript. Chỉ hỗ trợ chạy thủ công." en:@"Userscript imported and enabled. Manual execution only."]];
 }
 - (BOOL)scriptSupportsAutomaticRun:(NSDictionary *)record {
     NSDictionary *meta=TDMetadata(record[@"source"]);
@@ -3292,7 +3296,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
         NSDictionary *record=@{@"id":NSUUID.UUID.UUIDString,@"name":name,@"origin":origin,@"enabled":@NO,@"manifest":clean,@"styles":styles};
         [self.extensionLibrary addObject:record];
         if(![self saveLibrary]){[self.extensionLibrary removeLastObject];[self notice:[self label:@"Không lưu được extension" en:@"Could not save extension"]];}
-        else [self notice:[self label:@"Đã lưu extension. Bật từ thư viện." en:@"Extension saved. Enable from library."]];
+        else [self activateExtension:record replacingActive:YES];
         return;
     }
 #endif
@@ -3330,32 +3334,37 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     // Early document-start packages remain manual-only, not silently re-timed.
     id timing=row[@"run_at"];
     BOOL automaticEligible=!timing||[@[@"document_end",@"document_idle"] containsObject:timing];
-    NSDictionary *record=@{@"id":NSUUID.UUID.UUIDString,@"name":name,@"source":[source copy],@"origin":origin,@"enabled":@NO,@"automaticEligible":@(automaticEligible),@"extensionManifest":@{@"name":name,@"manifest_version":manifest[@"manifest_version"],@"version":[manifest[@"version"] isKindOfClass:NSString.class]?manifest[@"version"]:@"0"}};
+    NSDictionary *record=@{@"id":NSUUID.UUID.UUIDString,@"name":name,@"source":[source copy],@"origin":origin,@"enabled":@YES,@"automatic":@(automaticEligible),@"automaticEligible":@(automaticEligible),@"extensionManifest":@{@"name":name,@"manifest_version":manifest[@"manifest_version"],@"version":[manifest[@"version"] isKindOfClass:NSString.class]?manifest[@"version"]:@"0"}};
     // File picker or URL download dismissal can still be in progress.
     __weak typeof(self) weakSelf=self;__weak WKWebView *importTab=self.web;NSUInteger importEpoch=self.documentEpoch;
     [self afterSheet:^{
         TDPrivateBrowser *o=weakSelf;
         if(!o||o.closed||!importTab||o.web!=importTab||o.documentEpoch!=importEpoch||![origin isEqualToString:TDOrigin(o.web.URL)]||o.scriptLibrary.count>=12)return;
         UIAlertController *alert=[UIAlertController alertControllerWithTitle:[o label:@"Nhập dưới dạng Userscript?" en:@"Import as Userscript?"]
-            message:[NSString stringWithFormat:@"%@\n%@\n%@",name,origin,[o label:@"Không phải Extension đầy đủ. Hỗ trợ chrome.storage.local và runtime.getManifest giới hạn. Có thể bật tự chạy sau khi tải trang với gói tương thích; không chạy nền." en:@"Not a full extension. Limited chrome.storage.local and runtime.getManifest. Compatible packages may opt in to run after page load; no background execution."]] preferredStyle:UIAlertControllerStyleAlert];
+            message:[NSString stringWithFormat:@"%@\n%@\n%@",name,origin,[o label:@"Không phải Extension đầy đủ. Hỗ trợ chrome.storage.local và runtime.getManifest giới hạn. Gói tương thích sẽ tự chạy sau khi tải trang; không chạy nền." en:@"Not a full extension. Limited chrome.storage.local and runtime.getManifest. Compatible packages run after page load; no background execution."]] preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:[o label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
-        [alert addAction:[UIAlertAction actionWithTitle:[o label:@"Lưu để xem" en:@"Save for review"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+        [alert addAction:[UIAlertAction actionWithTitle:[o label:@"Nhập và bật" en:@"Import and enable"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
             TDPrivateBrowser *owner=weakSelf;if(!owner||owner.closed||!owner.regionVisible||owner.foregroundInactive||owner.clearingBrowserData||!importTab||owner.web!=importTab||owner.documentEpoch!=importEpoch||owner.scriptLibrary.count>=12||![origin isEqualToString:TDOrigin(owner.web.URL)])return;
             [owner.scriptLibrary addObject:record];
             if(![owner saveLibrary]){[owner.scriptLibrary removeLastObject];[owner notice:[owner label:@"Không lưu được script" en:@"Could not save script"]];}
-            else [owner notice:[owner label:@"Đã lưu trong Userscript; mặc định tắt." en:@"Saved under Userscript; disabled by default."]];
+            else [owner notice:[record[@"automatic"] boolValue]?[owner label:@"Đã nhập và bật Extension JS. Tải lại trang để tự chạy." en:@"JS extension imported and enabled. Reload to run automatically."]:[owner label:@"Đã nhập và bật Extension JS. Chỉ chạy thủ công." en:@"JS extension imported and enabled. Manual execution only."]];
         }]];
         [o presentBrowserModal:alert];
     }];
     return YES;
 }
 - (void)activateExtension:(NSDictionary *)record {
+    [self activateExtension:record replacingActive:NO];
+}
+- (void)activateExtension:(NSDictionary *)record replacingActive:(BOOL)replace {
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180400
     if(@available(iOS 18.4,*)){
-        if([self.pageFailures objectForKey:self.web]||self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.running||self.paused||self.scriptInFlight||!self.extensionController||self.extensionContext||self.extensionLoading||
+        if([self.pageFailures objectForKey:self.web]||self.closed||!self.regionVisible||self.foregroundInactive||self.clearingBrowserData||self.running||self.paused||self.scriptInFlight||!self.extensionController||(!replace&&self.extensionContext)||self.extensionLoading||
             ![self.extensionLibrary containsObject:record]||![record[@"origin"] isEqualToString:TDOrigin(self.web.URL)])return;
         NSString *origin=record[@"origin"],*name=record[@"name"];
         WKWebView *activationTab=self.web;NSUInteger activationEpoch=self.documentEpoch;
+        WKWebExtensionContext *previousContext=self.extensionContext;
+        NSURL *previousDirectory=self.extensionDirectory;
         NSString *match=[NSString stringWithFormat:@"https://%@/*",self.web.URL.host.lowercaseString];
         if(self.web.URL.port&&self.web.URL.port.integerValue!=443)return;
         // Rebuild a strictly scoped CSS-only package from saved validated records.
@@ -3388,7 +3397,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
             dispatch_async(dispatch_get_main_queue(),^{
                 TDPrivateBrowser *o=weakSelf;
                 if(!o||o.closed||!o.regionVisible||o.foregroundInactive||o.clearingBrowserData||o.running||o.paused||o.scriptInFlight||![o.extensionLibrary containsObject:record]||error||!extension||extension.errors.count||extension.requestedPermissions.count||
-                    o.web!=activationTab||o.documentEpoch!=activationEpoch||![origin isEqualToString:TDOrigin(o.web.URL)]){
+                    o.web!=activationTab||o.documentEpoch!=activationEpoch||o.extensionContext!=previousContext||![origin isEqualToString:TDOrigin(o.web.URL)]){
                     if(o){o.extensionLoading=NO;if(!o.closed)[o notice:error.localizedDescription?:extension.errors.firstObject.localizedDescription?:[o label:@"Extension không hợp lệ hoặc trang đã thay đổi." en:@"Invalid extension or page changed."]];}[NSFileManager.defaultManager removeItemAtURL:target error:NULL];return;
                 }
                 WKWebExtensionContext *context=[[WKWebExtensionContext alloc] initForExtension:extension];
@@ -3400,8 +3409,18 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
                     o.extensionLoading=NO;[NSFileManager.defaultManager removeItemAtURL:target error:NULL];
                     [o notice:[o label:@"WebKit không tải được extension" en:@"WebKit could not load extension"]];return;
                 }
+                // Validate and load the new CSS context before retiring the prior one.
+                if(previousContext&&![(WKWebExtensionController *)o.extensionController unloadExtensionContext:previousContext error:&loadError]){
+                    for(WKWebExtensionMatchPattern *pattern in extension.allRequestedMatchPatterns)
+                        [context setPermissionStatus:WKWebExtensionContextPermissionStatusDeniedExplicitly forMatchPattern:pattern];
+                    BOOL rolledBack=[(WKWebExtensionController *)o.extensionController unloadExtensionContext:context error:NULL];
+                    if(rolledBack)[NSFileManager.defaultManager removeItemAtURL:target error:NULL];
+                    o.extensionLoading=NO;
+                    [o notice:rolledBack?[o label:@"Không thay được Extension đang bật. Tiện ích mới đã lưu nhưng chưa bật." en:@"Could not replace active extension. New add-on saved but not enabled."]:[o label:@"Không thể hoàn tất thay Extension. Hãy đóng và mở lại trình duyệt." en:@"Extension replacement could not finish. Close and reopen the browser."]];return;
+                }
+                if(previousDirectory)[NSFileManager.defaultManager removeItemAtURL:previousDirectory error:NULL];
                 o.extensionDirectory=target;o.extensionContext=context;o.extensionName=name;o.activeExtensionID=record[@"id"];o.extensionLoading=NO;
-                [o notice:[o label:@"Đã cài extension; tải lại trang để áp dụng." en:@"Extension installed; reload to apply."]];
+                [o notice:[o label:@"Đã bật Extension; tải lại trang để áp dụng." en:@"Extension enabled; reload to apply."]];
             });
         }];
         return;
