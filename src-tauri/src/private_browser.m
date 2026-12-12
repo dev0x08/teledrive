@@ -924,6 +924,8 @@ static void TDCyberOutline(UIView *v,CGFloat radius){
 - (void)loadLibrary;
 - (BOOL)saveLibrary;
 - (void)showScriptRecord:(NSDictionary *)record;
+- (void)showScriptCompatibility:(NSDictionary *)record;
+- (void)setScriptAutomatic:(BOOL)automatic record:(NSDictionary *)record;
 - (void)showExtensionRecord:(NSDictionary *)record;
 - (void)activateExtension:(NSDictionary *)record;
 - (void)activateExtension:(NSDictionary *)record replacingActive:(BOOL)replace;
@@ -2623,6 +2625,22 @@ static NSDictionary *TDMetadata(NSString *source) {
     }
     return result;
 }
+// Keep diagnostics and execution on the same grant allowlist.
+static NSSet<NSString *> *TDSupportedScriptGrants(void) {
+    NSSet *supported=[NSSet setWithArray:@[@"none",@"GM_getValue",@"GM_setValue",@"GM_deleteValue",@"GM_listValues",@"GM_log",@"GM_info",
+        @"GM.getValue",@"GM.setValue",@"GM.deleteValue",@"GM.listValues",@"GM.log",@"GM.info",
+        @"GM_getValues",@"GM_setValues",@"GM_deleteValues",@"GM_addStyle",
+        @"GM.getValues",@"GM.setValues",@"GM.deleteValues",@"GM.addStyle",@"GM_xmlhttpRequest",@"GM.xmlHttpRequest"]];
+    return supported;
+}
+static NSArray<NSString *> *TDUnsupportedScriptGrants(NSDictionary *meta) {
+    NSMutableArray *unsupported=[NSMutableArray array];
+    for(NSString *grant in meta[@"grant"]?:@[])if(![TDSupportedScriptGrants() containsObject:grant])[unsupported addObject:grant];
+    return unsupported;
+}
+static BOOL TDHasNetworkGrant(NSDictionary *meta) {
+    return [meta[@"grant"] containsObject:@"GM_xmlhttpRequest"]||[meta[@"grant"] containsObject:@"GM.xmlHttpRequest"];
+}
 // Persist only tab URLs, not page bodies, form submissions or exported cookies.
 - (void)restoreTabSession {
     NSURL *root=[NSFileManager.defaultManager URLForDirectory:NSApplicationSupportDirectory inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:NULL];
@@ -2718,6 +2736,7 @@ static NSDictionary *TDMetadata(NSString *source) {
             if([key isEqualToString:@"scripts"]){
                 valid=[row[@"source"] isKindOfClass:NSString.class]&&[row[@"source"] length]>0&&[row[@"source"] lengthOfBytesUsingEncoding:NSUTF8StringEncoding]<=262144&&
                       (!row[@"automatic"]||[row[@"automatic"] isKindOfClass:NSNumber.class])&&
+                      (!row[@"manualOnly"]||[row[@"manualOnly"] isKindOfClass:NSNumber.class])&&
                       (!row[@"automaticEligible"]||[row[@"automaticEligible"] isKindOfClass:NSNumber.class])&&
                       (!row[@"extensionManifest"]||[row[@"extensionManifest"] isKindOfClass:NSDictionary.class]);
             }else{
@@ -2812,7 +2831,7 @@ static NSDictionary *TDMetadata(NSString *source) {
     }
     NSMutableArray<NSDictionary *> *scripts=[NSMutableArray array],*extensions=[NSMutableArray array];
     for(NSDictionary *record in self.scriptLibrary){
-        BOOL enabled=[record[@"enabled"] boolValue],automatic=[record[@"automatic"] boolValue];
+        BOOL enabled=[record[@"enabled"] boolValue],automatic=[record[@"automatic"] boolValue]&&[self scriptSupportsAutomaticRun:record];
         BOOL executing=self.scriptInFlight&&[record[@"id"] isEqual:self.executingScriptID];
         BOOL converted=record[@"extensionManifest"]!=nil;
         NSString *status=executing?(self.scriptPauseRequested?(self.scriptCheckpointPaused?[self label:@"Đã tạm dừng" en:@"Paused"]:[self label:@"Chờ checkpoint" en:@"Pause requested"]):[self label:@"Đang chạy" en:@"Running"]):enabled?(automatic?[self label:@"Đã bật · tự chạy" en:@"Enabled · auto"]:[self label:@"Đã bật · thủ công" en:@"Enabled · manual"]):[self label:@"Đã tắt" en:@"Disabled"];
@@ -2964,8 +2983,8 @@ static NSDictionary *TDMetadata(NSString *source) {
     if(enabled&&(self.scriptInFlight||self.running||self.paused||![record[@"origin"] isEqualToString:TDOrigin(self.web.URL)]))return;
     NSMutableDictionary *updated=[record mutableCopy];
     updated[@"enabled"]=@(enabled);
-    // Keep the existing persisted consent gate, but expose a single user control.
-    updated[@"automatic"]=@(enabled&&[self scriptSupportsAutomaticRun:record]);
+    // Preserve an explicit manual-mode preference across off/on toggles.
+    updated[@"automatic"]=@(enabled&&![record[@"manualOnly"] boolValue]&&[self scriptSupportsAutomaticRun:record]);
     self.scriptLibrary[index]=updated;
     if(![self saveLibrary]){self.scriptLibrary[index]=record;[self notice:[self label:@"Không lưu được thay đổi" en:@"Could not save change"]];return;}
     if(!enabled){
@@ -2975,6 +2994,54 @@ static NSDictionary *TDMetadata(NSString *source) {
         }
         [self notice:[self label:@"Đã tắt" en:@"Disabled"]];
     }else [self notice:[updated[@"automatic"] boolValue]?[self label:@"Đã bật · tự chạy từ lần tải trang tiếp theo" en:@"Enabled · automatic on next page load"]:[self label:@"Đã bật · chạy thủ công" en:@"Enabled · manual execution"]];
+}
+- (void)setScriptAutomatic:(BOOL)automatic record:(NSDictionary *)record {
+    if(self.closed||self.foregroundInactive||!self.regionVisible||self.clearingBrowserData||self.scriptInFlight||self.running||self.paused||self.extensionLoading)return;
+    NSUInteger index=[self.scriptLibrary indexOfObject:record];
+    if(index==NSNotFound||![record[@"enabled"] boolValue])return;
+    if(automatic&&(![self scriptSupportsAutomaticRun:record]||![record[@"origin"] isEqual:TDOrigin(self.web.URL)])){
+        [self notice:[self label:@"Script không đủ điều kiện tự chạy trên tab này." en:@"Script cannot run automatically on this tab."]];return;
+    }
+    NSMutableDictionary *updated=[record mutableCopy];updated[@"manualOnly"]=@(!automatic);updated[@"automatic"]=@(automatic);
+    self.scriptLibrary[index]=updated;
+    if(![self saveLibrary]){self.scriptLibrary[index]=record;[self notice:[self label:@"Không lưu được thay đổi." en:@"Could not save change."]];return;}
+    if(!automatic)[self.autoScriptQueue removeObject:record[@"id"]];
+    [self showScriptRecord:updated];
+}
+- (void)showScriptCompatibility:(NSDictionary *)record {
+    if(self.closed||self.foregroundInactive||!self.regionVisible||[self activeBrowserModal]||![self.scriptLibrary containsObject:record])return;
+    NSDictionary *meta=TDMetadata(record[@"source"]);
+    NSArray *unsupported=TDUnsupportedScriptGrants(meta);
+    BOOL network=TDHasNetworkGrant(meta),eligible=[self scriptSupportsAutomaticRun:record];
+    TDBrowserList *list=[[TDBrowserList alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    list.title=[self label:@"Tương thích Userscript" en:@"Userscript compatibility"];
+    list.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:list action:@selector(done)];
+    NSMutableArray *rows=[NSMutableArray array],*titles=[NSMutableArray array],*lengths=[NSMutableArray array];
+    [titles addObject:[self label:@"Thông tin và phạm vi" en:@"Information and scope"]];[lengths addObject:@3];
+    [rows addObject:@{@"title":record[@"name"],@"detail":meta[@"version"]?:@"—",@"icon":@"doc.text",@"packageRow":@YES,@"disabled":@YES}];
+    [rows addObject:@{@"title":[self label:@"Website được cấp phạm vi" en:@"Approved website"],@"detail":record[@"origin"],@"icon":@"globe",@"packageRow":@YES,@"disabled":@YES}];
+    [rows addObject:@{@"title":[self label:@"Thời điểm chạy yêu cầu" en:@"Requested timing"],@"detail":meta[@"run-at"]?:[self label:@"Không khai báo" en:@"Not declared"],@"icon":@"clock",@"packageRow":@YES,@"disabled":@YES}];
+    [titles addObject:[self label:@"API yêu cầu" en:@"Requested APIs"]];NSUInteger before=rows.count;
+    for(NSString *grant in meta[@"grant"]?:@[]){
+        BOOL supported=[TDSupportedScriptGrants() containsObject:grant];
+        BOOL limited=[@[@"GM_xmlhttpRequest",@"GM.xmlHttpRequest"] containsObject:grant];
+        [rows addObject:@{@"title":grant,@"detail":!supported?[self label:@"Chưa hỗ trợ" en:@"Unsupported"]:limited?[self label:@"HTTPS / CORS · thủ công" en:@"HTTPS / CORS · manual"]:[self label:@"Đã hỗ trợ" en:@"Supported"],@"titleColor":supported?(limited?UIColor.systemOrangeColor:UIColor.systemGreenColor):UIColor.systemRedColor,@"icon":supported?@"checkmark.circle":@"xmark.circle",@"packageRow":@YES,@"disabled":@YES}];
+    }
+    if(rows.count==before)[rows addObject:@{@"title":[self label:@"Không khai báo API" en:@"No declared APIs"],@"packageRow":@YES,@"disabled":@YES}];
+    [lengths addObject:@(rows.count-before)];
+    [titles addObject:[self label:@"Điều kiện chạy" en:@"Execution conditions"]];before=rows.count;
+    [rows addObject:@{@"title":eligible?[self label:@"Có thể tự chạy" en:@"Automatic eligible"]:[self label:@"Không đủ điều kiện tự chạy" en:@"Not eligible for automatic run"],@"detail":eligible?[self label:@"Chỉ trên website đã cấp phạm vi" en:@"Only on approved website"]:[self label:@"Kiểm tra quyền, phạm vi và thời điểm chạy" en:@"Check grants, scope and timing"],@"packageRow":@YES,@"disabled":@YES}];
+    if(network)[rows addObject:@{@"title":@"@connect",@"detail":[meta[@"connect"] count]?[meta[@"connect"] componentsJoinedByString:@"\n"]:[self label:@"Chỉ cùng origin" en:@"Same origin only"],@"packageRow":@YES,@"disabled":@YES}];
+    for(NSString *key in @[@"match",@"exclude-match",@"include",@"exclude",@"require",@"resource"]){
+        NSArray *values=meta[key];if(!values.count)continue;
+        [rows addObject:@{@"title":[@"@" stringByAppendingString:key],@"detail":[values componentsJoinedByString:@"\n"],@"packageRow":@YES,@"disabled":@YES}];
+    }
+    if(unsupported.count||[meta[@"require"] count]||[meta[@"resource"] count]||([meta[@"connect"] count]&&!network))
+        [rows addObject:@{@"title":[self label:@"Có yêu cầu chưa hỗ trợ" en:@"Unsupported requirements"],@"detail":[self label:@"Không thể chạy cho đến khi tương thích." en:@"Cannot execute until compatible."],@"titleColor":UIColor.systemRedColor,@"packageRow":@YES,@"disabled":@YES}];
+    [lengths addObject:@(rows.count-before)];list.rows=rows;list.sectionTitles=titles;list.sectionLengths=lengths;
+    __weak typeof(self) weakSelf=self;__weak TDBrowserList *weakList=list;
+    list.onClose=^{[weakList.navigationController dismissViewControllerAnimated:YES completion:^{[weakSelf showScriptRecord:record];}];};
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];[self presentBrowserModal:nav];
 }
 - (void)refreshRunningScriptPanel:(TDBrowserList *)list record:(NSDictionary *)record {
     BOOL active=self.scriptInFlight&&[record[@"id"] isEqual:self.executingScriptID];
@@ -3032,7 +3099,7 @@ static NSDictionary *TDMetadata(NSString *source) {
     }
     NSDictionary *metadata=TDMetadata(record[@"source"]);
     NSString *detail=[NSString stringWithFormat:@"%@ · %@\n%@",
-        metadata[@"version"]?:@"—",record[@"origin"],![record[@"enabled"] boolValue]?[self label:@"Đã tắt" en:@"Disabled"]:[record[@"automatic"] boolValue]?[self label:@"Tự chạy sau khi tải trang." en:@"Automatic run after page load."]:[self label:@"Chạy thủ công, không tự cấp quyền từ metadata." en:@"Manual execution; metadata does not grant access."]];
+        metadata[@"version"]?:@"—",record[@"origin"],![record[@"enabled"] boolValue]?[self label:@"Đã tắt" en:@"Disabled"]:([record[@"automatic"] boolValue]&&[self scriptSupportsAutomaticRun:record])?[self label:@"Tự chạy sau khi tải trang." en:@"Automatic run after page load."]:[self label:@"Chạy thủ công, không tự cấp quyền từ metadata." en:@"Manual execution; metadata does not grant access."]];
     TDMenu *menu=[TDMenu menuWithTitle:record[@"name"] message:detail];
     __weak typeof(self) weakSelf=self;
     BOOL enabled=[record[@"enabled"] boolValue];
@@ -3064,6 +3131,15 @@ static NSDictionary *TDMetadata(NSString *source) {
     }];
     toggle.enabled=enabled||[record[@"origin"] isEqualToString:TDOrigin(self.web.URL)];
     [menu addAction:toggle];
+    [menu addAction:[TDMenuAction actionWithTitle:[self label:@"Kiểm tra tương thích" en:@"Compatibility report"] icon:@"checkmark.shield" style:UIAlertActionStyleDefault handler:^(TDMenuAction *a){
+        (void)a;[weakSelf afterSheet:^{[weakSelf showScriptCompatibility:record];}];
+    }]];
+    BOOL autoMode=[record[@"automatic"] boolValue]&&[self scriptSupportsAutomaticRun:record];
+    if(enabled&&[self scriptSupportsAutomaticRun:record]){
+        [menu addAction:[TDMenuAction actionWithTitle:autoMode?[self label:@"Chuyển sang chạy thủ công" en:@"Switch to manual"]:[self label:@"Bật tự chạy" en:@"Enable automatic run"] icon:@"bolt.circle" style:UIAlertActionStyleDefault handler:^(TDMenuAction *a){
+            (void)a;[weakSelf afterSheet:^{[weakSelf setScriptAutomatic:!autoMode record:record];}];
+        }]];
+    }
     [menu addAction:[TDMenuAction actionWithTitle:[self label:@"Xem mã nguồn" en:@"View source"] icon:@"chevron.left.forwardslash.chevron.right" style:UIAlertActionStyleDefault handler:^(TDMenuAction *a){
         [weakSelf afterSheet:^{
             TDPrivateBrowser *o=weakSelf;if(!o)return;
@@ -3389,8 +3465,8 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
 }
 - (BOOL)scriptSupportsAutomaticRun:(NSDictionary *)record {
     NSDictionary *meta=TDMetadata(record[@"source"]);
-    // Network grants must be run manually, including previously enabled scripts.
-    if([meta[@"grant"] containsObject:@"GM_xmlhttpRequest"]||[meta[@"grant"] containsObject:@"GM.xmlHttpRequest"])return NO;
+    // Unsupported grants and network grants cannot be queued automatically.
+    if(TDUnsupportedScriptGrants(meta).count||TDHasNetworkGrant(meta))return NO;
     // Automatic execution is limited to reviewed scripts with a single exact-origin scope.
     // Path exclusions, broader includes and early injection are not silently ignored.
     if([record[@"extensionManifest"] count])return [record[@"automaticEligible"] isEqual:@YES]&&TDHTTPS(record[@"origin"])!=nil;
@@ -3461,10 +3537,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     if(automatic&&(![record[@"automatic"] boolValue]||![o scriptSupportsAutomaticRun:record]))return;
     NSString *source=record[@"source"],*origin=record[@"origin"];
     NSDictionary *meta=TDMetadata(source);NSArray *grants=meta[@"grant"]?:@[];
-    NSSet *supported=[NSSet setWithArray:@[@"none",@"GM_getValue",@"GM_setValue",@"GM_deleteValue",@"GM_listValues",@"GM_log",@"GM_info",
-        @"GM.getValue",@"GM.setValue",@"GM.deleteValue",@"GM.listValues",@"GM.log",@"GM.info",
-        @"GM_getValues",@"GM_setValues",@"GM_deleteValues",@"GM_addStyle",
-        @"GM.getValues",@"GM.setValues",@"GM.deleteValues",@"GM.addStyle",@"GM_xmlhttpRequest",@"GM.xmlHttpRequest"]];
+    NSSet *supported=TDSupportedScriptGrants();
     for(NSString *grant in grants)if(![supported containsObject:grant]){
         [self notice:[NSString stringWithFormat:@"%@: %@",[self label:@"API chưa hỗ trợ" en:@"Unsupported API"],grant]];return;
     }
