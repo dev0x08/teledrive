@@ -201,6 +201,31 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,copy) void (^onSelect)(NSUInteger);
 @property(nonatomic,copy) void (^onClose)(void);
 @end
+// Browser-only palette. Do not set WKWebView's interface style or inject site CSS.
+static UIColor *TDCyberInk(void){return [UIColor colorWithRed:0.31 green:0.96 blue:1 alpha:1];}
+static UIColor *TDCyberBase(void){return [UIColor colorWithRed:0.015 green:0.055 blue:0.075 alpha:1];}
+static UIColor *TDCyberPanel(void){return [UIColor colorWithRed:0.025 green:0.12 blue:0.15 alpha:1];}
+static UIColor *TDCyberMuted(void){return [UIColor colorWithRed:0.48 green:0.72 blue:0.76 alpha:1];}
+static UIColor *TDCyberText(void){return [UIColor colorWithRed:0.89 green:0.98 blue:0.99 alpha:1];}
+static void TDCyberOutline(UIView *v,CGFloat radius){
+    v.layer.cornerRadius=radius;v.layer.borderWidth=1;v.layer.borderColor=[TDCyberInk() colorWithAlphaComponent:0.48].CGColor;
+}
+@interface TDCyberBackdrop : UIView
+@end
+@implementation TDCyberBackdrop
+- (void)drawRect:(CGRect)rect {
+    (void)rect;
+    CGContextRef ctx=UIGraphicsGetCurrentContext();if(!ctx)return;
+    CGColorSpaceRef space=CGColorSpaceCreateDeviceRGB();
+    NSArray *colors=@[(__bridge id)TDCyberPanel().CGColor,(__bridge id)TDCyberBase().CGColor,(__bridge id)UIColor.blackColor.CGColor];
+    CGGradientRef gradient=CGGradientCreateWithColors(space,(__bridge CFArrayRef)colors,NULL);
+    CGContextDrawLinearGradient(ctx,gradient,CGPointMake(CGRectGetMaxX(self.bounds),0),CGPointMake(0,CGRectGetMaxY(self.bounds)),0);
+    CGGradientRelease(gradient);CGColorSpaceRelease(space);
+    CGContextSetFillColorWithColor(ctx,[TDCyberInk() colorWithAlphaComponent:0.10].CGColor);
+    for(CGFloat y=4;y<CGRectGetHeight(self.bounds);y+=7)for(CGFloat x=4;x<CGRectGetWidth(self.bounds);x+=7)
+        CGContextFillEllipseInRect(ctx,CGRectMake(x,y,1,1));
+}
+@end
 @implementation TDBrowserList
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
@@ -218,6 +243,9 @@ static UIViewController *TDPresenter(void) {
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
+    self.view.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
+    self.tableView.backgroundColor=TDCyberBase();self.tableView.separatorColor=[TDCyberInk() colorWithAlphaComponent:0.18];
+    self.view.tintColor=TDCyberInk();
     self.tableView.rowHeight=UITableViewAutomaticDimension;
     self.tableView.estimatedRowHeight=64;
     self.tableView.cellLayoutMarginsFollowReadableWidth=YES;
@@ -240,7 +268,8 @@ static UIViewController *TDPresenter(void) {
     UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
     cell.textLabel.text=row[@"title"];cell.textLabel.numberOfLines=0;
     cell.detailTextLabel.text=row[@"detail"];cell.detailTextLabel.numberOfLines=2;
-    cell.detailTextLabel.textColor=UIColor.secondaryLabelColor;
+    cell.backgroundColor=TDCyberPanel();cell.textLabel.textColor=TDCyberText();
+    cell.detailTextLabel.textColor=TDCyberMuted();
     if([row[@"destructive"] boolValue])cell.textLabel.textColor=UIColor.systemRedColor;
     if([row[@"titleColor"] isKindOfClass:UIColor.class])cell.textLabel.textColor=row[@"titleColor"];
     if([row[@"detailColor"] isKindOfClass:UIColor.class])cell.detailTextLabel.textColor=row[@"detailColor"];
@@ -327,6 +356,7 @@ static UIViewController *TDPresenter(void) {
     self.shade.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
     self.shade.alpha=0;[container insertSubview:self.shade atIndex:0];
     self.presentedView.layer.cornerRadius=22;self.presentedView.layer.cornerCurve=kCACornerCurveContinuous;
+    self.presentedView.layer.borderWidth=1;self.presentedView.layer.borderColor=[TDCyberInk() colorWithAlphaComponent:0.65].CGColor;
     self.presentedView.clipsToBounds=YES;self.presentedView.accessibilityViewIsModal=YES;
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(keyboardChanged:) name:UIKeyboardWillChangeFrameNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(keyboardChanged:) name:UIKeyboardWillHideNotification object:nil];
@@ -711,6 +741,9 @@ static UIViewController *TDPresenter(void) {
 @property(nonatomic,strong) NSMapTable<WKWebView *,NSURL *> *failedPageURLs;
 @property(nonatomic,strong) NSMapTable<WKWebView *,NSDictionary *> *pageFailures;
 @property(nonatomic,strong) UIScrollView *pageErrorView;
+@property(nonatomic,strong) UIView *cyberHome;
+- (void)refreshCyberHome;
+- (void)showCyberHomeSearch;
 @property(nonatomic,weak) WKWebView *pageErrorTab;
 @property(nonatomic,strong) NSDictionary *displayedPageFailure;
 - (void)refreshPageError;
@@ -919,11 +952,8 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     button.layer.cornerRadius=12;
     button.layer.cornerCurve=kCACornerCurveContinuous;
     button.clipsToBounds=YES;
-    if(filled)button.backgroundColor=[UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits){
-        return traits.userInterfaceStyle==UIUserInterfaceStyleDark?
-          [UIColor colorWithRed:0.13 green:0.22 blue:0.18 alpha:1]:
-          [UIColor colorWithRed:0.91 green:0.95 blue:0.93 alpha:1];
-    }];
+    if(filled){button.backgroundColor=TDCyberPanel();TDCyberOutline(button,8);}
+    [button setTitleColor:TDCyberInk() forState:UIControlStateNormal];
     NSLayoutConstraint *width=[button.widthAnchor constraintEqualToConstant:44];
     width.priority=999; width.active=YES;
     [button setContentHuggingPriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
@@ -932,13 +962,9 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor=UIColor.systemBackgroundColor;
+    self.view.backgroundColor=TDCyberBase();
     self.view.clipsToBounds=YES;
-    self.view.tintColor=[UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits){
-        return traits.userInterfaceStyle==UIUserInterfaceStyleDark?
-          [UIColor colorWithRed:0.45 green:0.82 blue:0.64 alpha:1]:
-          [UIColor colorWithRed:0.03 green:0.36 blue:0.24 alpha:1];
-    }];
+    self.view.tintColor=TDCyberInk();
     [self loadLibrary];
     [self loadBrowserPreferences];
     self.scriptLogs=[NSMutableDictionary dictionary];
@@ -993,7 +1019,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self.tabPicker setImage:[UIImage systemImageNamed:@"square.on.square"] forState:UIControlStateNormal];
     self.address=[UITextField new];self.address.borderStyle=UITextBorderStyleNone;
     self.address.font=[UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
-    self.address.textColor=UIColor.labelColor;
+    self.address.textColor=TDCyberText();
     self.address.backgroundColor=UIColor.clearColor;
     self.address.textAlignment=NSTextAlignmentLeft;
     self.address.adjustsFontSizeToFitWidth=NO;
@@ -1005,7 +1031,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     self.address.clearButtonMode=UITextFieldViewModeWhileEditing;
     [self.address.heightAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;
     self.status=[UILabel new];self.status.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-    self.status.textColor=UIColor.secondaryLabelColor;self.status.numberOfLines=2;
+    self.status.textColor=TDCyberMuted();self.status.numberOfLines=2;
     self.status.hidden=YES;self.status.text=nil;
     self.homeButton=[self toolbarIcon:@"house" fallback:@"house" action:@selector(goHome) filled:YES];
     self.toolsButton=[self toolbarIcon:@"puzzlepiece.extension" fallback:@"puzzlepiece" action:@selector(showTools) filled:YES];
@@ -1036,11 +1062,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     addressSurface.layer.cornerRadius=12;
     addressSurface.layer.cornerCurve=kCACornerCurveContinuous;
     addressSurface.clipsToBounds=YES;
-    addressSurface.backgroundColor=[UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits){
-        return traits.userInterfaceStyle==UIUserInterfaceStyleDark?
-          [UIColor colorWithRed:0.16 green:0.18 blue:0.17 alpha:1]:
-          [UIColor colorWithRed:0.95 green:0.97 blue:0.96 alpha:1];
-    }];
+    addressSurface.backgroundColor=TDCyberPanel();TDCyberOutline(addressSurface,8);
     [addressSurface setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     [addressSurface setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     [addressSurface.heightAnchor constraintEqualToConstant:44].active=YES;
@@ -1067,7 +1089,8 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     navigation.distribution=UIStackViewDistributionFillEqually;
     navigation.layoutMarginsRelativeArrangement=YES;
     navigation.insetsLayoutMarginsFromSafeArea=NO;
-    navigation.directionalLayoutMargins=NSDirectionalEdgeInsetsMake(0,8,0,8);
+    navigation.directionalLayoutMargins=NSDirectionalEdgeInsetsMake(3,8,3,8);
+    navigation.backgroundColor=TDCyberPanel();TDCyberOutline(navigation,10);
     UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[addressBar,self.status,self.webContainer,navigation]];
     stack.axis=UILayoutConstraintAxisVertical;stack.alignment=UIStackViewAlignmentFill;stack.spacing=4;stack.translatesAutoresizingMaskIntoConstraints=NO;
     [self.view addSubview:stack];
@@ -1142,6 +1165,13 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self.address resignFirstResponder];[self hideAddressSuggestions];
     [self.tabSync invalidateControlCapture];
     if(![modal isKindOfClass:UIAlertController.class]&&![modal isKindOfClass:UIDocumentPickerViewController.class]){
+        modal.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;modal.view.tintColor=TDCyberInk();
+        if([modal isKindOfClass:UINavigationController.class]){
+            UINavigationBarAppearance *appearance=[UINavigationBarAppearance new];[appearance configureWithOpaqueBackground];
+            appearance.backgroundColor=TDCyberBase();appearance.titleTextAttributes=@{NSForegroundColorAttributeName:TDCyberInk()};
+            appearance.shadowColor=[TDCyberInk() colorWithAlphaComponent:0.25];
+            UINavigationBar *bar=((UINavigationController *)modal).navigationBar;bar.standardAppearance=appearance;bar.scrollEdgeAppearance=appearance;bar.compactAppearance=appearance;
+        }
         modal.modalPresentationStyle=UIModalPresentationCustom;
         modal.transitioningDelegate=[TDCenteredTransition shared];
     }
@@ -1151,7 +1181,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 // FIX: Refresh native labels without reopening existing tabs.
 - (void)updateLanguage:(BOOL)vietnamese {
     self.vi=vietnamese;
-    self.address.placeholder=[self label:@"Tìm kiếm hoặc nhập địa chỉ" en:@"Search or enter address"];
+    self.address.attributedPlaceholder=[[NSAttributedString alloc] initWithString:[self label:@"Tìm kiếm hoặc nhập địa chỉ" en:@"Search or enter address"] attributes:@{NSForegroundColorAttributeName:TDCyberMuted()}];
     self.homeButton.accessibilityLabel=[self label:@"Trang chủ" en:@"Home"];
     self.toolsButton.accessibilityLabel=[self label:@"Tiện ích mở rộng" en:@"Extensions and tools"];
     self.recipeButton.accessibilityLabel=[self label:@"Kịch bản" en:@"Recipe"];
@@ -1162,6 +1192,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     self.backButton.accessibilityLabel=[self label:@"Quay lại" en:@"Back"];
     self.forwardButton.accessibilityLabel=[self label:@"Tiến tới" en:@"Forward"];
     self.addTabButton.accessibilityLabel=[self label:@"Tab mới" en:@"New tab"];
+    [self.cyberHome removeFromSuperview];self.cyberHome=nil;[self refreshCyberHome];
     self.displayedPageFailure=nil;[self refreshPageError];
     [self refreshTabs];[self refreshTabSyncButton];
 }
@@ -1214,7 +1245,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     }];
 }
 - (void)hideTabOverview {
-    [self.tabOverview removeFromSuperview];self.tabOverview=nil;[self.cardProgress removeAllObjects];[self.cardPlaceholder removeAllObjects];[self refreshPageError];[self refreshPageProgress];
+    [self.tabOverview removeFromSuperview];self.tabOverview=nil;[self.cardProgress removeAllObjects];[self.cardPlaceholder removeAllObjects];[self refreshCyberHome];[self refreshPageError];[self refreshPageProgress];
 }
 - (void)showTabOverview {
     if(self.closed||self.foregroundInactive||self.clearingBrowserData)return;
@@ -1222,7 +1253,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self.tabSync invalidateControlCapture];
     [self.address resignFirstResponder];
     [self capturePreview:self.web];
-    self.tabOverview=[UIView new];self.tabOverview.backgroundColor=UIColor.systemBackgroundColor;
+    self.tabOverview=[UIView new];self.tabOverview.backgroundColor=TDCyberBase();
     self.tabOverview.translatesAutoresizingMaskIntoConstraints=NO;
     [self.webContainer addSubview:self.tabOverview];
     [NSLayoutConstraint activateConstraints:@[
@@ -1272,9 +1303,9 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
         for(NSUInteger j=i;j<MIN(i+2,self.tabs.count);j++){
             WKWebView *tab=self.tabs[j];
             UIStackView *card=[UIStackView new];card.axis=UILayoutConstraintAxisVertical;card.spacing=4;
-            card.backgroundColor=UIColor.secondarySystemBackgroundColor;card.layer.cornerRadius=12;card.clipsToBounds=YES;
+            card.backgroundColor=TDCyberPanel();TDCyberOutline(card,10);card.clipsToBounds=YES;
             UIView *preview=[[UIView alloc] initWithFrame:CGRectZero];
-            preview.backgroundColor=UIColor.tertiarySystemBackgroundColor;preview.clipsToBounds=YES;
+            preview.backgroundColor=TDCyberBase();preview.clipsToBounds=YES;
             [preview.heightAnchor constraintEqualToAnchor:preview.widthAnchor multiplier:1.15].active=YES;
             UIImage *image=[self.tabPreviews objectForKey:tab];
             if(image){
@@ -1282,7 +1313,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
                 thumb.translatesAutoresizingMaskIntoConstraints=NO;[preview addSubview:thumb];
                 [NSLayoutConstraint activateConstraints:@[[thumb.leadingAnchor constraintEqualToAnchor:preview.leadingAnchor],[thumb.trailingAnchor constraintEqualToAnchor:preview.trailingAnchor],[thumb.topAnchor constraintEqualToAnchor:preview.topAnchor],[thumb.bottomAnchor constraintEqualToAnchor:preview.bottomAnchor]]];
             }else{
-                UILabel *placeholder=[UILabel new];placeholder.font=[UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];placeholder.textColor=UIColor.secondaryLabelColor;placeholder.textAlignment=NSTextAlignmentCenter;placeholder.numberOfLines=2;
+                UILabel *placeholder=[UILabel new];placeholder.font=[UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];placeholder.textColor=TDCyberMuted();placeholder.textAlignment=NSTextAlignmentCenter;placeholder.numberOfLines=2;
                 placeholder.translatesAutoresizingMaskIntoConstraints=NO;[preview addSubview:placeholder];
                 [NSLayoutConstraint activateConstraints:@[[placeholder.centerYAnchor constraintEqualToAnchor:preview.centerYAnchor],[placeholder.leadingAnchor constraintEqualToAnchor:preview.leadingAnchor constant:8],[placeholder.trailingAnchor constraintEqualToAnchor:preview.trailingAnchor constant:-8]]];
                 [self.cardPlaceholder setObject:placeholder forKey:tab];
@@ -1298,7 +1329,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
             [preview addSubview:bar];[NSLayoutConstraint activateConstraints:@[[bar.leadingAnchor constraintEqualToAnchor:preview.leadingAnchor],[bar.trailingAnchor constraintEqualToAnchor:preview.trailingAnchor],[bar.bottomAnchor constraintEqualToAnchor:preview.bottomAnchor],[bar.heightAnchor constraintEqualToConstant:2]]];
             [self.cardProgress setObject:bar forKey:tab];
             UILabel *label=[UILabel new];label.text=tab.title.length?tab.title:(tab.URL.host?:[self.deferredURLs objectForKey:tab].host?:[self label:@"Tab mới" en:@"New tab"]);
-            label.font=[UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];label.lineBreakMode=NSLineBreakByTruncatingTail;
+            label.font=[UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];label.textColor=TDCyberText();label.lineBreakMode=NSLineBreakByTruncatingTail;
             [label setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
             UIButton *close=[UIButton buttonWithType:UIButtonTypeSystem];[close setImage:[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
             close.accessibilityLabel=[self label:@"Đóng tab" en:@"Close tab"];close.enabled=self.tabs.count>1;
@@ -1319,11 +1350,55 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [self refreshPageProgress];
 }
 - (void)refreshStatus {
-    [self refreshPageError];[self refreshTabSyncButton];
+    [self refreshCyberHome];[self refreshPageError];[self refreshTabSyncButton];
     // The strip is exclusively for live recipe progress, never notices or errors.
     BOOL progress=(self.running||self.paused)&&(!self.web||![self.pageFailures objectForKey:self.web]);
     self.status.hidden=!progress;
     self.status.text=progress?(self.lastTaskStatus?:[self label:@"Đang chạy" en:@"Running"]):nil;
+}
+- (void)showCyberHomeSearch {
+    if(self.cyberHome&&self.web&&!self.web.loading&&self.regionVisible)[self.address becomeFirstResponder];
+}
+- (void)refreshCyberHome {
+    WKWebView *tab=self.web;
+    BOOL blank=tab&&!tab.URL&&!tab.loading&&![self.pendingGetURLs objectForKey:tab]&&![self.deferredURLs objectForKey:tab]&&![self.pageFailures objectForKey:tab]&&!self.closed&&!self.clearingBrowserData;
+    if(!blank){[self.cyberHome removeFromSuperview];self.cyberHome=nil;return;}
+    if(self.cyberHome)return;
+    TDCyberBackdrop *surface=[TDCyberBackdrop new];surface.translatesAutoresizingMaskIntoConstraints=NO;surface.backgroundColor=TDCyberBase();surface.contentMode=UIViewContentModeRedraw;
+    self.cyberHome=surface;[self.webContainer addSubview:surface];
+    [NSLayoutConstraint activateConstraints:@[[surface.leadingAnchor constraintEqualToAnchor:self.webContainer.leadingAnchor],[surface.trailingAnchor constraintEqualToAnchor:self.webContainer.trailingAnchor],[surface.topAnchor constraintEqualToAnchor:self.webContainer.topAnchor],[surface.bottomAnchor constraintEqualToAnchor:self.webContainer.bottomAnchor]]];
+    UIScrollView *scroll=[UIScrollView new];scroll.translatesAutoresizingMaskIntoConstraints=NO;scroll.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;[surface addSubview:scroll];
+    [NSLayoutConstraint activateConstraints:@[[scroll.leadingAnchor constraintEqualToAnchor:surface.leadingAnchor],[scroll.trailingAnchor constraintEqualToAnchor:surface.trailingAnchor],[scroll.topAnchor constraintEqualToAnchor:surface.topAnchor],[scroll.bottomAnchor constraintEqualToAnchor:surface.bottomAnchor]]];
+    UIStackView *stack=[UIStackView new];stack.axis=UILayoutConstraintAxisVertical;stack.spacing=14;stack.translatesAutoresizingMaskIntoConstraints=NO;[scroll addSubview:stack];
+    [NSLayoutConstraint activateConstraints:@[[stack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:20],[stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-20],[stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:28],[stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-24],[stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-40]]];
+    UILabel *(^label)(NSString *,CGFloat,UIColor *,UIFontWeight)=^UILabel *(NSString *title,CGFloat size,UIColor *color,UIFontWeight weight){
+        UILabel *l=[UILabel new];l.text=title;l.font=[UIFontMetrics.defaultMetrics scaledFontForFont:[UIFont systemFontOfSize:size weight:weight]];l.adjustsFontForContentSizeCategory=YES;l.textColor=color;l.numberOfLines=0;return l;
+    };
+    UILabel *mark=label(@"TELEDRIVE  ///",22,TDCyberInk(),UIFontWeightHeavy);
+    UILabel *hero=label(@"BROWSER",42,TDCyberInk(),UIFontWeightBlack);hero.font=[UIFontMetrics.defaultMetrics scaledFontForFont:[UIFont systemFontOfSize:42 weight:UIFontWeightBlack]];hero.accessibilityTraits|=UIAccessibilityTraitHeader;
+    [stack addArrangedSubview:mark];[stack addArrangedSubview:hero];
+    [stack addArrangedSubview:label([self label:@"Tìm kiếm và truy cập web" en:@"Search and browse the web"],15,TDCyberMuted(),UIFontWeightMedium)];
+    UIButton *(^actionButton)(NSString *,NSString *,SEL)=^UIButton *(NSString *title,NSString *symbol,SEL action){
+        UIButton *b=[self button:title action:action];b.backgroundColor=TDCyberPanel();TDCyberOutline(b,8);
+        [b setTitleColor:TDCyberInk() forState:UIControlStateNormal];[b setImage:[UIImage systemImageNamed:symbol] forState:UIControlStateNormal];
+        b.titleLabel.numberOfLines=0;b.titleLabel.textAlignment=NSTextAlignmentCenter;b.contentEdgeInsets=UIEdgeInsetsMake(8,8,8,8);return b;
+    };
+    [stack addArrangedSubview:actionButton([self label:@"Tìm kiếm trên web" en:@"Search the web"],@"magnifyingglass",@selector(showCyberHomeSearch))];
+    [stack addArrangedSubview:label([self label:@"TRUY CẬP NHANH" en:@"QUICK ACCESS"],13,TDCyberInk(),UIFontWeightBold)];
+    UIStackView *actions=[[UIStackView alloc] initWithArrangedSubviews:@[actionButton([self label:@"Trang chủ" en:@"Homepage"],@"house",@selector(goHome)),actionButton([self label:@"Quản lý tab" en:@"Tabs"],@"square.on.square",@selector(showTabOverview)),actionButton([self label:@"Cài đặt" en:@"Settings"],@"gearshape",@selector(showBrowserSettings))]];
+    actions.axis=UILayoutConstraintAxisVertical;actions.spacing=8;[stack addArrangedSubview:actions];
+    [stack addArrangedSubview:label([self label:@"TRUY CẬP GẦN ĐÂY" en:@"RECENTLY VISITED"],13,TDCyberInk(),UIFontWeightBold)];
+    NSArray *recent=self.historyEnabled?[self addressMatches:@""]:@[];
+    if(!recent.count)[stack addArrangedSubview:label([self label:@"Chưa có lịch sử truy cập" en:@"No browsing history"],14,TDCyberMuted(),UIFontWeightRegular)];
+    __weak typeof(self) weakSelf=self;
+    for(NSUInteger i=0;i<MIN((NSUInteger)4,recent.count);i++){
+        NSDictionary *entry=recent[i];NSURL *url=TDHTTPS(entry[@"url"]);if(!url)continue;
+        UIButtonConfiguration *config=[UIButtonConfiguration plainButtonConfiguration];config.title=[entry[@"title"] length]?entry[@"title"]:url.host;config.subtitle=url.host;config.image=[UIImage systemImageNamed:@"globe"];config.imagePadding=10;config.titlePadding=4;config.baseForegroundColor=TDCyberText();config.contentInsets=NSDirectionalEdgeInsetsMake(10,12,10,12);
+        UIButton *b=[UIButton buttonWithConfiguration:config primaryAction:[UIAction actionWithHandler:^(UIAction *a){(void)a;[weakSelf navigateAddress:url];}]];
+        b.contentHorizontalAlignment=UIControlContentHorizontalAlignmentLeading;b.backgroundColor=TDCyberPanel();TDCyberOutline(b,8);[b.heightAnchor constraintGreaterThanOrEqualToConstant:52].active=YES;[stack addArrangedSubview:b];
+    }
+    if(self.tabOverview)[self.webContainer bringSubviewToFront:self.tabOverview];
+    if(self.addressSuggestions)[self.webContainer bringSubviewToFront:self.addressSuggestions];
 }
 // Native error surface: never inject error HTML into the website's document or history.
 - (void)refreshPageError {
@@ -1343,7 +1418,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     self.pageErrorTab=self.web;self.displayedPageFailure=failure;
     self.web.accessibilityElementsHidden=YES;
     UIScrollView *scroll=[UIScrollView new];scroll.translatesAutoresizingMaskIntoConstraints=NO;
-    scroll.backgroundColor=UIColor.systemBackgroundColor;scroll.alwaysBounceVertical=NO;
+    scroll.backgroundColor=TDCyberBase();scroll.alwaysBounceVertical=NO;
     scroll.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
     scroll.accessibilityViewIsModal=YES;
     self.pageErrorView=scroll;
@@ -1383,22 +1458,22 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
         heading=[self label:@"Trang web đã dừng" en:@"Page stopped"];reason=[self label:@"Tiến trình hiển thị trang đã kết thúc." en:@"The web content process terminated."];
     }
     UIImageView *icon=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:38 weight:UIImageSymbolWeightRegular]]];
-    icon.tintColor=UIColor.secondaryLabelColor;icon.contentMode=UIViewContentModeScaleAspectFit;
+    icon.tintColor=TDCyberInk();icon.contentMode=UIViewContentModeScaleAspectFit;
     icon.isAccessibilityElement=NO;
     UIView *iconRow=[UIView new];icon.translatesAutoresizingMaskIntoConstraints=NO;[iconRow addSubview:icon];
     [NSLayoutConstraint activateConstraints:@[[icon.leadingAnchor constraintEqualToAnchor:iconRow.leadingAnchor],[icon.topAnchor constraintEqualToAnchor:iconRow.topAnchor],[icon.bottomAnchor constraintEqualToAnchor:iconRow.bottomAnchor],[icon.widthAnchor constraintEqualToConstant:48],[icon.heightAnchor constraintEqualToConstant:48]]];
     UILabel *(^label)(NSString *,UIFontTextStyle,UIColor *)=^UILabel *(NSString *value,UIFontTextStyle style,UIColor *color){
         UILabel *l=[UILabel new];l.text=value;l.font=[UIFont preferredFontForTextStyle:style];l.adjustsFontForContentSizeCategory=YES;l.textColor=color;l.numberOfLines=0;l.lineBreakMode=NSLineBreakByWordWrapping;return l;
     };
-    UILabel *title=label(heading,UIFontTextStyleTitle1,UIColor.labelColor);title.accessibilityTraits|=UIAccessibilityTraitHeader;
+    UILabel *title=label(heading,UIFontTextStyleTitle1,TDCyberText());title.accessibilityTraits|=UIAccessibilityTraitHeader;
     NSString *host=failure[@"host"]?:@"";
-    UILabel *site=label(host,UIFontTextStyleHeadline,UIColor.labelColor);site.hidden=!host.length;
-    UILabel *message=label(reason,UIFontTextStyleBody,UIColor.secondaryLabelColor);
-    UILabel *detail=label([NSString stringWithFormat:@"%@: %ld",[self label:@"Mã lỗi" en:@"Error code"],(long)code],UIFontTextStyleFootnote,UIColor.secondaryLabelColor);
+    UILabel *site=label(host,UIFontTextStyleHeadline,TDCyberInk());site.hidden=!host.length;
+    UILabel *message=label(reason,UIFontTextStyleBody,TDCyberMuted());
+    UILabel *detail=label([NSString stringWithFormat:@"%@: %ld",[self label:@"Mã lỗi" en:@"Error code"],(long)code],UIFontTextStyleFootnote,TDCyberMuted());
     BOOL retry=[self.failedPageURLs objectForKey:self.web]!=nil;
     UIButtonConfiguration *buttonConfig=[UIButtonConfiguration filledButtonConfiguration];
     buttonConfig.title=retry?[self label:@"Tải lại" en:@"Reload"]:[self label:@"Về trang chủ" en:@"Go to homepage"];
-    buttonConfig.baseBackgroundColor=UIColor.systemBlueColor;buttonConfig.cornerStyle=UIButtonConfigurationCornerStyleCapsule;
+    buttonConfig.baseBackgroundColor=TDCyberInk();buttonConfig.baseForegroundColor=TDCyberBase();buttonConfig.cornerStyle=UIButtonConfigurationCornerStyleCapsule;
     buttonConfig.contentInsets=NSDirectionalEdgeInsetsMake(12,24,12,24);
     UIButton *button=[UIButton buttonWithConfiguration:buttonConfig primaryAction:nil];
     [button addTarget:self action:@selector(retryFailedPage) forControlEvents:UIControlEventTouchUpInside];
@@ -1427,6 +1502,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     NSURL *target=TDHTTPS(reported.absoluteString?:@"")?:retryURL?:TDHTTPS(web.URL.absoluteString?:@"");
     if(retryURL)[self.failedPageURLs setObject:retryURL forKey:web];
     else [self.failedPageURLs removeObjectForKey:web];
+    if(web==self.web){[self.cyberHome removeFromSuperview];self.cyberHome=nil;}
     [self.pageFailures setObject:@{@"host":target.host?:@"",@"url":target.absoluteString?:@"",@"domain":error.domain?:@"",@"code":@(error.code)} forKey:web];
     [self.tabPreviews removeObjectForKey:web];[self.previewRequests removeObjectForKey:web];
     if(web==self.web){
@@ -1539,8 +1615,8 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     if(self.closed||self.foregroundInactive||self.tabs.count>=TDMaxTabs)return;
     WKWebView *tab=[self attachTabWithConfiguration:[self newTabConfiguration]];
     if(!tab)return;
-    if(url)[tab loadRequest:[NSURLRequest requestWithURL:url]];
-    else [self.address becomeFirstResponder];
+    if(url){[self.cyberHome removeFromSuperview];self.cyberHome=nil;[tab loadRequest:[NSURLRequest requestWithURL:url]];}
+    else [self refreshCyberHome];
 }
 - (WKWebView *)attachTabWithConfiguration:(WKWebViewConfiguration *)config {
     if(self.closed||self.foregroundInactive||self.clearingBrowserData||self.tabs.count>=TDMaxTabs)return nil;
@@ -1992,7 +2068,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
 }
 - (BOOL)saveBrowserPreferences {
     if(!self.historyURL)return NO;
-    NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"encryptedDNS":@(self.encryptedDNSMode),@"enabled":@(self.historyEnabled),@"restore":@(self.restoreTabsEnabled),@"searchEngine":TDSearchEngine(self.searchEngineID)[@"id"],@"homepage":[self configuredHomeURL].absoluteString,@"entries":self.historyEntries} options:0 error:NULL];
+    NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"encryptedDNS":@(self.encryptedDNSMode),@"enabled":@(self.historyEnabled),@"restore":@(self.restoreTabsEnabled),@"searchEngine":TDSearchEngine(self.searchEngineID)[@"id"],@"homepage":self.homepageURL.absoluteString?:@"",@"entries":self.historyEntries} options:0 error:NULL];
     return data&&data.length<=4194304&&[data writeToURL:self.historyURL options:NSDataWritingAtomic|NSDataWritingFileProtectionComplete error:NULL];
 }
 - (void)recordVisit:(WKWebView *)web {
@@ -2554,7 +2630,7 @@ static NSDictionary *TDMetadata(NSString *source) {
         }
     }
     NSArray *rows=[state[@"tabs"] isKindOfClass:NSArray.class]?state[@"tabs"]:nil;
-    if(!self.restoreTabsEnabled||!rows.count||rows.count>TDMaxTabs){[self createTab:[self configuredHomeURL]];return;}
+    if(!self.restoreTabsEnabled||!rows.count||rows.count>TDMaxTabs){[self createTab:self.homepageURL];return;}
     NSArray *assigned=[state[@"recipes"] isKindOfClass:NSArray.class]?state[@"recipes"]:@[];
     self.restoringTabs=YES;
     for(id row in rows){
@@ -2565,7 +2641,7 @@ static NSDictionary *TDMetadata(NSString *source) {
         NSUInteger i=self.tabs.count-1;if(i<assigned.count&&[assigned[i] isKindOfClass:NSString.class]&&[self recipeForID:assigned[i]])[self.tabRecipes setObject:assigned[i] forKey:tab];
     }
     self.restoringTabs=NO;
-    if(!self.tabs.count){[self createTab:[self configuredHomeURL]];return;}
+    if(!self.tabs.count){[self createTab:self.homepageURL];return;}
     NSUInteger selected=[state[@"selected"] isKindOfClass:NSNumber.class]?[state[@"selected"] unsignedIntegerValue]:0;
     [self showTab:self.tabs[MIN(selected,self.tabs.count-1)]];
 }
@@ -3769,6 +3845,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     [self cancelPageDialog];[self stopForActiveNavigation];
     [self.address resignFirstResponder];
     self.address.text=url.absoluteString;
+    [self.cyberHome removeFromSuperview];self.cyberHome=nil;
     // Start the visible tab first; followers never take priority over it.
     [self.web loadRequest:[NSURLRequest requestWithURL:url cachePolicy:NSURLRequestUseProtocolCachePolicy timeoutInterval:60]];
     [self mirrorTabAction:TDTabSyncOpen URL:url];
@@ -3780,12 +3857,12 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     config.imagePadding=10;config.titlePadding=2;
     config.titleAlignment=UIButtonConfigurationTitleAlignmentLeading;
     config.contentInsets=NSDirectionalEdgeInsetsMake(6,10,6,10);
-    config.baseForegroundColor=UIColor.labelColor;
+    config.baseForegroundColor=TDCyberText();
     config.titleTextAttributesTransformer=^NSDictionary *(NSDictionary *incoming){
         NSMutableDictionary *attrs=[incoming mutableCopy];attrs[NSFontAttributeName]=[UIFont systemFontOfSize:14 weight:UIFontWeightMedium];return attrs;
     };
     config.subtitleTextAttributesTransformer=^NSDictionary *(NSDictionary *incoming){
-        NSMutableDictionary *attrs=[incoming mutableCopy];attrs[NSFontAttributeName]=[UIFont systemFontOfSize:11];attrs[NSForegroundColorAttributeName]=UIColor.secondaryLabelColor;return attrs;
+        NSMutableDictionary *attrs=[incoming mutableCopy];attrs[NSFontAttributeName]=[UIFont systemFontOfSize:11];attrs[NSForegroundColorAttributeName]=TDCyberMuted();return attrs;
     };
     UIButton *button=[UIButton buttonWithConfiguration:config primaryAction:nil];
     button.contentHorizontalAlignment=UIControlContentHorizontalAlignmentLeading;
@@ -3808,7 +3885,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     NSURL *destination=TDAddress(input,self.searchEngineID,&search);
     if(!matches.count&&!destination)return;
     UIScrollView *panel=[UIScrollView new];
-    panel.backgroundColor=UIColor.secondarySystemBackgroundColor;
+    panel.backgroundColor=TDCyberPanel();TDCyberOutline(panel,10);
     panel.layer.cornerRadius=10;panel.clipsToBounds=YES;
     panel.keyboardDismissMode=UIScrollViewKeyboardDismissModeNone;
     panel.translatesAutoresizingMaskIntoConstraints=NO;
@@ -3817,7 +3894,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     [panel addSubview:rows];[self.webContainer addSubview:panel];self.addressSuggestions=panel;
     if(matches.count){
         UILabel *heading=[UILabel new];heading.font=[UIFont preferredFontForTextStyle:UIFontTextStyleCaption2];
-        heading.textColor=UIColor.secondaryLabelColor;heading.textAlignment=NSTextAlignmentCenter;
+        heading.textColor=TDCyberMuted();heading.textAlignment=NSTextAlignmentCenter;
         heading.text=self.addressShowingRecent?[self label:@"Truy cập gần đây" en:@"Recently visited"]:[self label:@"Gợi ý từ lịch sử" en:@"From your history"];
         [heading.heightAnchor constraintEqualToConstant:24].active=YES;
         [rows addArrangedSubview:heading];
@@ -3984,6 +4061,7 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     decisionHandler(allowed?WKNavigationActionPolicyAllow:WKNavigationActionPolicyCancel);
 }
 - (void)webView:(WKWebView *)web didStartProvisionalNavigation:(WKNavigation *)nav {
+    if(web==self.web){[self.cyberHome removeFromSuperview];self.cyberHome=nil;}
     [self clearPageFailure:web];
     [self.tabPreviews removeObjectForKey:web];[self.previewRequests removeObjectForKey:web];
     if(self.tabOverview)[self rebuildTabOverview];[self refreshPageProgress];
