@@ -134,7 +134,7 @@ test('cooperative pause uses opt-in and the active script world',()=>{
   assert.ok(native.includes('Yêu cầu tạm dừng tại checkpoint tiếp theo'));
 });
 
-test('one script enable action controls both enabled and automatic consent',()=>{
+test('script enable preserves separate manual execution preference',()=>{
   const menu=part('- (void)showScriptRecord:(NSDictionary *)record {','- (void)showExtensionTools {');
   const toggle=part('- (void)setScriptEnabled:(BOOL)enabled record:(NSDictionary *)record {','- (void)showScriptRecord:(NSDictionary *)record {');
   assert.ok(!menu.includes('Bật tự chạy trên website này'));
@@ -142,7 +142,7 @@ test('one script enable action controls both enabled and automatic consent',()=>
   assert.ok(menu.includes('[o setScriptEnabled:YES record:record]'));
   assert.ok(menu.includes('[o setScriptEnabled:NO record:record]'));
   assert.ok(toggle.includes('updated[@"enabled"]=@(enabled)'));
-  assert.ok(toggle.includes('updated[@"automatic"]=@(enabled&&[self scriptSupportsAutomaticRun:record])'));
+  assert.ok(toggle.includes('updated[@"automatic"]=@(enabled&&![record[@"manualOnly"] boolValue]&&[self scriptSupportsAutomaticRun:record])'));
   assert.ok(toggle.includes('[self autoScriptQueue removeObject:record[@"id"]]') || toggle.includes('[self.autoScriptQueue removeObject:record[@"id"]]'));
   assert.ok(toggle.includes('[self stopScriptExecution]'));
 });
@@ -554,4 +554,18 @@ test('extension archive import has distinct file and folder actions, with clear 
   assert.ok(picker.includes('UTTypeZIP')&&picker.includes('UTTypeFolder'));
   assert.ok(native.includes('m[@"background"]||[permissions containsObject:@"userScripts"]'));
   assert.ok(native.includes('Import a .user.js file directly instead.'));
+});
+
+test('compatibility report and runtime share grant allowlist and manual mode survives toggles',()=>{
+  const support=part('static NSSet<NSString *> *TDSupportedScriptGrants(void) {','// Persist only tab URLs');
+  const report=part('- (void)showScriptCompatibility:(NSDictionary *)record {','- (void)refreshRunningScriptPanel:');
+  const automatic=part('- (BOOL)scriptSupportsAutomaticRun:(NSDictionary *)record {','- (void)queueAutomaticScriptsForWeb:');
+  const setting=part('- (void)setScriptAutomatic:(BOOL)automatic record:(NSDictionary *)record {','- (void)showScriptCompatibility:');
+  assert.ok(support.includes('GM_addValueChangeListener')&&support.includes('GM.removeValueChangeListener'));
+  assert.ok(report.includes('TDSupportedScriptGrants()')&&report.includes('TDUnsupportedScriptGrants(meta)'));
+  assert.ok(native.includes('NSSet *supported=TDSupportedScriptGrants()'));
+  assert.ok(automatic.includes('TDUnsupportedScriptGrants(meta).count||TDHasNetworkGrant(meta)'));
+  assert.ok(setting.includes('updated[@"manualOnly"]=@(!automatic)'));
+  assert.ok(setting.includes('[self saveLibrary]')&&setting.includes('[self.autoScriptQueue removeObject:record[@"id"]]'));
+  assert.ok(native.includes('GM_addValueChangeListener,GM_removeValueChangeListener}=__td.legacy'));
 });
