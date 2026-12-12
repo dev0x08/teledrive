@@ -683,6 +683,10 @@ static void TDCyberOutline(UIView *v,CGFloat radius){
 @interface TDPrivateBrowser : UIViewController <WKNavigationDelegate,UITextFieldDelegate,WKUIDelegate,UIDocumentPickerDelegate>
 @property(nonatomic,strong) WKWebView *web;
 @property(nonatomic,strong) UITextField *address;
+@property(nonatomic,weak) UIButton *cancelAddressButton;
+@property(nonatomic,copy) NSString *addressBeforeEditing;
+- (void)setAddressExpanded:(BOOL)expanded;
+- (void)cancelAddressEditing;
 @property(nonatomic,strong) UIScrollView *addressSuggestions;
 @property(nonatomic,assign) BOOL addressShowingRecent;
 - (void)hideAddressSuggestions;
@@ -1069,7 +1073,9 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     [addressSurface setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     [addressSurface.heightAnchor constraintEqualToConstant:44].active=YES;
     [self.address.widthAnchor constraintGreaterThanOrEqualToConstant:0].active=YES;
-    UIStackView *addressBar=[[UIStackView alloc] initWithArrangedSubviews:@[self.homeButton,addressSurface,self.toolsButton,self.recipeButton]];
+    UIButton *cancelAddress=[self toolbarIcon:@"xmark" fallback:@"xmark" action:@selector(cancelAddressEditing) filled:YES];
+    cancelAddress.hidden=YES;self.cancelAddressButton=cancelAddress;
+    UIStackView *addressBar=[[UIStackView alloc] initWithArrangedSubviews:@[self.homeButton,addressSurface,self.toolsButton,self.recipeButton,cancelAddress]];
     addressBar.axis=UILayoutConstraintAxisHorizontal;
     addressBar.alignment=UIStackViewAlignmentCenter;
     addressBar.distribution=UIStackViewDistributionFill;
@@ -1191,6 +1197,7 @@ static NSMutableSet<NSString *> *TDClearingProfiles;
     self.syncButton.accessibilityLabel=[self label:@"Đồng bộ tab" en:@"Tab synchronization"];
     self.settingsButton.accessibilityLabel=[self label:@"Cài đặt trình duyệt" en:@"Browser settings"];
     self.reloadButton.accessibilityLabel=[self label:@"Tải lại" en:@"Reload"];
+    self.cancelAddressButton.accessibilityLabel=[self label:@"Hủy nhập địa chỉ" en:@"Cancel address editing"];
     self.backButton.accessibilityLabel=[self label:@"Quay lại" en:@"Back"];
     self.forwardButton.accessibilityLabel=[self label:@"Tiến tới" en:@"Forward"];
     self.addTabButton.accessibilityLabel=[self label:@"Tab mới" en:@"New tab"];
@@ -3934,6 +3941,21 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
         [rows.widthAnchor constraintEqualToAnchor:panel.frameLayoutGuide.widthAnchor]
     ]];
 }
+- (void)setAddressExpanded:(BOOL)expanded {
+    // The same text field remains first responder: no keyboard or document replacement.
+    // Existing 999-priority toolbar widths allow UIStackView to collapse hidden controls.
+    self.homeButton.hidden=expanded;
+    self.toolsButton.hidden=expanded;
+    self.recipeButton.hidden=expanded;
+    self.reloadButton.hidden=expanded;
+    self.cancelAddressButton.hidden=!expanded;
+    [self.view setNeedsLayout];
+    [self.view layoutIfNeeded];
+}
+- (void)cancelAddressEditing {
+    if(!self.address.isFirstResponder)return;
+    [self.address resignFirstResponder];
+}
 - (BOOL)textFieldShouldClear:(UITextField *)field {
     if(field!=self.address)return YES;
     if(self.closed||self.foregroundInactive||!self.regionVisible||self.clearingBrowserData)return NO;
@@ -3944,10 +3966,21 @@ static NSData *TDReadSmallFile(NSURL *url,NSUInteger limit) {
     return NO; // Already cleared; avoid a second UIKit edit.
 }
 - (void)textFieldDidEndEditing:(UITextField *)field {
-    if(field==self.address){self.addressShowingRecent=NO;[self hideAddressSuggestions];}
+    if(field==self.address){
+        self.addressShowingRecent=NO;[self hideAddressSuggestions];
+        WKWebView *tab=self.web;
+        NSString *failed=tab?[self.pageFailures objectForKey:tab][@"url"]:nil;
+        NSURL *pending=tab?([self.pendingGetURLs objectForKey:tab]?:[self.deferredURLs objectForKey:tab]):nil;
+        // Discard unsubmitted edits; navigateAddress sets the submitted URL after resigning.
+        field.text=failed.length?failed:(pending.absoluteString?:tab.URL.absoluteString?:self.addressBeforeEditing?:@"");
+        self.addressBeforeEditing=nil;
+        [self setAddressExpanded:NO];
+    }
 }
 - (void)textFieldDidBeginEditing:(UITextField *)field {
     if(field!=self.address)return;
+    self.addressBeforeEditing=[field.text copy];
+    [self setAddressExpanded:YES];
     [self.tabSync invalidateControlCapture];
     self.addressShowingRecent=YES;
     [self updateAddressSuggestions];
