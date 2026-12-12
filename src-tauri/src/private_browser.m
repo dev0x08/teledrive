@@ -3139,7 +3139,7 @@ static BOOL TDHasNetworkGrant(NSDictionary *meta) {
     if(!url)return;
     __weak typeof(self) weakSelf=self;__weak WKWebView *tab=self.web;NSUInteger epoch=self.documentEpoch;
     UIAlertController *confirm=[UIAlertController alertControllerWithTitle:[self label:@"Kiểm tra phiên bản" en:@"Check version"]
-        message:[NSString stringWithFormat:@"%@\n%@",url.absoluteString,[self label:@"Chỉ tải metadata để so sánh phiên bản. Không cài đặt hay chạy mã mới. Máy chủ có thể chuyển hướng HTTPS." en:@"Download only to compare metadata. No new code is installed or executed. HTTPS redirects may occur."]] preferredStyle:UIAlertControllerStyleAlert];
+        message:[NSString stringWithFormat:@"%@\n%@",url.absoluteString,[self label:@"Tải phản hồi từ URL và chỉ đọc metadata để so sánh phiên bản. Không cài đặt hay chạy mã mới. Máy chủ có thể chuyển hướng HTTPS." en:@"Download the URL response and read metadata only to compare versions. No new code is installed or executed. HTTPS redirects may occur."]] preferredStyle:UIAlertControllerStyleAlert];
     [confirm addAction:[UIAlertAction actionWithTitle:[self label:@"Hủy" en:@"Cancel"] style:UIAlertActionStyleCancel handler:nil]];
     [confirm addAction:[UIAlertAction actionWithTitle:[self label:@"Kiểm tra" en:@"Check"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
         (void)action;[weakSelf afterSheet:^{[weakSelf downloadScriptVersion:record url:url tab:tab epoch:epoch];}];
@@ -3289,7 +3289,7 @@ static BOOL TDHasNetworkGrant(NSDictionary *meta) {
     TDMenuAction *toggle=[TDMenuAction actionWithTitle:enabled?[self label:@"Tắt" en:@"Disable"]:[self label:@"Bật" en:@"Enable"] icon:@"power" style:UIAlertActionStyleDefault handler:^(TDMenuAction *a){
         (void)a;TDPrivateBrowser *o=weakSelf;if(!o||o.closed||o.foregroundInactive)return;
         if(enabled){[o setScriptEnabled:NO record:record];return;}
-        BOOL autoEligible=[o scriptSupportsAutomaticRun:record];
+        BOOL autoEligible=![record[@"manualOnly"] boolValue]&&[o scriptSupportsAutomaticRun:record];
         WKWebView *tab=o.web;NSUInteger epoch=o.documentEpoch;
         [o afterSheet:^{
             if(o.closed||o.foregroundInactive||o.web!=tab||o.documentEpoch!=epoch||![record[@"origin"] isEqualToString:TDOrigin(tab.URL)]||![o.scriptLibrary containsObject:record])return;
