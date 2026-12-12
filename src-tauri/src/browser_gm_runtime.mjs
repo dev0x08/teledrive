@@ -35,16 +35,38 @@ export function createBrowserRuntime(initial, metadata, requested, extensionMani
     return k;
   };
   const read = (k, fallback) => own(data, keyOf(k)) ? clone(data[k]) : fallback;
-  const write = (k, v) => {
+  // Local snapshot listeners only. No cross-tab/background event bridge.
+  const listeners = new Map();
+  let nextListener = 1;
+  const addValueChangeListener = (key, fn) => {
+    if (sealed) throw new Error("Execution ended");
+    key = keyOf(key);
+    if (typeof fn !== "function" || listeners.size >= 64) throw new TypeError("Invalid listener or listener quota exceeded");
+    const id=nextListener++;listeners.set(id,{key,fn});return id;
+  };
+  const removeValueChangeListener = id => { if (sealed) throw new Error("Execution ended"); listeners.delete(id); };
+  const changed = (key, oldValue, newValue) => {
+    if (JSON.stringify(oldValue) === JSON.stringify(newValue)) return;
+    for (const [id,listener] of [...listeners]) {
+      if (sealed || !listeners.has(id) || listener.key !== key) continue;
+      try { listener.fn(key,oldValue===undefined?undefined:clone(oldValue),newValue===undefined?undefined:clone(newValue),false); }
+      catch (error) { log("Value listener:",String(error?.message||error)); }
+    }
+  };
+  const write = (k, v, silent=false) => {
     if (sealed) throw new Error("Execution ended");
     k = keyOf(k);
     const next = clone(v);
     const candidate = Object.assign(Object.create(null), data, { [k]: next });
     if (Object.keys(candidate).length > 128 ||
         new TextEncoder().encode(JSON.stringify(candidate)).length > 32768) throw new Error("Script storage quota exceeded");
-    data[k] = next;
+    const old=read(k);data[k] = next;
+    if(!silent)changed(k,old,next);
   };
-  const remove = k => { if (sealed) throw new Error("Execution ended"); delete data[keyOf(k)]; };
+  const remove = (k,silent=false) => {
+    if (sealed) throw new Error("Execution ended");
+    k=keyOf(k);const old=read(k);delete data[k];if(!silent)changed(k,old,undefined);
+  };
   const keys = () => Object.keys(data);
   const log = (...values) => {
     if (sealed || logs.length >= 20) return;
@@ -63,13 +85,15 @@ export function createBrowserRuntime(initial, metadata, requested, extensionMani
     if (sealed) throw new Error("Execution ended");
     if (!items || typeof items !== "object" || Array.isArray(items)) throw new TypeError("Object required");
     const before = clone(data);
-    try { for (const [k,v] of Object.entries(items)) write(k,v); }
+    try { for (const [k,v] of Object.entries(items)) write(k,v,true); }
     catch (e) { for (const k of keys()) delete data[k]; Object.assign(data,before); throw e; }
+    const events=Object.keys(items).map(k=>[k,own(before,k)?clone(before[k]):undefined,read(k)]);
+    for(const event of events)changed(...event);
   };
   const deleteValues = list => {
     if (sealed) throw new Error("Execution ended");
     if (!Array.isArray(list)) throw new TypeError("Keys array required");
-    list.forEach(keyOf); list.forEach(remove);
+    list.forEach(keyOf); for(const key of list)remove(key);
   };
   const addStyle = css => {
     if (typeof css !== "string" || new TextEncoder().encode(css).length > 65536) throw new TypeError("CSS exceeds limit");
@@ -80,7 +104,7 @@ export function createBrowserRuntime(initial, metadata, requested, extensionMani
     return style;
   };
   const aliases = Object.freeze({ getValue:read, setValue:write, deleteValue:remove, listValues:keys, log,
-    getValues, setValues, deleteValues, addStyle });
+    getValues, setValues, deleteValues, addStyle, addValueChangeListener, removeValueChangeListener });
   const legacy = Object.create(null), GM = Object.create(null);
   for (const [name, fn] of Object.entries(aliases)) {
     if (grants.has("GM_" + name)) legacy["GM_" + name] = fn;
@@ -228,11 +252,11 @@ export function createBrowserRuntime(initial, metadata, requested, extensionMani
         if(typeof cb==="function"){p.then(()=>cb());return;} return p;
       },
       remove(query, cb) {
-        const p=Promise.resolve().then(()=>{const list=Array.isArray(query)?query:[query];list.forEach(keyOf);list.forEach(remove);});
+        const p=Promise.resolve().then(()=>{const list=Array.isArray(query)?query:[query];list.forEach(keyOf);for(const key of list)remove(key);});
         if(typeof cb==="function"){p.then(()=>cb());return;} return p;
       },
       clear(cb) {
-        const p=Promise.resolve().then(()=>keys().forEach(remove));
+        const p=Promise.resolve().then(()=>keys().forEach(key=>remove(key)));
         if(typeof cb==="function"){p.then(()=>cb());return;} return p;
       }
     });
@@ -240,5 +264,5 @@ export function createBrowserRuntime(initial, metadata, requested, extensionMani
   }
   return Object.freeze({legacy:Object.freeze(legacy), GM:Object.freeze(GM), chrome,
     TD, control, drain, cancelRequests,
-    finish() { sealed=true; cancelRequests(); release(); return JSON.stringify({values:data,logs}); }});
+    finish() { sealed=true; listeners.clear(); cancelRequests(); release(); return JSON.stringify({values:data,logs}); }});
 }
